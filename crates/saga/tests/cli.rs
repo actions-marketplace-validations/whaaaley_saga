@@ -13399,13 +13399,13 @@ new  cached  output  calls  per call  time  cpu  memory  runs  first  what
       110 Run ended on step 1: check check failed 60000 3 0 0 0 0
       120 Run ended on step 1: check check passed 60000 3 0 0 0 0
       120 Step 1 passed: Test it
-      130 Run ended on step 2: second-opinion 2 of 2 stand 9000 3 700 4000 90 2
+      130 Run ended on step 2: reviewer approved 9000 3 700 4000 90 2
       130 Step 2 passed: Read it
     ";
     let newer = "
       110 Run ended on step 1: check check passed 60000 3 0 0 0 0 300000 976000
       110 Step 1 passed: Test it
-      120 Run ended on step 2: second-opinion 1 of 1 stand 9000 3 700 4000 90 2 0 0
+      120 Run ended on step 2: reviewer approved 9000 3 700 4000 90 2 0 0
       120 Step 2 passed: Read it
     ";
     project.write(".saga/history/plan.log", &log(&run_of(&project), older));
@@ -13416,18 +13416,18 @@ new  cached  output  calls  per call  time  cpu  memory  runs  first  what
 
     let expected = "\
 new  cached  output  calls  per call  time  cpu  memory  runs  first  what
-700      4k      90      2        2k    9s    -       -     1   100%  second-opinion: Read it
+700      4k      90      2        2k    9s    -       -     1   100%  reviewer: Read it
   0       0       0      0         0    2m    -       -     2     0%  check: Test it
 ";
     assert_eq!(before.text, expected);
     let expected = "\
 new  cached  output  calls  per call  time  cpu  memory  runs  first  what
- 1k      8k     180      4        2k   18s    -       -     2   100%  second-opinion: Read it
+ 1k      8k     180      4        2k   18s    -       -     2   100%  reviewer: Read it
   0       0       0      0         0    3m  5m+  999 MB     3    50%  check: Test it
 ";
     assert_eq!(after.text, expected);
     let told = project.saga(&["status", "--saga", "plan", "--costs"]);
-    assert!(told.text.contains("    second-opinion 2 of 2 stand: 9s, 700 new, "), "{}", told.text);
+    assert!(told.text.contains("    reviewer approved: 9s, 700 new, "), "{}", told.text);
   }
 
   #[test]
@@ -13523,8 +13523,7 @@ new  cached  output  calls  per call  time  cpu  memory  runs  first  what
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - days_ago * DAY
   }
 
-  const DISMISSED: &str = "second-opinion 0 of 1 stand 60000 9 1000 0 0 0 0 0";
-  /// The event a rejection leaves once it is settled, after any finding was judged again.
+  /// The event a rejection leaves once it is settled, and one none of whose findings stood leaves none.
   const SETTLED: &str = "Review rejected";
 
   /// A run that passed one chapter. Each step takes a minute and the last one is reviewed, a minute for each launch.
@@ -13627,9 +13626,9 @@ done  was  rounds  was  first  was  new  was  time  was  chapter
   }
 
   #[test]
-  fn scores_add_a_second_opinion_to_the_tokens_and_not_to_the_rounds() {
-    let second_opinion = "second-opinion 2 of 2 stand 60000 9 5000 0 0 0 0 0";
-    let history = [passes("7", 1, &FIX, &[REJECTED, second_opinion, SETTLED, APPROVED])];
+  fn scores_add_a_builder_to_the_tokens_and_not_to_the_rounds() {
+    let builder = "builder check passed 60000 9 5000 0 0 0 0 0";
+    let history = [passes("7", 1, &FIX, &[REJECTED, builder, SETTLED, APPROVED])];
 
     assert_eq!(rows(&history), ["1 0 2.0 - 0% - 11k - 4m - fix"]);
   }
@@ -13648,17 +13647,17 @@ done  was  rounds  was  first  was  new  was  time  was  chapter
   }
 
   #[test]
-  fn scores_count_a_review_whose_findings_were_all_dismissed_as_approved_in_that_round() {
-    let history = [passes("7", 1, &FIX, &[REJECTED, DISMISSED])];
+  fn scores_count_a_review_whose_findings_were_all_skipped_as_approved_in_that_round() {
+    let history = [passes("7", 1, &FIX, &[REJECTED])];
 
-    assert_eq!(rows(&history), ["1 0 1.0 - 100% - 5k - 3m - fix"]);
+    assert_eq!(rows(&history), ["1 0 1.0 - 100% - 4k - 2m - fix"]);
   }
 
   #[test]
-  fn scores_count_a_rejection_the_user_accepted_as_no_approval_though_its_likely_finding_was_dismissed() {
-    let history = [passes("7", 1, &FIX, &[REJECTED, DISMISSED, SETTLED])];
+  fn scores_count_a_rejection_the_user_accepted_as_no_approval() {
+    let history = [passes("7", 1, &FIX, &[REJECTED, SETTLED])];
 
-    assert_eq!(rows(&history), ["1 0 1.0 - 0% - 5k - 3m - fix"]);
+    assert_eq!(rows(&history), ["1 0 1.0 - 0% - 4k - 2m - fix"]);
   }
 
   #[test]

@@ -90,14 +90,12 @@ fn opened(number: usize, started: u64) -> Round {
   }
 }
 
-const SECOND_OPINION: &str = "second-opinion";
-
 fn first_word(round: &Round) -> Option<&str> {
   round.agent.as_deref()?.split(' ').next()
 }
 
 fn reviews(round: &Round) -> bool {
-  matches!(first_word(round), Some("reviewer" | SECOND_OPINION))
+  first_word(round) == Some("reviewer")
 }
 
 fn round_field(agent: Option<&str>) -> Option<usize> {
@@ -107,10 +105,6 @@ fn round_field(agent: Option<&str>) -> Option<usize> {
 
 pub fn heading_step(round: &Round) -> Option<String> {
   round.step.map(|step| format!("step {step}"))
-}
-
-pub fn result_label(round: &Round) -> &'static str {
-  if first_word(round) == Some(SECOND_OPINION) { "Asked again" } else { "Result" }
 }
 
 pub fn outcome_word(outcome: &str) -> &str {
@@ -150,8 +144,6 @@ pub fn rounds(lines: &[String]) -> Vec<Round> {
       round.verdict = Some(answer);
     } else if let Some(model) = model(line) {
       round.model = Some(model);
-    } else if judged(line) {
-      continue;
     } else if let Some(said) = line.strip_prefix("saga: ") {
       round.result.push(String::from(said));
     } else if let Some(first) = line.strip_prefix("tool: ") {
@@ -205,11 +197,6 @@ fn finding(finding: &serde_json::Value) -> Option<Finding> {
     text: part("problem")?,
     marks,
   })
-}
-
-fn judged(line: &str) -> bool {
-  let answer = serde_json::from_str::<serde_json::Value>(line.trim()).ok();
-  answer.is_some_and(|answer| answer.get("judged").is_some_and(serde_json::Value::is_array))
 }
 
 #[derive(serde::Deserialize)]
@@ -557,30 +544,6 @@ mod tests {
   }
 
   #[test]
-  fn a_second_opinion_reads_as_one_more_run_of_its_round_without_its_answer_line() {
-    let lines = [
-      "run: started 1000 reviewer round 1",
-      "run: ended 2000 rejected",
-      "",
-      "second-opinion step 5: Review",
-      "run: started 2100 second-opinion round 1 model m",
-      "Line 4 checks it.",
-      r#"{"id":"<id>","judged":[{"finding":1,"stands":false,"reason":"line 4 checks it"}]}"#,
-      "saga: skipped: src/a.rs:3: one (rule: it works): asked again: line 4 checks it",
-      "run: ended 3000 0 of 1 stand",
-    ]
-    .map(String::from);
-
-    let rounds = rounds(&lines);
-
-    assert_eq!(rounds.iter().map(|round| round.number).collect::<Vec<usize>>(), [1, 1]);
-    assert_eq!(result_label(&rounds[1]), "Asked again");
-    assert_eq!(rounds[1].items, [Item::Agent(String::from("Line 4 checks it."))]);
-    assert_eq!(rounds[1].result, ["skipped: src/a.rs:3: one (rule: it works): asked again: line 4 checks it"]);
-    assert_eq!(rounds[1].ended, Some((3000, String::from("0 of 1 stand"))));
-  }
-
-  #[test]
   fn a_reviewer_sent_back_for_its_quotes_stays_in_its_round() {
     let lines = ["run: started 1000 reviewer round 1", "run: ended 2000 sent back", "", "run: started 2100 reviewer round 1", "run: ended 3000 approved"].map(String::from);
 
@@ -692,22 +655,22 @@ mod tests {
   }
 
   #[test]
-  fn a_review_and_a_second_opinion_each_say_who_gave_them() {
+  fn a_review_says_who_gave_it_and_a_builder_does_not() {
     let said = |agent: &str, lines: &[&str]| {
       let started = format!("run: started 1 {} round 1", agent);
       let lines: Vec<String> = [&[started.as_str()], lines].concat().into_iter().map(String::from).collect();
       reviewed_by(&rounds(&lines)[0])
     };
 
-    let named = ["reviewer", "second-opinion", "builder"].map(|agent| said(agent, &[r#"{"model": "one"}"#]));
-    assert_eq!(named, [Some(String::from("by one")), Some(String::from("by one")), None]);
+    let named = ["reviewer", "builder"].map(|agent| said(agent, &[r#"{"model": "one"}"#]));
+    assert_eq!(named, [Some(String::from("by one")), None]);
     assert_eq!(said("reviewer", &["Reading."]), Some(String::from("by an unknown reviewer")));
   }
 
   #[test]
   fn a_line_naming_a_model_is_the_agents_text_only_when_it_fails_its_schema() {
     let bad = [r#"{"model": ""}"#, r#"{"model": "  "}"#, r#"{"model": 5}"#, r#"{"model": "one", "extra": 1}"#, "model: one"];
-    for agent in ["reviewer", "builder", "second-opinion"] {
+    for agent in ["reviewer", "builder"] {
       let started = format!("run: started 1000 {} round 1", agent);
       let lines: Vec<String> = [started.as_str(), r#"{"model": "one"}"#].into_iter().chain(bad).map(String::from).collect();
 
@@ -782,13 +745,13 @@ mod tests {
     assert_eq!(run.lines, vec![String::from("tool+ docs end")]);
   }
 
-  fn a_second_opinion_then_a_later_round() -> Vec<String> {
+  fn a_follow_up_then_a_later_round() -> Vec<String> {
     [
       "run: started 1000 reviewer round 1",
       "run: ended 2000 rejected",
       "",
-      "second-opinion step 5: Review",
-      "run: started 2100 second-opinion round 1",
+      "reviewer step 5: Review",
+      "run: started 2100 reviewer round 1",
       "run: ended 3000 approved",
       "",
       "reviewer step 5: Review",
@@ -800,7 +763,7 @@ mod tests {
 
   #[test]
   fn a_round_is_headed_by_its_step_once_it_has_one() {
-    let mut round = rounds(&a_second_opinion_then_a_later_round()).remove(0);
+    let mut round = rounds(&a_follow_up_then_a_later_round()).remove(0);
     assert_eq!(heading_step(&round), None);
 
     round.step = Some(5);
@@ -810,18 +773,11 @@ mod tests {
 
   #[test]
   fn a_run_of_the_same_round_joins_it_and_a_later_round_opens_its_own() {
-    let rounds = rounds(&a_second_opinion_then_a_later_round());
+    let rounds = rounds(&a_follow_up_then_a_later_round());
 
     let parts: Vec<(usize, bool)> = rounds.iter().map(|round| (round.number, round.joined)).collect();
 
     assert_eq!(parts, vec![(1, false), (1, true), (2, false)]);
-  }
-
-  #[test]
-  fn a_second_opinion_s_result_bar_says_so_and_a_reviewer_s_says_result() {
-    let rounds = rounds(&a_second_opinion_then_a_later_round());
-
-    assert_eq!((result_label(&rounds[0]), result_label(&rounds[1])), ("Result", "Asked again"));
   }
 
   #[test]
@@ -939,7 +895,7 @@ mod tests {
 
     let rounds = rounds(&lines);
 
-    assert_eq!(rounds.iter().map(|round| (round.number, result_label(round))).collect::<Vec<_>>(), vec![(1, "Result"), (2, "Result")]);
+    assert_eq!(rounds.iter().map(|round| (round.number, reviews(round))).collect::<Vec<_>>(), vec![(1, true), (2, true)]);
   }
 
   #[test]

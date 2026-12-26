@@ -18,8 +18,6 @@ hooks.write = "via codex --write"
 ```
 
 - The **reviewer** is an agent that reads a finished step and approves or rejects it.
-  Saga runs the same command once more to judge the findings it called only `likely`, as [Asking the reviewer again](gates.md#asking-the-reviewer-again) states.
-  That run gets a `SAGA_REVIEW_DIR` of its own, but `via` keeps one session for each project, so the reviewer answers in the same conversation.
 - The **builder** is an agent that writes the code of an `agent_build` step, so the agent you talk to does not have to. It is optional.
 - The **brief** is the text saga hands either of them on standard input, as [Gates](gates.md) states.
 

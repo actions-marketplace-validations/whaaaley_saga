@@ -54,7 +54,6 @@ const MARKS: &str = "\
 
 const TOKENS: &str = "\
 3 1 reviewer 48210 912400 gemini-4-carbon-medium
-3 1 second-opinion 9120 104300 claude-sonnet-5-6
 3 2 reviewer 0 0 unknown
 6 1 reviewer 90197 1403377 gemini-4-carbon-medium
 6 2 reviewer 31650 2210048 claude-fable-5-2
@@ -80,7 +79,7 @@ chapter 2 / feature green: Write the rows
       answered 1. medium harm, certain: tests/export.rs:41: The test passes when the header row is missing. (rule: the header row is written)
       answered 2. low harm, certain: tests/export.rs:58: The fixture could use a builder. (rule: tests share one fixture)
       skipped  1. low harm, doubtful: tests/export.rs:12: The name is long. (rule: names are short): doubtful
-      skipped  2. medium harm, likely: tests/export.rs:30: The case asserts nothing. (rule: every row is written): asked again: line 61 compares the file
+      skipped  2. medium harm, likely: tests/export.rs:30: The case asserts nothing. (rule: every row is written): the quoted lines are not in tests/export.rs
     round 2
       open     1. high harm, likely: tests/export.rs:77: No test covers a value holding a comma and a quote. (rule: every value reads back)
       open     2. medium harm, certain: tests/export.rs:96: The empty table case asserts nothing. (rule: every row is written)
@@ -229,11 +228,10 @@ S
       answered 1. medium harm, certain: tests/export.rs:41: The test passes when the header row is missing. (rule: the header row is written)
       answered 2. low harm, certain: tests/export.rs:58: The fixture could use a builder. (rule: tests share one fixture)
       skipped  1. low harm, doubtful: tests/export.rs:12: The name is long. (rule: names are short): doubtful
-      skipped  2. medium harm, likely: tests/export.rs:30: The case asserts nothing. (rule: every row is written): asked again: line 61 compares the file
+      skipped  2. medium harm, likely: tests/export.rs:30: The case asserts nothing. (rule: every row is written): the quoted lines are not in tests/export.rs
     round 2
     round 3
       open     1. high harm, likely: tests/export.rs:77: No test covers a value holding a comma and a quote. (rule: every value reads back)
-      failed   asking again: it gave no answer
 ";
 
 pub(super) const NEEDS_OPEN: &str = "\
@@ -279,11 +277,6 @@ run: started 1797738023289 reviewer 2 agy round 1
 The tests read well and each one names what it checks.
 {\"verdict\":\"approve\",\"id\":\"<id>\"}
 run: ended 1797738111289 approved
-run: started 1797738184300 second-opinion round 1
-The case builds the empty table and compares the whole file.
-{\"id\":\"<id>\",\"judged\":[{\"finding\":1,\"stands\":false,\"reason\":\"line 61 compares the file\"}]}
-saga: skipped: medium harm, likely: tests/export.rs:58: The empty table case asserts nothing. (rule: every row is written): asked again: line 61 compares the file
-run: ended 1797738241289 0 of 1 stand
 run: started 1797741740736 reviewer round 2
 The header row is covered now. One case from the contract is still missing.
 {\"model\":\"claude-fable-5-2\"}

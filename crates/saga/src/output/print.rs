@@ -191,7 +191,6 @@ impl Shown<'_> {
       check: working.map(|chapter| router::describe(&chapter.check, chapter.by_user)),
       findings: findings.map(|(index, finding)| (index + 1, finding.text.clone())).collect(),
       skipped: judged.and_then(Judged::counted),
-      no_opinion: judged.and_then(|judged| judged.failed.clone()),
       guide,
       ..Block::default()
     })

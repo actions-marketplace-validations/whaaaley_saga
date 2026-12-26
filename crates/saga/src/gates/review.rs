@@ -5,9 +5,9 @@ use crate::gates::check::{OUTPUT_GRACE, RELEASE, REVIEW_TIMEOUT};
 use crate::gates::findings;
 use crate::gates::outcome::Answer;
 use crate::gates::{changes, keys, placeholders};
-use crate::output::message::{self, Message, OpinionBrief, ReviewBrief};
+use crate::output::message::{self, Message, ReviewBrief};
 use crate::progression::machine;
-use crate::progression::types::{Attempt, Gate, Judged, Raised, Receipt, Skipped, State, Vote};
+use crate::progression::types::{Attempt, Gate, Judged, Receipt, Skipped, State, Vote};
 use crate::requests::request;
 use crate::state::agents::{self, Log};
 use crate::state::{history, runners, store};
@@ -45,9 +45,7 @@ pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> 
     reviewer: &reviewer,
     session: &session,
     number: at + 1,
-    saga: &saga.name,
     title: &saga.chapter[at].title,
-    prompt: &saga.chapter[at].prompt,
     counted: machine::place_of(saga, at).map(|(entry, inner)| (entry, inner, round)),
     id,
   };
@@ -56,7 +54,6 @@ pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> 
   let brief = brief(saga, job.number, &job.id, &settled, &changes::write(name)?);
   let launched = launch(&reviewer.command, &session, &log, &output_path(name)?)?;
   let state = store::with_checkpoint(name, machine::review_begun(state))?;
-  let attempt_number = state.attempts + 1;
   let runner = lib::process::identity(launched.0.id());
   runner.iter().try_for_each(|runner| runners::record_runner(name, runner))?;
   let attempt = Attempt {
@@ -70,10 +67,8 @@ pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> 
   drop(guard);
 
   run_reviewer(&job, &brief, started, log, launched)?;
-  let unsure = findings::unsure(&vote_of(&reviewing_state(name, job.run, &job.attempt_hash)?));
-  let opinion = if unsure.is_empty() { Opinion::default() } else { second_opinion(&job, attempt_number, &unsure)? };
   let guard = store::lock()?;
-  let settled = settle_vote(&guard, &job, opinion)?;
+  let settled = settle_vote(&guard, &job)?;
   let receipt = gates::attempt::acknowledged(name, settled)?;
   drop(guard);
   drop(lease);
@@ -103,9 +98,7 @@ struct Reviewing<'a> {
   reviewer: &'a Hook,
   session: &'a Path,
   number: usize,
-  saga: &'a str,
   title: &'a str,
-  prompt: &'a str,
   counted: Option<(String, usize, usize)>,
 }
 
@@ -213,89 +206,9 @@ fn vote_of(state: &State) -> Vote {
   state.running().as_ref().and_then(|attempt| attempt.answer.clone()).unwrap_or_else(findings::silent)
 }
 
-#[derive(Default)]
-struct Opinion {
-  wrong: Vec<Option<String>>,
-  failed: Option<String>,
-}
-
-fn second_opinion(job: &Reviewing, attempt: usize, unsure: &[Raised]) -> anyhow::Result<Opinion> {
-  let failed = |why: &str| Opinion {
-    wrong: Vec::new(),
-    failed: Some(String::from(why)),
-  };
-  let id = keys::fresh_id()?;
-  let log = Log::begin(job.name, agents::SECOND_OPINION, job.number, job.title, Some(&id), job.counted.clone(), false).named(job.reviewer.name.clone());
-  let output = reviewing_folder(job.name)?.join(format!("second-{}.out", attempt));
-  let launched = fresh_folder(&review_folder(job.name)?.join("second")).and_then(|session| launch(&job.reviewer.command, &session, &log, &output));
-  let opinion = match launched {
-    Ok(launched) => heard_opinion(job, &id, launched, unsure)?.map_err(failed),
-    Err(_) => Err(failed("could not start")),
-  };
-  for kind in ["out", "err", "timeout"] {
-    let _ = fs::remove_file(output.with_extension(kind));
-  }
-  let stands = unsure.len() - opinion.as_ref().map_or(0, |wrong| wrong.iter().flatten().count());
-  let opinion = opinion.map_or_else(|failed| failed, |wrong| Opinion { wrong, failed: None });
-  let refuted = unsure.iter().zip(&opinion.wrong).filter_map(|(raised, reason)| {
-    Some(Skipped {
-      finding: findings::line_of(raised),
-      reason: findings::refuted(reason.as_ref()?),
-    })
-  });
-  note_skipped(&log, &refuted.collect::<Vec<Skipped>>());
-  match &opinion.failed {
-    Some(why) => {
-      log.note(&format!("saga: asking again failed: {}", why));
-      log.end(NO_VERDICT);
-    }
-    None => log.end(&format!("{} of {} stand", stands, unsure.len())),
-  }
-  Ok(opinion)
-}
-
-fn heard_opinion(job: &Reviewing, id: &str, launched: Launched, unsure: &[Raised]) -> anyhow::Result<findings::Heard> {
-  let (mut child, gathered, at_end, readers) = launched;
-  let guard = store::lock()?;
-  lib::process::identity(child.id()).iter().try_for_each(|runner| runners::record_runner(job.name, runner))?;
-  drop(guard);
-  release(&mut child, &opinion_brief(job, unsure, id));
-  let watch = lib::spawn::Watch::new(lib::process::now_millis(), REVIEW_TIMEOUT, OUTPUT_GRACE);
-  let mut exited_at = None;
-  let mut output_ended = false;
-  let mut lost = Ok(());
-  let mut late = false;
-  while lost.is_ok() && exited_at.is_none() && !late {
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    exited_at = watch.newly_exited(exited_at, &child).then(lib::process::now_millis);
-    late = exited_at.is_none() && watch.stop_if_timed_out(&child);
-    lost = still_running(job);
-  }
-  let _ = reap(&store::lock()?, job.name, &mut child);
-  lost?;
-  while exited_at.is_some() && !watch.drained(exited_at, output_ended) {
-    output_ended = at_end.recv_timeout(std::time::Duration::from_millis(50)).is_ok();
-  }
-  let output = printed(&gathered);
-  lib::spawn::drain(readers, OUTPUT_GRACE);
-  Ok(findings::heard(late, findings::read_opinion(&output, id, unsure.len())))
-}
-
-fn opinion_brief(job: &Reviewing, unsure: &[Raised], id: &str) -> String {
-  message::text(&Message::OpinionBrief(OpinionBrief {
-    step: job.number,
-    saga: String::from(job.saga),
-    project: project_folder(),
-    prompt: String::from(job.prompt),
-    claims: unsure.to_vec(),
-    id: String::from(id),
-  }))
-}
-
-fn settle_vote(guard: &fs::File, job: &Reviewing, opinion: Opinion) -> anyhow::Result<Receipt> {
+fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   let now = reviewing_state(job.name, job.run, &job.attempt_hash)?;
-  let (answer, judged) = findings::settle(vote_of(&now), &opinion.wrong);
-  let judged = Judged { failed: opinion.failed, ..judged };
+  let (answer, judged) = findings::settle(vote_of(&now));
   let told = machine::with_attempt(now, &job.attempt_hash, |attempt| attempt.judged = judged).ok_or(LOST).map_err(anyhow::Error::msg)?;
   store::write_state(job.name, &told)?;
   gates::attempt::present(guard, &job.id, answer)
@@ -682,7 +595,7 @@ fn account(attempt: &Attempt, late: bool, found: &Found) -> Option<(Answer, Judg
     None => vote_by_hash(&found.printed, &attempt.hash),
   };
   Some(match vote {
-    Some(vote) => findings::settle(vote, &[]),
+    Some(vote) => findings::settle(vote),
     None => (Answer::Reject(String::from(INTERRUPTED)), Judged::default()),
   })
 }
@@ -701,11 +614,6 @@ pub(crate) fn session_folder(name: &str) -> Option<PathBuf> {
 pub(crate) fn review_folder(name: &str) -> anyhow::Result<PathBuf> {
   let folder = session_folder(name).ok_or(String::from("no folder for the reviewer session: set XDG_STATE_HOME or HOME")).map_err(anyhow::Error::msg)?;
   create_folder(&folder)
-}
-
-fn fresh_folder(folder: &Path) -> anyhow::Result<PathBuf> {
-  let _ = fs::remove_dir_all(folder);
-  create_folder(folder)
 }
 
 fn create_folder(folder: &Path) -> anyhow::Result<PathBuf> {
@@ -802,7 +710,6 @@ mod tests {
     );
     assert_eq!(judged.skipped.len(), 1);
     assert_eq!(judged.skipped[0].finding, "high harm, doubtful: gone.rs:1: two (rule: it works)");
-    assert_eq!(judged.failed, None);
   }
 
   #[test]

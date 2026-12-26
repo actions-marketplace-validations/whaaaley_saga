@@ -265,7 +265,6 @@ prompt: <prompt>
 check: <check>
 finding: <k>. <text>
 skipped: <n> findings, kept in the agent log | skipped: 1 finding, kept in the agent log
-asking again failed: <why>
 
 hint: <the stop's hint>
 rule: never loosen a check, and leave saga accept and saga reject to the user
@@ -278,7 +277,7 @@ next: <the stop's answer>
 - A step's [`when`](sagas.md#when) that fails stops the run before the step begins. The stop is `when failed: <why>` with the lines it printed, its hint `the step has not begun: saga asks its when again when you go`, and its `next:` line `fix what failed, then run saga go`.
 - A failing check shows its last 40 lines. The full output stays in the agent log and the window's sidebar.
 - `meanwhile:` names a question the run [went on past](sagas.md#going-on-past-a-question). Once the user has answered it reads `step <k> was accepted, taken up once this chapter ends`, or `was rejected`. The agent has nothing to do about it until the run comes back to that step.
-- `id:` and the detail belong to a sign-off, and `finding:`, `skipped:` and `asking again failed:` to a stop for the agent.
+- `id:` and the detail belong to a sign-off, and `finding:` and `skipped:` to a stop for the agent.
   The agent has nothing to do about the last two.
 
 ## Hooks
@@ -635,27 +634,6 @@ not found: high harm, certain: src/a.rs:3: a failed send is dropped (rule: A sec
 <the expected JSON line with the same id>
 unlock id: <id>
 ```
-
-## The reviewer asked again
-
-The same command as the reviewer, when a review left `likely` findings.
-
-**Brief, on stdin:**
-```text
-Judge 2 claims about step 6 of the saga Search in /home/you/work/demo: Review the tests
-Each claim may be wrong. Read the file it names and whatever else it rests on, test it there, and change nothing.
-claim 1
-rule: A second start never loses a project
-at: src/a.rs:3
-lines:
-  let _ = sent;
-problem: a failed send is dropped
-claim 2
-...
-End your reply with one JSON line and nothing after it, judging every claim by its number: {"id": "<id>", "judged": [{"finding": 1, "stands": true}, {"finding": 2, "stands": false, "reason": "..."}]}, with a reason for each that does not stand.
-unlock id: <id>
-```
-**Its answer:** that last line. It gets no follow-up, and without an answer every claim stands.
 
 ## The builder
 

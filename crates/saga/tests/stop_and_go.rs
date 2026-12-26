@@ -22,14 +22,6 @@ const REVIEWER: &str = r#"brief=$(cat)
 printf '%s\n' "$brief" > brief.txt
 id=$(printf '%s\n' "$brief" | tail -n 1 | sed -n 's/^unlock id: //p')
 case $brief in
-"Judge "*)
-  printf '%s\n' "$brief" > opinion-brief.txt
-  ls "$SAGA_REVIEW_DIR" > opinion-folder.txt
-  touch "$SAGA_REVIEW_DIR/kept"
-  echo run >> opinions.txt
-  sed "s/ID/$id/" opinion
-  exit
-  ;;
 "Your reply did not quote "*)
   printf '%s\n' "$brief" > sent-back.txt
   sed "s/ID/$id/" resent
@@ -2094,10 +2086,6 @@ mod evidence {
     project
   }
 
-  fn judged(project: &Project, judged: &str) {
-    project.write("opinion", &format!("{{\"id\": \"ID\", \"judged\": [{}]}}\n", judged));
-  }
-
   fn read(project: &Project, path: &str) -> String {
     fs::read_to_string(project.root.join(path)).unwrap_or_default()
   }
@@ -2244,7 +2232,7 @@ mod evidence {
       &run,
       "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\nfinding: 2. high harm, likely: quoted.txt:1: two (rule: it works)\nskipped: 1 finding, kept in the agent log\n",
     );
-    assert_eq!((project.lines("sent-back.txt"), project.lines("opinions.txt")), (0, 0));
+    assert_eq!(project.lines("sent-back.txt"), 0);
   }
 
   #[test]
@@ -2299,114 +2287,22 @@ mod evidence {
 
     has(&run, "  reviewed 1. Review it (approved, 2 findings skipped)\n");
     has(&steps(&project), "      skipped  2. high harm, doubtful: quoted.txt:1: two (rule: it works): doubtful\n");
-    assert_eq!((project.lines("reviews.txt"), project.lines("opinions.txt")), (1, 0));
+    assert_eq!(project.lines("reviews.txt"), 1);
   }
 
   #[test]
-  fn the_second_reviewer_s_answers_reach_the_findings_as_ordered_by_harm() {
-    let harm = |harm: &str, problem: &str| finding(problem, FOUND, "likely").replace("high", harm);
-    let project = reviewed(&[harm("low", "one"), harm("medium", "two"), harm("high", "three")]);
-    judged(&project, r#"{"finding": 1, "stands": false, "reason": "line 4 checks it"}, {"finding": 3, "stands": true}"#);
+  fn a_likely_finding_stands_as_the_reviewer_gave_it_with_no_other_run() {
+    let project = reviewed(&[finding("one", FOUND, "likely"), finding("two", FOUND, "certain"), finding("three", FOUND, "doubtful")]);
 
     let run = go(&project);
 
-    has(
-      &run,
-      "finding: 1. medium harm, likely: quoted.txt:1: two (rule: it works)\nfinding: 2. low harm, likely: quoted.txt:1: one (rule: it works)\nskipped: 1 finding, ",
-    );
-    has(&steps(&project), "      skipped  1. high harm, likely: quoted.txt:1: three (rule: it works): asked again: line 4 checks it\n");
-  }
-
-  #[test]
-  fn a_likely_finding_the_second_reviewer_finds_wrong_is_skipped_and_the_rest_stand() {
-    let project = reviewed(&[finding("one", FOUND, "likely"), finding("two", FOUND, "certain"), finding("three", FOUND, "likely"), finding("four", FOUND, "likely")]);
-    judged(&project, r#"{"finding": 1, "stands": false, "reason": "line 4 checks it"}, {"finding": 2, "stands": true}"#);
-
-    let run = go(&project);
-
-    let open = "finding: 1. high harm, certain: quoted.txt:1: two (rule: it works)\nfinding: 2. high harm, likely: quoted.txt:1: three (rule: it works)\nfinding: 3. high harm, likely: quoted.txt:1: four (rule: it works)\nskipped: 1 finding, kept in the agent log\n\nhint: ";
+    let open = "finding: 1. high harm, likely: quoted.txt:1: one (rule: it works)\nfinding: 2. high harm, certain: quoted.txt:1: two (rule: it works)\nskipped: 1 finding, kept in the agent log\n\nhint: ";
     has(&run, open);
     has(&project.status("ship"), open);
-    has(
-      &steps(&project),
-      "      open     3. high harm, likely: quoted.txt:1: four (rule: it works)\n      skipped  1. high harm, likely: quoted.txt:1: one (rule: it works): asked again: line 4 checks it\n",
-    );
-    let log = log(&project);
-    has(&log, "\nsecond-opinion step 1: Review it\nrun: started ");
-    has(&log, " second-opinion round 1\n");
-    has(&log, "\nsaga: skipped: high harm, likely: quoted.txt:1: one (rule: it works): asked again: line 4 checks it\nrun: ended ");
-    has(&log, " 2 of 3 stand\n");
-    let runs = project.saga(&["status", "--saga", "ship", "--tokens"]);
-    assert_eq!(runs.text, "1 1 reviewer 0 0 unknown\n1 1 second-opinion 0 0 unknown\n");
-  }
-
-  #[test]
-  fn the_second_reviewer_reads_the_claims_without_their_level_in_a_fresh_folder() {
-    let project = reviewed(&[finding("one", FOUND, "certain"), finding("two", FOUND, "likely")]);
-    judged(&project, r#"{"finding": 1, "stands": true}"#);
-
-    go(&project);
-    let brief = read(&project, "opinion-brief.txt");
-    go(&project);
-
-    let root = fs::canonicalize(&project.root).unwrap();
-    let opening = format!(
-      "Judge 1 claim about step 1 of the saga Ship in {}: Review it\nEach claim may be wrong. Read the file it names and whatever else it rests on, test it there, and change nothing.\nclaim 1\nrule: it works\nat: quoted.txt:1\nlines:\n  a quoted line\nproblem: two\nEnd your reply with one JSON line",
-      root.display()
-    );
-    assert!(brief.starts_with(&opening), "{}", brief);
-    assert!(!brief.contains("likely") && !brief.contains("reviewer"), "{}", brief);
-    assert_eq!(project.lines("opinions.txt"), 2);
-    assert_eq!(read(&project, "opinion-folder.txt"), "");
-  }
-
-  #[test]
-  fn a_second_opinion_that_gives_no_answer_skips_nothing_and_says_so() {
-    let project = reviewed(&[finding("one", FOUND, "likely")]);
-    project.write("opinion", "thinking\n");
-
-    let run = go(&project);
-
-    has(&run, "finding: 1. high harm, likely: quoted.txt:1: one (rule: it works)\nasking again failed: it gave no answer\n");
-    has(&steps(&project), "      open     1. high harm, likely: quoted.txt:1: one (rule: it works)\n      failed   asking again: it gave no answer\n");
-    has(&log(&project), "\nsaga: asking again failed: it gave no answer\nrun: ended ");
-    assert_eq!(project.lines("opinions.txt"), 1);
-  }
-
-  #[test]
-  fn a_second_opinion_on_a_finding_no_one_asked_about_judges_nothing() {
-    let wrong = r#"{"finding": 1, "stands": false, "reason": "no"}"#;
-    for extra in [r#"{"finding": 2, "stands": true}"#, wrong, r#"{"finding": 0, "stands": true}"#] {
-      let project = reviewed(&[finding("one", FOUND, "likely")]);
-      judged(&project, &format!("{}, {}", wrong, extra));
-
-      let run = go(&project);
-
-      has(&run, "finding: 1. high harm, likely: quoted.txt:1: one (rule: it works)\nasking again failed: it gave no answer\n");
-    }
-  }
-
-  #[test]
-  fn a_second_opinion_that_cannot_start_skips_nothing_and_says_so() {
-    let project = reviewed(&[finding("one", FOUND, "likely")]);
-    project.write("reviewer.sh", &REVIEWER.replace("echo run >> reviews.txt", "echo run >> reviews.txt\ntouch \"$SAGA_REVIEW_DIR/second\""));
-
-    let run = go(&project);
-
-    has(&run, "finding: 1. high harm, likely: quoted.txt:1: one (rule: it works)\nasking again failed: could not start\n");
-    assert_eq!(project.lines("opinions.txt"), 0);
-  }
-
-  #[test]
-  fn an_escalation_asks_for_no_second_opinion() {
-    let project = reviewed(&[finding("one", FOUND, "likely")]);
-    project.write("escalate.sh", "id=$(sed -n 's/^unlock id: //p')\nprintf '{\"verdict\": \"escalate\", \"id\": \"%s\", \"reason\": \"ask\"}\\n' \"$id\"\n");
-    project.write(".saga/config.toml", "[saga]\nhooks.read = \"sh escalate.sh\"\n");
-
-    let run = go(&project);
-
-    has(&run, "stop: stuck: ask\n");
-    assert_eq!(project.lines("opinions.txt"), 0);
+    has(&log(&project), " rejected\n");
+    assert_eq!(log(&project).matches("run: started ").count(), 1);
+    assert_eq!(project.lines("reviews.txt"), 1);
+    assert_eq!(project.saga(&["status", "--saga", "ship", "--tokens"]).text, "1 1 reviewer 0 0 unknown\n");
   }
 
   #[test]

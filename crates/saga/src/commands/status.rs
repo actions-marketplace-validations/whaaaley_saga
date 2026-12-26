@@ -365,9 +365,6 @@ fn print_skipped(judged: &Judged) {
   for (number, skipped) in judged.skipped.iter().enumerate() {
     println!("      skipped  {}. {}: {}", number + 1, skipped.finding, skipped.reason);
   }
-  if let Some(why) = &judged.failed {
-    println!("      failed   asking again: {}", why);
-  }
 }
 
 pub(crate) fn print_round(round: usize, by_user: bool, findings: &[Finding]) {

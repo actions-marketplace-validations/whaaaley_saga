@@ -62,7 +62,7 @@ mod tests {
 
   #[test]
   fn a_finding_s_marks_leave_its_words_as_the_reviewer_wrote_them() {
-    let words = "a (b).rs:3: prints high harm, likely: x (rule: Show (harm: low, level: likely)): asked again: no";
+    let words = "a (b).rs:3: prints high harm, likely: x (rule: Show (harm: low, level: likely)): doubtful";
     for number in ["1. ", "12. ", "skipped: ", ""] {
       let read = split(&format!("{}medium harm, certain: {}", number, words));
 

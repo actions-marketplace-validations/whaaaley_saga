@@ -47,13 +47,8 @@ pub(crate) struct Ran {
 }
 
 impl Ran {
-  pub(crate) fn second(&self) -> bool {
-    self.agent == "second-opinion"
-  }
-
   pub(crate) fn who(&self) -> Option<&str> {
-    let reviews = self.second() || self.agent == "reviewer";
-    self.model.as_deref().or(reviews.then_some("unknown reviewer"))
+    self.model.as_deref().or((self.agent == "reviewer").then_some("unknown reviewer"))
   }
 }
 
@@ -86,7 +81,6 @@ pub(crate) enum StepLabel {
   Stopped,
   Skipped,
   Reason,
-  NoOpinion,
   Stuck,
   Warned,
 }
@@ -459,7 +453,6 @@ pub(crate) fn parse_step_line(line: &str) -> Option<Step> {
     "stopped" => StepLabel::Stopped,
     "skipped" => StepLabel::Skipped,
     "reason" => StepLabel::Reason,
-    "failed" => StepLabel::NoOpinion,
     _ => return None,
   };
   Some(Step {
@@ -658,9 +651,9 @@ mod tests {
 
   #[test]
   fn token_lines_read_each_count_by_step_and_round() {
-    let text = "2 1 reviewer 4000 100000 a model\nbad\n2 1 4000 100000\n5 2 second-opinion 1 2 unknown\n";
+    let text = "2 1 reviewer 4000 100000 a model\nbad\n2 1 4000 100000\n5 2 builder 1 2 unknown\n";
 
-    let named = vec![(2, ran(1, "reviewer", (4000, 100000), Some("a model"))), (5, ran(2, "second-opinion", (1, 2), None))];
+    let named = vec![(2, ran(1, "reviewer", (4000, 100000), Some("a model"))), (5, ran(2, "builder", (1, 2), None))];
     assert_eq!(parse_runs(text), named);
   }
 
@@ -698,7 +691,7 @@ mod tests {
     let who = |agent: &str, model: Option<&str>| ran(1, agent, (0, 0), model).who().map(String::from);
 
     assert_eq!([who("reviewer", Some("m")), who("builder", Some("m"))], [(); 2].map(|()| Some(String::from("m"))));
-    assert_eq!([who("reviewer", None), who("second-opinion", None)], [(); 2].map(|()| Some(String::from("unknown reviewer"))));
+    assert_eq!(who("reviewer", None), Some(String::from("unknown reviewer")));
     assert_eq!(who("builder", None), None);
   }
 

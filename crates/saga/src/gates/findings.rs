@@ -20,22 +20,6 @@ struct Printed {
   reason: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Opinion {
-  id: String,
-  judged: Vec<Judgement>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Judgement {
-  finding: usize,
-  stands: bool,
-  #[serde(default, deserialize_with = "present")]
-  reason: Option<String>,
-}
-
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
   T::deserialize(deserializer).map(Some)
 }
@@ -97,15 +81,6 @@ pub(crate) fn told(vote: &Vote) -> (&'static str, &[Skipped]) {
   }
 }
 
-pub(crate) type Heard = Result<Vec<Option<String>>, &'static str>;
-
-pub(crate) fn heard(late: bool, read: Option<Vec<Option<String>>>) -> Heard {
-  if late {
-    return Err("it timed out");
-  }
-  read.ok_or("it gave no answer")
-}
-
 fn blank(raised: &Raised) -> bool {
   [&raised.rule, &raised.at, &raised.lines, &raised.problem].iter().any(|part| part.trim().is_empty())
 }
@@ -121,10 +96,6 @@ fn without_doubtful(mut found: Vec<Raised>) -> Vote {
 
 fn skip(raised: &Raised, reason: String) -> Skipped {
   Skipped { finding: line_of(raised), reason }
-}
-
-pub(crate) fn refuted(reason: &str) -> String {
-  format!("asked again: {}", reason)
 }
 
 fn one_line(text: &str) -> String {
@@ -164,48 +135,18 @@ pub(crate) fn unquoted(vote: Vote, folder: &Path) -> (Vote, Vec<String>) {
   (Vote::Reject { findings: kept, skipped }, missing.iter().map(line_of).collect())
 }
 
-pub(crate) fn unsure(vote: &Vote) -> Vec<Raised> {
-  match vote {
-    Vote::Reject { findings, .. } => findings.iter().filter(|raised| raised.level == Level::Likely).cloned().collect(),
-    _ => Vec::new(),
-  }
-}
-
-pub(crate) fn read_opinion(output: &str, id: &str, asked: usize) -> Option<Vec<Option<String>>> {
-  let opinion = serde_json::from_str::<Opinion>(last_line(output)?).ok().filter(|opinion| opinion.id == id)?;
-  let mut told = vec![None; asked];
-  for judgement in opinion.judged {
-    let place = told.get_mut(judgement.finding.checked_sub(1)?).filter(|place| place.is_none())?;
-    *place = Some(match (judgement.stands, judgement.reason) {
-      (true, None) => None,
-      (false, Some(reason)) if !reason.trim().is_empty() => Some(one_line(&reason)),
-      _ => return None,
-    });
-  }
-  Some(told.into_iter().map(Option::flatten).collect())
-}
-
-pub(crate) fn settle(vote: Vote, wrong: &[Option<String>]) -> (Answer, Judged) {
+pub(crate) fn settle(vote: Vote) -> (Answer, Judged) {
   let (findings, skipped) = match vote {
     Vote::Approve => return (Answer::Approve, Judged::default()),
     Vote::Escalate { reason } => return (Answer::Escalate(reason), Judged::default()),
     Vote::Failed { why } => return (Answer::Reject(why), Judged::default()),
     Vote::Reject { findings, skipped } => (findings, skipped),
   };
-  let mut wrong = wrong.iter();
-  let mut standing = Vec::new();
-  let mut judged = Judged { failed: None, skipped };
-  for raised in findings {
-    let wrongly = if raised.level == Level::Likely { wrong.next().cloned().flatten() } else { None };
-    match wrongly {
-      Some(reason) => judged.skipped.push(skip(&raised, refuted(&reason))),
-      None => standing.push(line_of(&raised)),
-    }
-  }
-  if standing.is_empty() {
+  let judged = Judged { skipped };
+  if findings.is_empty() {
     return (Answer::Approve, judged);
   }
-  let numbered: Vec<String> = standing.iter().enumerate().map(|(index, finding)| format!("{}. {}", index + 1, finding)).collect();
+  let numbered: Vec<String> = findings.iter().enumerate().map(|(index, raised)| format!("{}. {}", index + 1, line_of(raised))).collect();
   (Answer::Reject(numbered.join("\n")), judged)
 }
 
@@ -301,7 +242,7 @@ mod tests {
       harm("high", "certain", "six"),
     ]);
 
-    let (answer, judged) = settle(read(&printed, "k1").unwrap(), &[None]);
+    let (answer, judged) = settle(read(&printed, "k1").unwrap());
 
     let listed = "reject 1. high harm, likely: src/a.rs:3: three (rule: it works)\n2. high harm, certain: src/a.rs:3: six (rule: it works)\n3. medium harm, certain: src/a.rs:3: four (rule: it works)\n4. low harm, certain: src/a.rs:3: one (rule: it works)";
     assert_eq!(kind(&answer), listed);
@@ -353,13 +294,6 @@ mod tests {
     let late = given_up(None, true);
     assert_eq!(late, Vote::Failed { why: String::from("review timed out") });
     assert_eq!(told(&late), ("rejected", &[][..]));
-  }
-
-  #[test]
-  fn an_opinion_out_of_time_is_not_read_even_when_it_answered() {
-    assert_eq!(heard(true, Some(vec![None])), Err("it timed out"));
-    assert_eq!(heard(false, None), Err("it gave no answer"));
-    assert_eq!(heard(false, Some(vec![None])), Ok(vec![None]));
   }
 
   #[test]
@@ -420,52 +354,10 @@ mod tests {
   }
 
   #[test]
-  fn only_likely_findings_ask_for_a_second_opinion() {
-    let rejected = reject(vec![raised("one", Level::Certain), raised("two", Level::Likely)]);
-
-    assert_eq!(unsure(&rejected), [raised("two", Level::Likely)]);
-    assert_eq!(unsure(&Vote::Escalate { reason: String::from("ask") }), []);
-  }
-
-  #[test]
-  fn an_opinion_is_read_by_number_and_a_finding_it_leaves_out_stands() {
-    let printed = "{\"id\": \"k1\", \"judged\": [{\"finding\": 3, \"stands\": false, \"reason\": \"line 40\\nchecks it\"}, {\"finding\": 1, \"stands\": true}]}";
-
-    assert_eq!(read_opinion(printed, "k1", 3), Some(vec![None, None, Some(String::from("line 40 checks it"))]));
-  }
-
-  #[test]
-  fn an_opinion_that_does_not_fit_what_was_asked_is_no_answer() {
-    let judged = |judged: &str| format!("{{\"id\": \"k1\", \"judged\": [{}]}}", judged);
-    let wrong = [
-      judged("{\"finding\": 0, \"stands\": true}"),
-      judged("{\"finding\": 3, \"stands\": true}"),
-      judged("{\"finding\": 1, \"stands\": true}, {\"finding\": 1, \"stands\": true}"),
-      judged("{\"finding\": 1, \"stands\": false}"),
-      judged("{\"finding\": 1, \"stands\": false, \"reason\": \" \"}"),
-      judged("{\"finding\": 1, \"stands\": true, \"reason\": \"fine\"}"),
-      judged("").replace("k1", "k2"),
-      String::from("thinking"),
-    ];
-
-    for line in wrong {
-      assert_eq!(read_opinion(&line, "k1", 2), None, "{}", line);
-    }
-  }
-
-  #[test]
-  fn what_the_second_reviewer_found_wrong_is_skipped_and_the_rest_numbered_again() {
-    let vote = reject(vec![raised("one", Level::Likely), raised("two", Level::Certain), raised("three", Level::Likely)]);
-
-    let (answer, judged) = settle(vote, &[Some(String::from("no")), None]);
-
-    assert_eq!(kind(&answer), "reject 1. high harm, certain: src/a.rs:3: two (rule: it works)\n2. high harm, likely: src/a.rs:3: three (rule: it works)");
-    assert_eq!(reasons(&judged), [("high harm, likely: src/a.rs:3: one (rule: it works)", "asked again: no")]);
-  }
-
-  #[test]
   fn a_round_none_of_whose_findings_stand_approves() {
-    let (answer, judged) = settle(reject(vec![raised("one", Level::Likely)]), &[Some(String::from("no"))]);
+    let vote = read(&rejecting(&[finding(|finding| finding["level"] = "doubtful".into())]), "k1").unwrap();
+
+    let (answer, judged) = settle(vote);
 
     assert_eq!(kind(&answer), "approve");
     assert_eq!(judged.counted().as_deref(), Some("1 finding"));
@@ -473,8 +365,8 @@ mod tests {
 
   #[test]
   fn an_escalation_and_a_failure_keep_their_words() {
-    let (escalated, _) = settle(Vote::Escalate { reason: String::from("ask") }, &[]);
-    let (rejected, _) = settle(Vote::Failed { why: String::from("review timed out") }, &[]);
+    let (escalated, _) = settle(Vote::Escalate { reason: String::from("ask") });
+    let (rejected, _) = settle(Vote::Failed { why: String::from("review timed out") });
 
     assert_eq!(kind(&escalated), "escalate ask");
     assert_eq!(kind(&rejected), "reject review timed out");

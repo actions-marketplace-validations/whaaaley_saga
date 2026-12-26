@@ -138,8 +138,6 @@ fn spent_since(session: &Session, total: Counts) -> std::io::Result<Option<Count
 
 pub(crate) const REVIEWER: &str = "reviewer";
 
-pub(crate) const SECOND_OPINION: &str = "second-opinion";
-
 #[derive(Clone, PartialEq)]
 struct Run {
   entry: String,
@@ -314,7 +312,7 @@ impl Log {
       let agent = String::from(agent);
       (String::from(name), Run { entry, inner, round, agent })
     });
-    if let Some((name, run)) = log.counted.as_ref().filter(|_| [REVIEWER, SECOND_OPINION].contains(&agent)) {
+    if let Some((name, run)) = log.counted.as_ref().filter(|_| agent == REVIEWER) {
       uncounted(add_run(name, run, Counts::default(), None));
     }
     log.started = Some(started);

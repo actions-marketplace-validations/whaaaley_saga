@@ -156,7 +156,6 @@ issues = "sh scripts/issues.sh"
 | Hook | When saga runs it | It reads | It answers with |
 | --- | --- | --- | --- |
 | `read` | an agent review gate | the brief on standard input | [its verdict line](gates.md#the-answer) |
-| `read`, once more | that review left findings it called `likely` | those findings on standard input, as claims to judge | [its `judged` line](gates.md#asking-the-reviewer-again), and no verdict |
 | `write` | an agent builder gate | its brief on standard input | its edits to the working tree |
 | `issues` | [`saga issues`](commands.md#saga-issues) | nothing | one issue per line |
 

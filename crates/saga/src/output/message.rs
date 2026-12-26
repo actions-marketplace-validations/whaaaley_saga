@@ -1,6 +1,4 @@
 use crate::output::texts::{self, RULE_LINE};
-use crate::progression::types::Raised;
-use lib::counts::counted;
 use saga_format::stream::Press;
 
 const SHOWN_PASSES: usize = 10;
@@ -30,7 +28,6 @@ pub(crate) struct Block {
   pub(crate) check: Option<String>,
   pub(crate) findings: Vec<(usize, String)>,
   pub(crate) skipped: Option<String>,
-  pub(crate) no_opinion: Option<String>,
   pub(crate) guide: Option<Guide>,
 }
 
@@ -43,16 +40,6 @@ pub(crate) struct BuildBrief {
   pub(crate) check: String,
   pub(crate) decisions: Option<Vec<String>>,
   pub(crate) fixes: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct OpinionBrief {
-  pub(crate) step: usize,
-  pub(crate) saga: String,
-  pub(crate) project: String,
-  pub(crate) prompt: String,
-  pub(crate) claims: Vec<Raised>,
-  pub(crate) id: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,7 +59,6 @@ pub(crate) enum Message {
   Line(String),
   BuildBrief(BuildBrief),
   ReviewBrief(ReviewBrief),
-  OpinionBrief(OpinionBrief),
   Unquoted { missing: Vec<String> },
   FollowUp,
   Hint(Guide),
@@ -117,7 +103,6 @@ pub(crate) fn render(message: &Message) -> Vec<String> {
     Message::Line(line) => vec![line.clone()],
     Message::BuildBrief(brief) => build_brief(brief),
     Message::ReviewBrief(brief) => review_brief(brief),
-    Message::OpinionBrief(brief) => opinion_brief(brief),
     Message::Unquoted { missing } => unquoted(missing),
     Message::Hint(guide) => guided(guide),
     Message::Woke(press) => vec![said(press)],
@@ -198,7 +183,6 @@ fn block(shown: &Block) -> Vec<String> {
   lines.extend(shown.check.iter().map(|check| format!("check: {}", check)));
   lines.extend(shown.findings.iter().map(|(number, finding)| format!("finding: {}. {}", number, finding)));
   lines.extend(shown.skipped.iter().map(|skipped| format!("skipped: {}, kept in the agent log", skipped)));
-  lines.extend(shown.no_opinion.iter().map(|why| format!("asking again failed: {}", why)));
   lines.extend(shown.guide.iter().flat_map(guided));
   lines
 }
@@ -231,25 +215,6 @@ fn unquoted(missing: &[String]) -> Vec<String> {
   let mut lines = vec![String::from(opening)];
   lines.extend(missing.iter().map(|finding| format!("not found: {}", finding)));
   lines.push(String::from("The brief again:"));
-  lines
-}
-
-fn opinion_brief(brief: &OpinionBrief) -> Vec<String> {
-  let claims = counted(brief.claims.len(), "claim", "claims");
-  let mut lines = vec![
-    format!("Judge {} about step {} of the saga {} in {}: {}", claims, brief.step, brief.saga, brief.project, brief.prompt),
-    String::from("Each claim may be wrong. Read the file it names and whatever else it rests on, test it there, and change nothing."),
-  ];
-  for (index, claim) in brief.claims.iter().enumerate() {
-    lines.extend([format!("claim {}", index + 1), format!("rule: {}", claim.rule), format!("at: {}", claim.at), String::from("lines:")]);
-    lines.extend(claim.lines.lines().map(|line| format!("  {}", line)));
-    lines.push(format!("problem: {}", claim.problem));
-  }
-  lines.push(format!(
-    "End your reply with one JSON line and nothing after it, judging every claim by its number: {{\"id\": \"{}\", \"judged\": [{{\"finding\": 1, \"stands\": true}}, {{\"finding\": 2, \"stands\": false, \"reason\": \"...\"}}]}}, with a reason for each that does not stand.",
-    brief.id
-  ));
-  lines.push(format!("unlock id: {}", brief.id));
   lines
 }
 

@@ -292,15 +292,13 @@ pub(crate) struct Skipped {
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Debug, Default)]
 pub(crate) struct Judged {
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) failed: Option<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub(crate) skipped: Vec<Skipped>,
 }
 
 impl Judged {
   pub(crate) fn is_empty(&self) -> bool {
-    self.skipped.is_empty() && self.failed.is_none()
+    self.skipped.is_empty()
   }
 
   pub(crate) fn counted(&self) -> Option<String> {

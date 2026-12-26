@@ -336,18 +336,6 @@ fn skipped_in(steps: &[Step], round: usize, numbered: impl Fn(&Step) -> Option<u
   under.take_while(|step| step.label != StepLabel::Round).filter(|step| step.label == StepLabel::Skipped).count()
 }
 
-/// A reviewer asked again about the findings it was unsure of is the same reviewer, so its tokens count to the round's.
-fn each_with_what_it_asked_again(runs: &[Ran]) -> Vec<Ran> {
-  let mut rounds: Vec<Ran> = Vec::new();
-  for ran in runs {
-    match rounds.last_mut().filter(|last| ran.second() && last.round == ran.round) {
-      Some(last) => last.tokens = (last.tokens.0 + ran.tokens.0, last.tokens.1 + ran.tokens.1),
-      None => rounds.push(ran.clone()),
-    }
-  }
-  rounds
-}
-
 fn details(chapter: &ChapterLine) -> Vec<ListRow> {
   let heading = |round: usize| Step {
     label: StepLabel::Round,
@@ -355,8 +343,7 @@ fn details(chapter: &ChapterLine) -> Vec<ListRow> {
   };
   let numbered = |step: &Step| step.title.strip_prefix("round ").and_then(|round| round.split(' ').next()?.parse::<usize>().ok());
   let headed: Vec<usize> = chapter.steps.iter().filter(|step| step.label == StepLabel::Round).filter_map(numbered).collect();
-  let runs = each_with_what_it_asked_again(&chapter.runs);
-  let mut unheaded = runs.iter().filter(|ran| !headed.contains(&ran.round)).peekable();
+  let mut unheaded = chapter.runs.iter().filter(|ran| !headed.contains(&ran.round)).peekable();
   let ran_row = |ran: &Ran| ListRow::Round(heading(ran.round), Some(ran.clone()));
   let clean = clean_rounds(&chapter.steps);
   let mut rows = Vec::new();
@@ -381,7 +368,7 @@ fn details(chapter: &ChapterLine) -> Vec<ListRow> {
     while let Some(earlier) = unheaded.next_if(|ran| ran.round < round) {
       rows.push(ran_row(earlier));
     }
-    let (reviews, others): (Vec<&Ran>, Vec<&Ran>) = runs.iter().filter(|ran| ran.round == round).partition(|ran| ran.agent == "reviewer");
+    let (reviews, others): (Vec<&Ran>, Vec<&Ran>) = chapter.runs.iter().filter(|ran| ran.round == round).partition(|ran| ran.agent == "reviewer");
     rows.extend(others.into_iter().map(ran_row));
     rows.push(ListRow::Round(step.clone(), reviews.first().copied().cloned()));
     let clean_row = || {
@@ -798,7 +785,7 @@ pub(crate) mod tests {
   }
 
   #[test]
-  fn a_round_names_its_reviewer_once_with_the_tokens_of_what_it_was_asked_again() {
+  fn a_round_names_its_reviewer_with_its_tokens() {
     let mut clean = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
     clean.runs = vec![ran(1, "reviewer", (6_000, 1_200_000), Some("one"))];
     let mut later = parse::chapter_line(Label::Passed, "2", String::from("Review again"), 3).expect("a line");
@@ -806,8 +793,7 @@ pub(crate) mod tests {
       label: StepLabel::Round,
       title: String::from("round 2"),
     }];
-    let two = ["reviewer", "second-opinion"].map(|agent| ran(2, agent, (3, 4), Some("two")));
-    later.runs = [&[ran(1, "reviewer", (1, 2), None)], two.as_slice(), &[ran(3, "reviewer", (5, 6), Some("one"))]].concat();
+    later.runs = vec![ran(1, "reviewer", (1, 2), None), ran(2, "reviewer", (3, 4), Some("two")), ran(3, "reviewer", (5, 6), Some("one"))];
 
     let rounds = |chapter: &ChapterLine| -> Vec<(String, Option<Ran>)> {
       let round = |row: ListRow| match row {
@@ -819,8 +805,7 @@ pub(crate) mod tests {
 
     let headed = |titles: &[&str], runs: &[Ran]| -> Vec<(String, Option<Ran>)> { titles.iter().map(|title| String::from(*title)).zip(runs.iter().cloned().map(Some)).collect() };
     assert_eq!(rounds(&clean), headed(&["round 1"], &clean.runs));
-    let shown = [ran(1, "reviewer", (1, 2), None), ran(2, "reviewer", (6, 8), Some("two")), ran(3, "reviewer", (5, 6), Some("one"))];
-    assert_eq!(rounds(&later), headed(&["round 1", "round 2", "round 3"], &shown));
+    assert_eq!(rounds(&later), headed(&["round 1", "round 2", "round 3"], &later.runs));
   }
 
   #[test]
@@ -833,7 +818,7 @@ pub(crate) mod tests {
       })
       .to_vec();
     let first = ran(1, "reviewer", (1, 2), Some("reads"));
-    let round_two = [ran(2, "builder", (3, 4), Some("writes")), ran(2, "reviewer", (5, 6), Some("reads")), ran(2, "second-opinion", (1, 1), Some("reads"))];
+    let round_two = [ran(2, "builder", (3, 4), Some("writes")), ran(2, "reviewer", (5, 6), Some("reads"))];
     fixed.runs = [std::slice::from_ref(&first), round_two.as_slice()].concat();
 
     let named: Vec<(String, Option<Ran>)> = details(&fixed)
@@ -844,7 +829,7 @@ pub(crate) mod tests {
       })
       .collect();
 
-    let shown = [("round 1", first), ("round 2", round_two[0].clone()), ("round 2", ran(2, "reviewer", (6, 7), Some("reads")))];
+    let shown = [("round 1", first), ("round 2", round_two[0].clone()), ("round 2", round_two[1].clone())];
     assert_eq!(named, shown.map(|(title, ran)| (String::from(title), Some(ran))));
   }
 
@@ -1192,7 +1177,6 @@ pub(crate) mod tests {
       "      skipped  2. three: doubtful",
       "    round 2",
       "      skipped  1. four: doubtful",
-      "      failed   asking again: it timed out",
     ];
     parse::parse_status(&lines.join("\n")).chapters
   }
@@ -1213,9 +1197,8 @@ pub(crate) mod tests {
     let shut = folded(rows.clone(), &HashSet::new());
     let open = folded(rows, &HashSet::from([(6, 1)]));
 
-    let failed = "asking again: it timed out";
-    assert_eq!(words(&shut), ["step", "round 1", "1. one", "6 1 2 false", "round 2", "no findings", "6 2 1 false", failed]);
-    let expected = ["step", "round 1", "1. one", "6 1 2 true", "1. two: doubtful", "2. three: doubtful", "round 2", "no findings", "6 2 1 false", failed];
+    assert_eq!(words(&shut), ["step", "round 1", "1. one", "6 1 2 false", "round 2", "no findings", "6 2 1 false"]);
+    let expected = ["step", "round 1", "1. one", "6 1 2 true", "1. two: doubtful", "2. three: doubtful", "round 2", "no findings", "6 2 1 false"];
     assert_eq!(words(&open), expected);
   }
 

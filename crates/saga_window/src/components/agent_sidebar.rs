@@ -166,7 +166,7 @@ fn outcome_color(outcome: &str) -> u32 {
 
 fn result(round: &Round, said: Vec<String>) -> AnyElement {
   let (at, outcome) = round.ended.clone().unwrap_or_default();
-  let named = div().text_color(rgb(TEXT)).child(agent_output::result_label(round));
+  let named = div().text_color(rgb(TEXT)).child("Result");
   let slash = div().text_color(rgb(MUTED)).child("/");
   let shown = div().text_color(rgb(outcome_color(&outcome))).child(String::from(agent_output::outcome_word(&outcome)));
   let verdict = div()
@@ -858,7 +858,7 @@ mod tests {
       text: String::from("wrong"),
       marks: finding::split("high harm, certain: wrong").1,
     }]));
-    let skipped = vec![String::from("skipped: low harm, likely: a.rs:4: odd (rule: it works): asked again: no")];
+    let skipped = vec![String::from("skipped: low harm, likely: a.rs:4: odd (rule: it works): the quoted lines are not in a.rs")];
     for (round, said) in [(rejected, Vec::new()), (round(2, Some("reviewer")), skipped)] {
       let mut ended = round;
       ended.ended = Some((1_000, String::from("rejected")));
@@ -1432,12 +1432,7 @@ mod tests {
   fn the_foot_never_names_the_model_of_another_run_or_of_a_malformed_line(cx: &mut gpui::TestAppContext) {
     let one = ran("reviewer", &[&named("one")]);
     let printed = format!("tool+ {}", named("two"));
-    for other in [
-      ran("builder", &[&named("two")]),
-      ran("second-opinion", &[&named("two")]),
-      ran("check", &["tool: ask", &printed]),
-      ran("reviewer", &[r#"{"model": "two", "extra": 1}"#]),
-    ] {
+    for other in [ran("builder", &[&named("two")]), ran("check", &["tool: ask", &printed]), ran("reviewer", &[r#"{"model": "two", "extra": 1}"#])] {
       let names = ["one", "two"].map(|model| foot(&[&one], &other, model, 448., cx).1.is_some());
 
       assert_eq!(names, [true, false], "{:?}", other.entries.entries);
