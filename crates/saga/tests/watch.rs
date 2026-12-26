@@ -23,8 +23,9 @@ impl Drop for Place {
 }
 
 impl Place {
+  /// Its folder is in /tmp, since a socket's path may hold only 104 bytes on macOS, whose temporary folder already takes half of them.
   fn new() -> Place {
-    let made = std::env::temp_dir().join(format!("saga-watch-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+    let made = Path::new("/tmp").join(format!("saga-watch-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     for folder in ["home", "run", "project", "other", "bin"] {
       fs::create_dir_all(made.join(folder)).unwrap();
     }

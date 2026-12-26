@@ -105,8 +105,9 @@ struct Runtime {
 }
 
 impl Runtime {
+  /// Its folder is in /tmp, since a socket's path may hold only 104 bytes on macOS, whose temporary folder already takes half of them.
   fn new(name: &str) -> Runtime {
-    let folder = std::env::temp_dir().join(format!("saga-window-test-{}-{}", std::process::id(), name));
+    let folder = Path::new("/tmp").join(format!("saga-window-test-{}-{}", std::process::id(), name));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     Runtime { folder }

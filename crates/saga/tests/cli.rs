@@ -105,6 +105,14 @@ fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
   text.lines().find(|line| line.contains(needle)).unwrap_or("")
 }
 
+/// Takes the program a script starts with `setsid` out of its process group, on macOS too, which has perl and no such command.
+/// Where the script says `until-away`, it goes on once that program has written `away`, and fails when none does.
+fn leaving(script: &str) -> String {
+  let leaves = "perl -MPOSIX -e 'POSIX::setsid() > 0 or die; exec @ARGV' ";
+  let waits = "for _ in $(seq 500); do [ -f away ] && break; sleep 0.01; done; [ -f away ] || exit 1";
+  script.replace("setsid ", leaves).replace("until-away", waits)
+}
+
 struct Project {
   root: PathBuf,
 }
@@ -112,7 +120,7 @@ struct Project {
 impl Project {
   fn new() -> Project {
     let number = NEXT_PROJECT.fetch_add(1, Ordering::SeqCst);
-    let root = std::env::temp_dir().join(format!("saga-test-{}-{}", std::process::id(), number));
+    let root = fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("saga-test-{}-{}", std::process::id(), number));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("sagas")).unwrap();
     let project = Project { root };
@@ -120,6 +128,12 @@ impl Project {
     project.write_reviewer();
     project.write_config("{ \"saga\": { \"hooks\": { \"read\": \"sh scripts/review\" }, \"round_cap\": 5 } }");
     project
+  }
+
+  /// Sets a file's modification time to long before any step started, as an old file left from earlier work.
+  fn age(&self, path: &str) {
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(946_684_800);
+    fs::File::options().write(true).open(self.root.join(path)).unwrap().set_modified(long_ago).unwrap();
   }
 
   fn write_reviewer(&self) {
@@ -2866,7 +2880,7 @@ check = { gate = "agent_review" }
   fn an_advance_whose_own_step_was_edited_during_its_check_checks_it_again() {
     let project = Project::new();
     // The edit lives in a script, so the active step's own check text never holds the pattern it rewrites.
-    project.write("edit.sh", "sed -i 's/prompt = \"Edit\"/prompt = \"Edited\"/' sagas/slow.toml\n");
+    project.write("edit.sh", "sed -i.bak 's/prompt = \"Edit\"/prompt = \"Edited\"/' sagas/slow.toml\n");
     let saga = "version = 1\nname = \"Slow\"\n\n[[step]]\nprompt = \"Edit\"\ncheck = { gate = \"command_succeed\", run = \"sh edit.sh\" }\n\n[[step]]\nprompt = \"Then this\"\ncheck = { gate = \"file_exists\", path = \"second-before\" }\n";
     project.write("sagas/slow.toml", saga);
     project.saga(&["start", "slow"]);
@@ -2882,7 +2896,7 @@ check = { gate = "agent_review" }
   #[test]
   fn an_advance_whose_later_entry_was_edited_during_its_check_passes() {
     let project = Project::new();
-    project.write("edit.sh", "sed -i s/second-before/second-after/ sagas/slow.toml\n");
+    project.write("edit.sh", "sed -i.bak s/second-before/second-after/ sagas/slow.toml\n");
     let saga = "version = 1\nname = \"Slow\"\n\n[[step]]\nprompt = \"Edit\"\ncheck = { gate = \"command_succeed\", run = \"sh edit.sh\" }\n\n[[step]]\nprompt = \"Then this\"\ncheck = { gate = \"file_exists\", path = \"second-before\" }\n";
     project.write("sagas/slow.toml", saga);
     project.saga(&["start", "slow"]);
@@ -6207,7 +6221,7 @@ mod check_folders {
   fn a_file_in_the_folder_last_written_before_the_step_fails_file_updated() {
     let project = Project::new();
     project.write("other/notes.md", "old");
-    assert!(Command::new("touch").args(["-d", "2000-01-01", "other/notes.md"]).current_dir(&project.root).status().unwrap().success());
+    project.age("other/notes.md");
     project.write("sagas/one.toml", &one_step(r#"{ gate = "file_updated", path = "notes.md", cwd = "other" }"#));
     project.saga(&["start", "one"]);
 
@@ -7339,7 +7353,7 @@ mod gates {
     fn a_review_whose_work_changed_meanwhile_is_cancelled_and_run_again_counting_nothing() {
       let project = started("reviewed", REVIEWED);
       project.write("done.txt", "");
-      project.write(".during", "sed -i 's/Review it/Review this/' sagas/reviewed.toml");
+      project.write(".during", "sed -i.bak 's/Review it/Review this/' sagas/reviewed.toml");
 
       let run = project.review("approve");
 
@@ -7832,16 +7846,18 @@ mod gates {
 
     #[test]
     fn saga_state_names_a_checkpoint_that_failed_attempts_leave_unchanged() {
-      let project = started("one", &one_step(r#"{ gate = "command_succeed", run = "echo $SAGA_STATE >> seen.txt; stat -c %Y $SAGA_STATE >> seen.txt; false" }"#));
+      let project = started("one", &one_step(r#"{ gate = "command_succeed", run = "echo $SAGA_STATE >> seen.txt; false" }"#));
 
-      project.advance(&[]);
-      std::thread::sleep(std::time::Duration::from_millis(1100));
-      project.advance(&[]);
+      let named = [(); 2].map(|()| {
+        project.advance(&[]);
+        let path = String::from(project.read("seen.txt").lines().last().unwrap());
+        let modified = fs::metadata(project.root.join(&path)).unwrap().modified().unwrap();
+        (path, modified)
+      });
 
-      let seen: Vec<String> = project.read("seen.txt").lines().map(String::from).collect();
-      assert_eq!(seen.len(), 4, "{:?}", seen);
-      assert!(seen[0].contains(".saga/checkpoints/"), "{:?}", seen);
-      assert_eq!(seen[0..2], seen[2..4]);
+      assert_eq!(project.read("seen.txt").lines().count(), 2);
+      assert!(named[0].0.contains(".saga/checkpoints/"), "{:?}", named);
+      assert_eq!(named[0], named[1]);
     }
   }
 
@@ -8370,7 +8386,7 @@ mod gates {
       let project = started("reviewed", REVIEWED);
       project.write(
         "scripts/approve",
-        "id=$(sed -n 's/^unlock id: //p'); setsid sh -c 'for _ in $(seq 600); do [ -d .saga ] || break; sleep 0.05; done' & printf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$id\"\n",
+        &leaving("id=$(sed -n 's/^unlock id: //p'); setsid sh -c 'touch away; for _ in $(seq 600); do [ -d .saga ] || break; sleep 0.05; done' & until-away; printf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$id\"\n"),
       );
       configure(&project, "{ \"saga\": { \"hooks\": { \"read\": \"sh scripts/approve\" } } }");
       let begun = std::time::Instant::now();
@@ -11017,11 +11033,6 @@ mod building {
 mod gate_router {
   use super::*;
 
-  // Sets a file's modification time to long before any step started, as an old file left from earlier work.
-  fn age(project: &Project, path: &str) {
-    assert!(Command::new("touch").args(["-d", "2000-01-01", path]).current_dir(&project.root).status().unwrap().success());
-  }
-
   fn started(check: &str) -> Project {
     let project = Project::new();
     project.write("sagas/one.toml", &one_step(check));
@@ -11061,7 +11072,7 @@ mod gate_router {
   fn file_updated_fails_on_a_file_last_written_before_the_step_started() {
     let project = Project::new();
     project.write("notes.md", "old");
-    age(&project, "notes.md");
+    project.age("notes.md");
     project.write("sagas/one.toml", &one_step(r#"{ gate = "file_updated", path = "notes.md" }"#));
     project.saga(&["start", "one"]);
 
@@ -11087,7 +11098,7 @@ mod gate_router {
   fn file_updated_on_a_folder_passes_once_a_file_in_it_is_written_since_the_step_started() {
     let project = Project::new();
     project.write("screens/old.png", "old");
-    age(&project, "screens/old.png");
+    project.age("screens/old.png");
     project.write("sagas/one.toml", &one_step(r#"{ gate = "file_updated", path = "screens/" }"#));
     project.saga(&["start", "one"]);
     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -11102,7 +11113,7 @@ mod gate_router {
   fn file_updated_on_a_folder_fails_when_only_older_files_are_in_it() {
     let project = Project::new();
     project.write("screens/old.png", "old");
-    age(&project, "screens/old.png");
+    project.age("screens/old.png");
     project.write("sagas/one.toml", &one_step(r#"{ gate = "file_updated", path = "screens/" }"#));
     project.saga(&["start", "one"]);
 
@@ -11507,7 +11518,7 @@ check = { gate = "command_succeed", run = "touch next; until [ -f late ]; do sle
 "#;
     let project = Project::new();
     project.write("scripts/late", late);
-    project.write_config(&serde_json::json!({ "saga": { "hooks": { "write": "cat > /dev/null; setsid sh scripts/late & until [ -f away ]; do sleep 0.01; done; touch done.txt" } } }).to_string());
+    project.write_config(&serde_json::json!({ "saga": { "hooks": { "write": leaving("cat > /dev/null; setsid sh scripts/late & until-away; touch done.txt") } } }).to_string());
     project.write("sagas/late.toml", saga);
     project.saga(&["start", "late"]);
 
@@ -11519,7 +11530,9 @@ check = { gate = "command_succeed", run = "touch next; until [ -f late ]; do sle
 
   #[test]
   fn a_builder_descendant_holding_its_output_open_does_not_hold_advance() {
-    let project = built("cat > /dev/null; setsid sh -c 'for _ in $(seq 600); do [ -d .saga ] || break; sleep 0.05; done' & touch done.txt");
+    let project = built(&leaving(
+      "cat > /dev/null; setsid sh -c 'touch away; for _ in $(seq 600); do [ -d .saga ] || break; sleep 0.05; done' & until-away; touch done.txt",
+    ));
     let started = std::time::Instant::now();
 
     let run = project.advance(&[]);
@@ -11531,7 +11544,7 @@ check = { gate = "command_succeed", run = "touch next; until [ -f late ]; do sle
   #[test]
   fn a_follow_up_log_takes_no_line_the_first_reviewer_run_left_behind() {
     // The first run answers nothing and leaves a descendant that prints once the follow-up has begun, which answers only after that. It ends once the descendant has left its process group, which saga stops.
-    let first = "cat > /dev/null; touch first; setsid sh -c 'touch away; for _ in $(seq 200); do [ -f begun ] && break; sleep 0.05; done; echo stale line; touch stale' & until [ -f away ]; do sleep 0.01; done";
+    let first = leaving("cat > /dev/null; touch first; setsid sh -c 'touch away; for _ in $(seq 200); do [ -f begun ] && break; sleep 0.05; done; echo stale line; touch stale' & until-away");
     let second = "brief=$(cat); id=$(printf '%s\\n' \"$brief\" | sed -n 's/^unlock id: //p'); touch begun; for _ in $(seq 200); do [ -f stale ] && break; sleep 0.05; done; printf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$id\"";
     let reviewer = format!("if [ -f first ]; then {}; else {}; fi", second, first);
     let project = Project::new();
@@ -11552,9 +11565,11 @@ check = { gate = "command_succeed", run = "touch next; until [ -f late ]; do sle
   #[test]
   fn a_completed_review_keeps_what_the_reviewer_printed_on_stderr() {
     // The last stderr line has no newline, so it lands only once the stream ends, which a descendant holds off briefly.
-    let reviewer = "brief=$(cat); id=$(printf '%s\\n' \"$brief\" | sed -n 's/^unlock id: //p'); printf 'a complaint' >&2; setsid sh -c 'sleep 0.5' >/dev/null 2>&2 </dev/null & printf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$id\"";
+    let reviewer = leaving(
+      "brief=$(cat); id=$(printf '%s\\n' \"$brief\" | sed -n 's/^unlock id: //p'); printf 'a complaint' >&2; setsid sh -c 'touch away; sleep 0.5' >/dev/null 2>&2 </dev/null & until-away; printf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$id\"",
+    );
     let project = Project::new();
-    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": reviewer_script(&project, reviewer) } } }).to_string());
+    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": reviewer_script(&project, &reviewer) } } }).to_string());
     project.write("sagas/reviewed.toml", REVIEWED);
     assert_eq!(project.saga(&["start", "reviewed"]).code, 0);
     let reviewed = project.advance(&[]);
