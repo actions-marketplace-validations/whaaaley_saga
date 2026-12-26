@@ -1,5 +1,8 @@
 name: Run a saga
 description: Install saga and run one of the repository's sagas from its first step to its last.
+branding:
+  icon: check-square
+  color: blue
 
 inputs:
   saga:
