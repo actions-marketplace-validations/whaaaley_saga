@@ -38,7 +38,7 @@ const TAB_ROUNDING: f32 = 6.;
 const ICON_ROOM: f32 = 6.;
 const AFTER_ICON: f32 = 12.;
 const FRAME_GAP: f32 = 8.;
-const TAB_GAPS: f32 = ICON_ROOM + AFTER_ICON + FRAME_GAP + 4.;
+const TAB_GAPS: f32 = ICON_ROOM + AFTER_ICON + FRAME_GAP + ICON_ROOM;
 const TAB_MAX: f32 = 240.;
 const TAB_NAME_MIN: f32 = 72.;
 const NAME_SIZE: f32 = 13.;
@@ -197,7 +197,7 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       None => fade::trailing(text, Fill { background, hovered: hovered.clone() }),
     };
     let name = faded(tab.name.into_any_element()).text_color(rgb(TEXT));
-    let words = div().debug_selector(move || format!("tab-words-{index}")).flex().flex_col().min_w(px(0.));
+    let words = div().debug_selector(move || format!("tab-words-{index}")).flex_auto().flex().flex_col().min_w(px(0.));
     let words = match tab.glance {
       Some(glance) => {
         let drawn = format!("tab-glance-{index} {glance}");
@@ -218,8 +218,7 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       .debug_selector(move || format!("tab-{index}"))
       .min_w(px(TAB_MIN))
       .max_w(px(TAB_MAX))
-      .pl(px(ICON_ROOM))
-      .pr_1()
+      .px(px(ICON_ROOM))
       .child(before_words(state_icon(&tab.state, BIG_ICON)).debug_selector(move || format!("tab-icon-{index}")))
       .child(words)
       .children(close)

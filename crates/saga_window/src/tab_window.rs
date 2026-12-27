@@ -1,5 +1,5 @@
 use crate::log_window::{MORNING, SETTLED, click, drawn, find, opened, settle};
-use crate::loop_window::{land, tabbed, waiting};
+use crate::loop_window::{land, tabbed, titled, waiting};
 use crate::{SagaWindow, fixtures, tabs};
 use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 use std::path::Path;
@@ -433,6 +433,28 @@ fn presses_on_one_x_after_another_at_one_place_close_the_tab_under_the_mouse_eac
       press(cx, at);
       pass(cx, 300);
       assert_eq!(names(&window, cx), left, "from {first}");
+    }
+  }
+}
+
+#[gpui::test]
+fn the_x_stands_at_the_right_edge_of_every_tab(cx: &mut TestAppContext) {
+  let (window, cx) = opened(TABS.width, SETTLED, cx);
+  let long = "A saga whose name is far too long for the tab it stands in";
+  land(&window, Path::new("/p"), vec![titled("a", "Crush"), titled("b", "Tolls"), titled("c", long)], cx);
+
+  for shown in 0..3 {
+    click(cx, &format!("tab-words-{shown}"));
+    pass(cx, 300);
+    let tabs = window.read_with(cx, |window, _| (window.tabs.tabs.len(), window.tabs.shown));
+    assert_eq!(tabs, (3, shown));
+    let widths = [0, 1, 2].map(|index| drawn(cx, &format!("tab-{index}")).size.width);
+    assert_eq!((widths[0], widths[2]), (widths[1], px(240.)), "the short names have the narrowest tab, the long one the widest");
+    assert!(widths[0] < px(160.), "{widths:?}");
+    for index in 0..3 {
+      let [tab, icon, words, close] = ["tab", "tab-icon", "tab-words", "close"].map(|part| drawn(cx, &format!("{part}-{index}")));
+      let gaps = (icon.left() - tab.left(), tab.right() - close.right(), close.left() - words.right());
+      assert_eq!(gaps, (px(6.), px(6.), px(8.)), "tab {index} while tab {shown} is shown: {tab:?}");
     }
   }
 }

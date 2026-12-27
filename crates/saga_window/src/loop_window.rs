@@ -32,9 +32,14 @@ fn looped(saga: &'static str, view: View, events: &[(u64, &str)]) -> Read {
 }
 
 pub(crate) fn tabbed(saga: &'static str) -> Read {
+  titled(saga, "Saga")
+}
+
+pub(crate) fn titled(saga: &'static str, title: &str) -> Read {
+  let [steps, current] = [fixtures::AT_3, fixtures::ON_3].map(|text| text.replacen("Saga", title, 1));
   Read {
     sign_offs: SignOffs::default(),
-    ..looped(saga, view(fixtures::AT_3, fixtures::ON_3), &[])
+    ..looped(saga, view(&steps, &current), &[])
   }
 }
 
