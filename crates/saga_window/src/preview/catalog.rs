@@ -39,6 +39,7 @@ use crate::list_rows::{LazyList, ListRow};
 use crate::log::{Log, LogList};
 use crate::loops::{LoopRun, Outcome};
 use crate::notices::{Heard, RunKey};
+use crate::now::Now;
 use crate::parse::Mark;
 use crate::preview::stress;
 use crate::preview::stress::{Arriving, Sweep};
@@ -367,8 +368,34 @@ const LOGGED: [(&str, u64, &str); 12] = [
   ("Billing", 600, "Step 4 passed: Draw the receipt"),
 ];
 
+fn running_now() -> Vec<Now> {
+  let line = |(name, step, after, state, title, doing): (&str, usize, u64, TabState, &str, &str)| Now {
+    key: RunKey {
+      tab: SagaTab {
+        project: PathBuf::from("/work"),
+        saga: String::from(name),
+      },
+      run: 1,
+    },
+    step,
+    at: Some(1_766_500_000_000 + after * 1000),
+    asked: None,
+    state,
+    name: String::from(name),
+    title: String::from(title),
+    doing: String::from(doing),
+  };
+  let lines = [
+    ("Player Settings", 14, 8_100, TabState::Waits, "Check that the export opens in a spreadsheet", "Waits for you, 12m"),
+    ("Tolls", 4, 7_600, TabState::Working, "Read the night rate where the price is set, and nowhere else in the program", "Working on step 4, 20m"),
+    ("Starkeep", 12, 8_000, TabState::Running, "The camera comes back where it was", "Reviewing step 12, 13m"),
+    ("Billing", 5, 8_800, TabState::Running, "The receipt adds up", "Checking step 5, just now"),
+  ];
+  lines.map(line).to_vec()
+}
+
 fn log_views() -> Vec<State> {
-  let drawn = |name, width: f32| {
+  let drawn = |name, width: f32, now: Vec<Now>| {
     let kept = RefCell::new((Log::default(), LogList::new()));
     for (saga, after, event) in LOGGED {
       let key = RunKey {
@@ -388,25 +415,26 @@ fn log_views() -> Vec<State> {
     state(name, width, Some(560.), move |_, _| {
       let (log, list) = &mut *kept.borrow_mut();
       let last = Moment::at(1_766_500_000_000 + LOGGED[0].1 * 1000);
-      list.sync(log, last.day);
+      list.sync(log, now.clone(), last.day);
       let input = LogInput {
         narrow: width < columns::NARROW_WINDOW,
         live: Rc::new(|entry| entry.name != "CSV export"),
-        glanced: Rc::new(|entry| {
-          let glance = match entry.key.run {
-            8_100 => "Waits for you",
-            7_600 => "Working on step 4, 2m ago",
-            7_000 => "Quiet for 3h",
-            _ => return None,
-          };
-          Some(String::from(glance))
+        told: Rc::new({
+          let told = !now.is_empty();
+          move |entry| told && entry.key.run == 8_100
         }),
         on_pick: Rc::new(|_, _, _| {}),
+        on_go: Rc::new(|_, _, _| {}),
       };
       div().size_full().flex().flex_col().child(log_view::log_view(list, input)).into_any_element()
     })
   };
-  vec![drawn("Every kind of line", COLUMN), drawn("In a small window", 420.)]
+  vec![
+    drawn("Every kind of line", COLUMN, Vec::new()),
+    drawn("In a small window", 420., Vec::new()),
+    drawn("What runs now", COLUMN, running_now()),
+    drawn("What runs now, in a small window", 420., running_now()),
+  ]
 }
 
 const CLOSED: (bool, Option<bool>) = (false, Some(false));

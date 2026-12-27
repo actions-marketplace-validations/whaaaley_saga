@@ -1,5 +1,5 @@
 use crate::components::tabs::TabState;
-use crate::parse::{self, View};
+use crate::parse::{self, Current, View};
 use crate::tabs::{Lifecycle, SagaTab};
 use std::collections::HashMap;
 use std::path::Path;
@@ -73,6 +73,16 @@ impl Glance {
   }
 }
 
+/// What saga does at the gate it runs, and nothing for a `when` or a gate it doesn't name.
+pub(crate) fn gate(current: Option<&Current>) -> Option<&'static str> {
+  match current?.running.as_deref()?.split(' ').next()? {
+    "check" => Some("Checking"),
+    "review" => Some("Reviewing"),
+    "build" => Some("Building"),
+    _ => None,
+  }
+}
+
 pub(crate) fn glance(view: Option<&View>, asked: bool, worked: Option<Worked>, now: u64) -> Option<Glance> {
   let Some(View::Saga { status, current, state }) = view else { return None };
   let step = parse::active_number(status, state.complete());
@@ -86,16 +96,7 @@ pub(crate) fn glance(view: Option<&View>, asked: bool, worked: Option<Worked>, n
       Some(since) => said(Mood::Paused, format!("Stopped by you, {}", parse::ago(now.saturating_sub(since.at) / 1000))),
       None => said(Mood::Paused, String::from("Stopped by you")),
     },
-    Lifecycle::Running => {
-      let gate = current.as_ref().and_then(|current| current.running.as_deref()).unwrap_or_default();
-      let doing = match gate.split(' ').next().unwrap_or_default() {
-        "check" => "Checking",
-        "review" => "Reviewing",
-        "build" => "Building",
-        _ => "On",
-      };
-      said(Mood::Gate, format!("{} step {}", doing, step))
-    }
+    Lifecycle::Running => said(Mood::Gate, format!("{} step {}", gate(current.as_deref()).unwrap_or("On"), step)),
     Lifecycle::Agent => match worked {
       Some(worked) if now < worked.until => said(Mood::Working, format!("Working on step {}, {}", step, parse::ago(now.saturating_sub(worked.at) / 1000))),
       Some(worked) => said(Mood::Quiet, format!("Quiet for {}", parse::span(now.saturating_sub(worked.at) / 1000))),

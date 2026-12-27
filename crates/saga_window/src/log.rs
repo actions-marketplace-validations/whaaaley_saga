@@ -2,6 +2,7 @@ use crate::components::finding;
 use crate::components::scroll::Scroll;
 use crate::list_rows::{Estimate, OVERDRAW, changed_range, splice_in_place};
 use crate::notices::{Heard, RunKey};
+use crate::now::{self, Now};
 use crate::parse::ChapterLine;
 use crate::sound::Ding;
 use crate::style::LINE;
@@ -44,7 +45,7 @@ pub(crate) struct Said {
   pub(crate) text: String,
 }
 
-fn first_sentence(text: &str) -> &str {
+pub(crate) fn first_sentence(text: &str) -> &str {
   let end = [". ", "? ", "! "].iter().filter_map(|stop| text.find(stop)).min().unwrap_or(text.len());
   text[..end].trim_end_matches('.')
 }
@@ -130,6 +131,8 @@ pub(crate) struct Entry {
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum LogRow {
+  Heading(String),
+  Now(Rc<Now>),
   Hour { at: (Day, i32), label: String, count: Count },
   Entry(Rc<Entry>),
 }
@@ -154,6 +157,7 @@ impl Count {
 #[derive(Default)]
 struct Kept {
   heard: u64,
+  last_at: Option<u64>,
   entries: Vec<Rc<Entry>>,
 }
 
@@ -182,11 +186,18 @@ impl Log {
       }));
       self.stale = true;
     }
+    kept.last_at = events.iter().map(|event| event.at).max().max(kept.last_at);
     kept.heard = events.iter().map(|event| event.seq).max().unwrap_or_default().max(kept.heard);
   }
 
-  pub(crate) fn newest(&self, key: &RunKey) -> Option<u64> {
-    self.runs.get(key)?.entries.last().map(|entry| entry.seq)
+  pub(crate) fn last_at(&self, key: &RunKey) -> Option<u64> {
+    self.runs.get(key)?.last_at
+  }
+
+  /// The number and time of a run's newest line that says this step waits for the user.
+  pub(crate) fn asked(&self, key: &RunKey, step: usize) -> Option<(u64, u64)> {
+    let asks = |entry: &&Rc<Entry>| matches!(entry.said.kind, Kind::Waiting | Kind::Stuck) && entry.said.about == Some(Row::Step(step));
+    self.runs.get(key)?.entries.iter().rfind(asks).map(|entry| (entry.seq, entry.at))
   }
 
   pub(crate) fn is_empty(&self) -> bool {
@@ -226,18 +237,23 @@ pub(crate) struct LogList {
   pub(crate) scroll: Scroll,
   pub(crate) rows: Rc<Vec<LogRow>>,
   pub(crate) today: Count,
+  now: Vec<Now>,
   day: Option<Day>,
   estimate: Estimate,
 }
 
 #[derive(PartialEq)]
 enum Spot<'a> {
+  Heading,
+  Now(&'a RunKey),
   Hour((Day, i32)),
   Entry(&'a RunKey, u64),
 }
 
 fn spot(row: &LogRow) -> Spot<'_> {
   match row {
+    LogRow::Heading(_) => Spot::Heading,
+    LogRow::Now(line) => Spot::Now(&line.key),
     LogRow::Hour { at, .. } => Spot::Hour(*at),
     LogRow::Entry(entry) => Spot::Entry(&entry.key, entry.seq),
   }
@@ -251,18 +267,27 @@ impl LogList {
       state,
       rows: Rc::new(Vec::new()),
       today: Count::default(),
+      now: Vec::new(),
       day: None,
       estimate: Estimate::new(ROW_ESTIMATE),
     }
   }
 
-  pub(crate) fn sync(&mut self, log: &mut Log, today: Day) {
-    if !std::mem::take(&mut log.stale) && self.day == Some(today) {
+  /// How many rows stand above the log's own.
+  pub(crate) fn above(&self) -> usize {
+    if self.now.is_empty() { 0 } else { self.now.len() + 1 }
+  }
+
+  pub(crate) fn sync(&mut self, log: &mut Log, now: Vec<Now>, today: Day) {
+    if !std::mem::take(&mut log.stale) && self.day == Some(today) && self.now == now {
       return self.estimate.keep(&self.state, false);
     }
     self.day = Some(today);
-    let (rows, count) = log.rows(today);
+    let (past, count) = log.rows(today);
     self.today = count;
+    let heading = (!now.is_empty()).then(|| LogRow::Heading(now::words(&now)));
+    let rows: Vec<LogRow> = heading.into_iter().chain(now.iter().cloned().map(|line| LogRow::Now(Rc::new(line)))).chain(past).collect();
+    self.now = now;
     let top = self.state.logical_scroll_top();
     let at_top = top.item_ix == 0 && top.offset_in_item <= px(0.);
     let (range, count) = changed_range(&self.rows, &rows);
@@ -286,7 +311,7 @@ mod tests {
   fn labels(log: &Log, today: u64) -> Vec<String> {
     let label = |row: &LogRow| match row {
       LogRow::Hour { label, .. } => Some(label.clone()),
-      LogRow::Entry(_) => None,
+      _ => None,
     };
     log.rows(Moment::at(today).day).0.iter().filter_map(label).collect()
   }

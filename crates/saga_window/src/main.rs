@@ -57,6 +57,9 @@ mod log_window;
 mod loop_window;
 mod loops;
 mod notices;
+mod now;
+#[cfg(test)]
+mod now_window;
 mod parse;
 mod picture;
 #[cfg(test)]
@@ -520,13 +523,13 @@ impl SagaWindow {
     self.listing.iter().any(|(tab, _)| *tab == key.tab) && self.runs.get(&key.tab) == Some(&key.run)
   }
 
-  fn open_entry(&mut self, entry: &log::Entry, cx: &mut Context<Self>) {
-    if !self.started(&entry.key) {
+  fn open_at(&mut self, key: &notices::RunKey, about: Option<tabs::Row>, cx: &mut Context<Self>) {
+    if !self.started(key) {
       return;
     }
-    self.show_tab(&entry.key.tab, cx);
+    self.show_tab(&key.tab, cx);
     let Some(Project { view: Some(View::Saga { status, .. }), .. }) = self.shown_state() else { return };
-    self.going = log::step_of(&status.chapters, entry.said.about).map(Going::Step);
+    self.going = log::step_of(&status.chapters, about).map(Going::Step);
     cx.notify();
   }
 
@@ -1461,13 +1464,26 @@ impl SagaWindow {
   }
 
   fn glance(&self, tab: &SagaTab) -> Option<glance::Glance> {
-    let project = self.states.get(tab).filter(|_| unstarted::previewed(&tab.saga).is_none())?;
-    let now = epoch_millis();
-    let glance = glance::glance(project.view.as_ref(), tabs::waits_on_user(project), self.workers.get(tab).copied(), now);
+    let (view, glance) = self.own_glance(tab)?;
     if self.loops.contains(tab) {
-      return Some(loops::glance(project.view.as_ref(), glance, self.events_of(tab), now));
+      return Some(loops::glance(view, glance, self.events_of(tab), epoch_millis()));
     }
     glance
+  }
+
+  fn own_glance(&self, tab: &SagaTab) -> Option<(Option<&View>, Option<glance::Glance>)> {
+    let project = self.states.get(tab).filter(|_| unstarted::previewed(&tab.saga).is_none())?;
+    let view = project.view.as_ref();
+    Some((view, glance::glance(view, tabs::waits_on_user(project), self.workers.get(tab).copied(), epoch_millis())))
+  }
+
+  fn now_lines(&self) -> Vec<now::Now> {
+    let line = |(tab, _): &(SagaTab, Lifecycle)| {
+      let run = *self.runs.get(tab)?;
+      let (view, glance) = self.own_glance(tab)?;
+      now::line(notices::RunKey { tab: tab.clone(), run }, view, self.states.get(tab)?.sign_off.as_ref(), &glance?, &self.log, epoch_millis())
+    };
+    now::sorted(self.listing.iter().filter_map(line).collect())
   }
 
   fn events_of(&self, tab: &SagaTab) -> &[Heard] {
@@ -1930,18 +1946,21 @@ impl SagaWindow {
   }
 
   fn log_body(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
-    if self.log.is_empty() || self.trouble.is_some() {
+    let now = self.now_lines();
+    if (self.log.is_empty() && now.is_empty()) || self.trouble.is_some() {
       return self.nothing_drawn();
     }
-    self.log_list.borrow_mut().sync(&mut self.log, lib::local_time::Moment::now().day);
+    let told: HashSet<(notices::RunKey, u64)> = now.iter().filter_map(|line| Some((line.key.clone(), line.asked?))).collect();
+    self.log_list.borrow_mut().sync(&mut self.log, now, lib::local_time::Moment::now().day);
     let started: HashSet<notices::RunKey> = self.listing.iter().filter_map(|(tab, _)| Some(notices::RunKey { tab: tab.clone(), run: *self.runs.get(tab)? })).collect();
-    let glances: HashMap<(notices::RunKey, u64), String> = started.iter().filter_map(|key| Some(((key.clone(), self.log.newest(key)?), self.glance_line(&key.tab)?))).collect();
     let window = cx.entity();
+    let shown_window = window.clone();
     let input = log_view::LogInput {
       narrow,
       live: Rc::new(move |entry| started.contains(&entry.key)),
-      glanced: Rc::new(move |entry| glances.get(&(entry.key.clone(), entry.seq)).cloned()),
-      on_pick: Rc::new(move |entry, _, cx| window.update(cx, |this, cx| this.open_entry(entry, cx))),
+      told: Rc::new(move |entry| told.contains(&(entry.key.clone(), entry.seq))),
+      on_pick: Rc::new(move |entry, _, cx| window.update(cx, |this, cx| this.open_at(&entry.key, entry.said.about, cx))),
+      on_go: Rc::new(move |line, _, cx| shown_window.update(cx, |this, cx| this.open_at(&line.key, Some(tabs::Row::Step(line.step)), cx))),
     };
     log_view::log_view(&self.log_list.borrow(), input)
   }

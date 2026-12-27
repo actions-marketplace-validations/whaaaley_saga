@@ -267,6 +267,8 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 
 The window opens on the log, one list of what happened in every saga it reads, as `.saga/design/log-view.png` draws. Every sound has its line there.
 
+What runs at this moment stands above it, under [`Now`](#now).
+
 Getting there and back:
 
 - `Log` comes first in the tab bar, with a thin line between it and the tabs. It is drawn as a tab is: filled while the log shows, with no fill while it doesn't, and with a color of its own at no time.
@@ -310,9 +312,28 @@ A click on a line:
 
 In a window under 720 pixels wide each entry takes two lines, with the time, mark and saga's name on the first and the text at full width on the second. The side margins shrink too.
 
+#### Now
+
+A group `Now` stands above the newest hour, with a line for each saga at work and each that waits for you. Its heading counts them at its right, as `6 at work, 3 wait for you`, and leaves out a part that is 0. With no such saga the group is gone.
+
+| Line | When | Its words at the right |
+| --- | --- | --- |
+| at work | saga runs a check, a review or a build, or the step is the agent's and it works on it | `Checking step 27, 2m`, as the saga's tab begins too, and for how long |
+| waits for you, in amber | the saga's tab reads `Waits for you` | `Waits for you, 12m` |
+
+- Each line holds the log's own columns: the time it began, the icon of the saga's tab, the saga's name, and the step's title up to the end of its first sentence.
+- It began with the saga's newest event, whether the log has a line for that or not, so a review begins where the check before it ended. A question began when saga asked it, and shows no time while the window has read no event for it. Where its chapter began after that event, or the saga has none yet, it is when the chapter began. A line that knows neither shows no time.
+- Under a minute the words end in `just now`.
+- What waits for you comes first. Within both parts the one that began first is on top.
+- A saga that is paused, stopped, quiet, complete, stuck in its agent's hands or held by a [`when`](sagas.md#when) has no line. A loop follows the same rules, so one that waits for its next round has none.
+- A saga that asks something while it goes on has one line, for its question.
+- A click goes to that step on the saga's tab, as a click on a line of the log does.
+- A step that ends leaves the group and gets its line in the log. The log's line for a question that stands under `Now` is gray, and turns amber again once the group no longer shows it.
+- The group scrolls with the log. A log scrolled down keeps the lines it shows where they are, whatever comes and goes above.
+
 ### Who works on a saga
 
-The saga's tab under its name, its newest line in the log at the right, and the status bar at the left all say the same words for where it stands:
+The saga's tab under its name and the status bar at the left both say the same words for where it stands:
 
 | Words | The tab's icon | When |
 | --- | --- | --- |
@@ -324,9 +345,8 @@ The saga's tab under its name, its newest line in the log at the right, and the 
 | `Paused` | two upright bars, muted | `saga stop` paused it |
 | `Stopped by you, 5m ago` | two upright bars, muted | you stopped it. Nothing about it is amber or red, since it neither asks nor is stuck |
 
-- The words are muted at all three places and in every state. The icon and the tab's fill carry the color.
+- The words are muted at both places and in every state. The icon and the tab's fill carry the color.
 - While a saga goes on past a question, its tab reads `Waits for you` and pulses, and its question can be answered as at any other time. The step stays amber in the list, and the active step is the one the agent works on. The band's last row, `meanwhile`, names the question. Once you have answered, it reads `step <n> was accepted, taken up once this chapter ends`, or `was rejected`, and the tab tells of the agent again.
-- A log line that already begins with those words doesn't end in them too.
 - A complete saga, a preview and one the window can't read have no such words. A tab with a bell keeps its bell.
 - The words are looked at once a second. The tab bar is drawn again for them only when a tab's own words changed, so most seconds draw no tab.
 - A step whose check is not met yet has not failed: the window calls it `not met yet`, muted, and the status bar's `Check failed on step <n>` reads `Check not met yet on step <n>`. Red is for a rejected review, one that escalated and a check that timed out.
@@ -384,7 +404,7 @@ A run is a chapter of the loop's saga in which a step has passed or been tried. 
 | `Complete` | a disc with a check | its saga is complete |
 
 - A time on an earlier day reads `Dec 23, 15:09`.
-- The status bar and the loop's newest line in the log say the same as its bar. The switcher shows its icon.
+- The status bar says the same as the loop's bar. The switcher shows its icon.
 
 A click on a loop, on its line in the log or on its row in the switcher shows its page. Nothing opens over the window:
 

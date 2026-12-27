@@ -62,7 +62,7 @@ fn second_round(name: &str, at: u64, began: u64) -> String {
   )
 }
 
-fn running(saga: &'static str, name: &str, at: u64, began: u64) -> Read {
+pub(crate) fn running(saga: &'static str, name: &str, at: u64, began: u64) -> Read {
   let steps = format!("{}  active  4. Collect it\n  locked  5. Commit it\n", second_round(name, at, began));
   let current = format!("{name}: running step 4 of 5\nrunning: check\nprompt: Collect\ncheck: command `true` must pass\nnext: stop\n");
   looped(saga, view(&steps, &current), &events_of_one(at))
@@ -342,8 +342,6 @@ fn the_tab_keys_pass_a_loop_by_and_the_log_goes_back_to_it(cx: &mut TestAppConte
 #[gpui::test]
 fn a_loop_s_line_in_the_log_and_its_row_in_the_switcher_show_its_page(cx: &mut TestAppContext) {
   let (_, cx) = window_of(1000., vec![waiting("decisions", "Decisions", MORNING)], cx);
-  assert!(draws(cx, &format!("log-glance-1 Waits since {}", clock(MORNING))));
-
   click(cx, "log 1: Chapter Decisions | Round 1");
   assert!(draws(cx, "loop-title Decisions"));
 
