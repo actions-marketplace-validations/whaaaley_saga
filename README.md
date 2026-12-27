@@ -251,6 +251,10 @@ label = "Search command"
 saga = "feature"
 ```
 
+### Run a saga in GitHub Actions
+
+The action [Run a saga](https://github.com/marketplace/actions/run-a-saga), on the GitHub Marketplace, runs a saga as a step of a workflow, and [docs/ci.md](docs/ci.md#github-actions) shows how.
+
 ## What it does
 
 A saga is a list of steps, and a step can include a chapter, which adds that chapter's steps in its place.
