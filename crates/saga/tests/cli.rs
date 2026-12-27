@@ -12338,6 +12338,317 @@ mod the_press_stream {
     assert!(woke.text.contains("the user pressed reject on the sign-off request of saga: plan: step 1. Sign it"), "{}", woke.text);
   }
 
+  /// Text no pipe holds whole, so whoever prints it is still at it once its first words arrive.
+  fn endless(start: &str) -> String {
+    format!("{} {}", start, "and on ".repeat(40_000))
+  }
+
+  type Reader = Box<dyn std::io::Read + Send>;
+
+  /// A command in the middle of telling the agent something endless, with the end the agent reads.
+  fn telling(project: &Project, args: &[&str]) -> (Child, Reader) {
+    let mut wait = project.spawn(args);
+    let mut reader: Reader = if args.contains(&"--session") { Box::new(wait.stderr.take().unwrap()) } else { Box::new(wait.stdout.take().unwrap()) };
+    let (send_begun, begun) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+      let (mut read, mut byte) = (Vec::new(), [0]);
+      while !read.ends_with(b"and on") && reader.read_exact(&mut byte).is_ok() {
+        read.push(byte[0]);
+      }
+      send_begun.send(read.ends_with(b"and on").then_some(reader))
+    });
+    if let Ok(Some(reader)) = begun.recv_timeout(std::time::Duration::from_secs(10)) {
+      assert!(wait.try_wait().unwrap().is_none());
+      return (wait, reader);
+    }
+    let _ = wait.kill();
+    wait.wait().unwrap();
+    panic!("the wait told nothing");
+  }
+
+  fn killed_while_telling(project: &Project) {
+    let (mut wait, _reader) = telling(project, &["go", "--session", "s1"]);
+    wait.kill().unwrap();
+    wait.wait().unwrap();
+  }
+
+  #[test]
+  fn a_stop_whose_wait_was_killed_while_telling_it_is_told_by_the_next() {
+    let project = Project::new();
+    let prompt = endless("Write it");
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "file_exists", path = "done.txt" }"#).replace("Pass the check", &prompt));
+    assert_eq!(project.saga(&["start", "plan"]).code, 0);
+    killed_while_telling(&project);
+
+    let next = project.saga(&["go", "--session", "s1"]);
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "the stop is lost");
+    assert!(next.text.contains(prompt.trim()));
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_completion_whose_wait_was_killed_while_telling_it_is_told_by_the_next() {
+    let project = Project::new();
+    let name = endless("Plan");
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "command_succeed", run = "true" }"#).replace("\"One\"", &format!("\"{}\"", name.trim())));
+    assert_eq!(project.saga(&["start", "plan"]).code, 0);
+    killed_while_telling(&project);
+
+    let next = project.saga(&["go", "--session", "s1"]);
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "the completion is lost");
+    assert!(next.text.contains(&format!("{}: complete", name.trim())));
+    assert!(next.text.contains("hint: the saga is complete; add the next chapter at its end, then run saga go\n"));
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_stop_whose_reader_left_before_its_end_is_told_by_the_next() {
+    let project = Project::new();
+    let prompt = endless("Write it");
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "file_exists", path = "done.txt" }"#).replace("Pass the check", &prompt));
+    assert_eq!(project.saga(&["start", "plan"]).code, 0);
+    let (wait, reader) = telling(&project, &["go", "--session", "s1"]);
+    drop(reader);
+    let left = exited_soon(wait);
+
+    let next = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!((left.code, next.code), (2, 2), "the stop is lost");
+    assert!(next.text.contains(prompt.trim()));
+  }
+
+  #[test]
+  fn a_failed_press_whose_wait_was_killed_is_named_by_the_next() {
+    let project = Project::new();
+    let (sign_off, wait) = held_with_wait(&project);
+    press(&project, "1\tsaga\tq-1\tsign-off\tSign it\taccept\tfailed: no key");
+    stop(woken_again(&project, wait));
+
+    project.decide(&sign_off, "accept");
+    let next = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "{}", next.text);
+    assert!(next.text.contains(", which failed: no key\n"), "{}", next.text);
+  }
+
+  #[test]
+  fn a_completion_no_wait_told_wakes_the_next_one_once() {
+    let project = Project::new();
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "user_review" }"#));
+    assert_eq!(project.saga(&["start", "--session", "s1", "plan"]).code, 0);
+    assert_eq!(project.decide(&project.request("sign-off", ""), "accept").code, 0);
+
+    let next = project.saga(&["go", "--session", "s1"]);
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "{}", next.text);
+    assert_eq!(
+      next.text,
+      "One: complete\n\nhint: the saga is complete; add the next chapter at its end, then run saga go\nrule: never loosen a check, and leave saga accept and saga reject to the user\n"
+    );
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_completion_the_agent_s_own_go_printed_wakes_nobody() {
+    let project = Project::new();
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "command_succeed", run = "true" }"#));
+    for start in [&["start", "--session", "s1", "plan"][..], &["start", "plan"]] {
+      assert_eq!(project.saga(start).code, 0);
+      assert_eq!(project.saga(&["go"]).code, 0);
+
+      let run = project.saga(&["go", "--session", "s1"]);
+
+      assert_eq!((run.code, run.text.as_str()), (0, ""));
+      assert_eq!(project.saga(&["end", "--reason", "again", "plan"]).code, 0);
+    }
+  }
+
+  #[test]
+  fn a_completion_whose_reader_left_the_agent_s_own_go_is_told_by_the_next_wait() {
+    let project = Project::new();
+    let name = endless("Plan");
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "command_succeed", run = "true" }"#).replace("\"One\"", &format!("\"{}\"", name.trim())));
+    assert_eq!(project.saga(&["start", "--session", "s1", "plan"]).code, 0);
+    let (go, reader) = telling(&project, &["go"]);
+    drop(reader);
+    assert_eq!(exited_soon(go).code, 0);
+
+    let next = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "the completion is lost");
+    assert!(next.text.contains(&format!("{}: complete", name.trim())));
+  }
+
+  #[test]
+  fn a_completion_the_agent_reads_while_its_wait_runs_another_saga_s_check_is_never_told_again() {
+    let project = Project::new();
+    let check = r#"{ gate = "command_succeed", run = "touch checking; until test -f go; do sleep 0.05; done" }"#;
+    project.write("sagas/a.toml", &one_step(r#"{ gate = "user_review" }"#));
+    project.write("sagas/b.toml", &one_step(check).replace("One", "Two"));
+    assert_eq!(project.saga(&["start", "--session", "s1", "a"]).code, 0);
+    let sign_off = project.request("sign-off", "a");
+    assert_eq!(project.beside(&["start", "--session", "s1", "b"]).code, 0);
+    let wait = project.spawn(&["go", "--session", "s1"]);
+    assert!(wait_until(|| project.root.join("checking").exists()));
+    assert_eq!(project.decide(&sign_off, "accept").code, 0);
+    let read = project.saga(&["go", "--saga", "a"]);
+    project.write("go", "");
+    let woke = exited_soon(wait);
+
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert!(read.text.starts_with("One: complete\n"), "{}", read.text);
+    assert!(woke.text.contains("Two: complete\n"), "{}", woke.text);
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_wait_still_telling_an_older_stop_leaves_the_completion_the_agent_read_meanwhile() {
+    let project = Project::new();
+    let prompt = endless("Write it");
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "file_exists", path = "done.txt" }"#).replace("Pass the check", &prompt));
+    assert_eq!(project.saga(&["start", "--session", "s1", "plan"]).code, 0);
+    let (wait, mut reader) = telling(&project, &["go", "--session", "s1"]);
+    project.write("done.txt", "");
+    let read = project.saga(&["go"]);
+    std::io::copy(&mut reader, &mut std::io::sink()).unwrap();
+    assert_eq!(exited_soon(wait).code, 2);
+
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert!(read.text.contains("One: complete\n"));
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  /// What the next wait says once the agent's own go, stuck printing a completion, ends after something else happened.
+  fn after_a_late_completion(meanwhile: impl Fn(&Project, &str)) -> Run {
+    let project = Project::new();
+    let name = endless("Plan");
+    let saga = one_step(r#"{ gate = "command_succeed", run = "true" }"#).replace("\"One\"", &format!("\"{}\"", name.trim()));
+    project.write("sagas/plan.toml", &saga);
+    assert_eq!(project.saga(&["start", "--session", "s1", "plan"]).code, 0);
+    let (go, mut reader) = telling(&project, &["go"]);
+    meanwhile(&project, &saga);
+    assert_eq!(project.saga(&["go"]).code, 0);
+    std::io::copy(&mut reader, &mut std::io::sink()).unwrap();
+    assert_eq!(exited_soon(go).code, 0);
+    project.saga(&["go", "--session", "s1"])
+  }
+
+  #[test]
+  fn a_completion_printed_late_leaves_a_later_one_noted() {
+    let after = after_a_late_completion(|project, saga| {
+      project.write("sagas/plan.toml", &format!("{}\n[[step]]\nprompt = \"More\"\ncheck = {{ gate = \"command_succeed\", run = \"true\" }}\n", saga));
+    });
+
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_completion_printed_late_leaves_that_of_a_newer_run_noted() {
+    let after = after_a_late_completion(|project, _| {
+      assert_eq!(project.saga(&["end", "--reason", "again", "plan"]).code, 0);
+      assert_eq!(project.saga(&["start", "--session", "s1", "plan"]).code, 0);
+    });
+
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_stop_told_before_is_not_told_again_once_the_agent_completed_its_saga_during_another_s_check() {
+    let project = Project::new();
+    let check = r#"{ gate = "command_succeed", run = "touch checking; until test -f go; do sleep 0.05; done" }"#;
+    project.write("sagas/a.toml", &one_step(r#"{ gate = "file_exists", path = "done.txt" }"#));
+    project.write("sagas/b.toml", &one_step(check).replace("One", "Two"));
+    assert_eq!(project.saga(&["start", "--session", "s1", "a"]).code, 0);
+    assert_eq!(project.saga(&["go", "--session", "s1"]).code, 2);
+    assert_eq!(project.beside(&["start", "--session", "s1", "b"]).code, 0);
+    let wait = project.spawn(&["go", "--session", "s1"]);
+    assert!(wait_until(|| project.root.join("checking").exists()));
+    project.write("done.txt", "");
+    let read = project.saga(&["go", "--saga", "a"]);
+    project.write("go", "");
+    let woke = exited_soon(wait);
+
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert!(read.text.contains("One: complete\n"), "{}", read.text);
+    assert!(woke.text.contains("Two: complete\n") && !woke.text.contains("One: "), "{}", woke.text);
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_press_whose_wait_was_killed_while_telling_it_is_told_by_the_next() {
+    let project = Project::new();
+    project.write("sagas/plan.toml", &one_step(r#"{ gate = "user_review" }"#));
+    assert_eq!(project.saga(&["start", "plan"]).code, 0);
+    let sign_off = project.request("sign-off", "");
+    stop(waiting(project.spawn(&["go", "--session", "s1"])));
+    assert_eq!(project.decide(&sign_off, "accept").code, 0);
+    let title = endless("Sign it");
+    press(&project, &format!("1\tsaga\t{}\tsign-off\t{}\taccept\tacted", sign_off.id, title));
+    killed_while_telling(&project);
+
+    let next = project.saga(&["go", "--session", "s1"]);
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "the press is lost");
+    assert!(next.text.contains(&format!("the user pressed accept on the sign-off request of saga: {}", title.trim())));
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
+  #[test]
+  fn a_press_whose_wait_was_killed_in_the_check_after_it_is_told_by_the_next() {
+    let project = Project::new();
+    let check = "{ gate = \"command_succeed\", run = \"touch checking; until test -f go; do sleep 0.05; done; test -f done.txt\" }";
+    project.write("sagas/plan.toml", &SIGNED.replace("{ gate = \"file_exists\", path = \"done.txt\" }", check));
+    assert_eq!(project.saga(&["start", "plan"]).code, 0);
+    let sign_off = project.request("sign-off", "");
+    stop(waiting(project.spawn(&["go", "--session", "s1"])));
+    assert_eq!(project.decide(&sign_off, "accept").code, 0);
+    press(&project, ACTED);
+    let mut wait = project.spawn(&["go", "--session", "s1"]);
+    assert!(wait_until(|| project.root.join("checking").exists()));
+    wait.kill().unwrap();
+    wait.wait().unwrap();
+    project.write("go", "");
+
+    let next = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!(next.code, 2, "{}", next.text);
+    assert!(next.text.contains("the user pressed accept on the accept request of other: Keep the header"), "{}", next.text);
+  }
+
+  #[test]
+  fn a_press_before_another_sign_off_wakes_nobody_and_is_named_by_the_next_wait() {
+    let project = Project::new();
+    let twice = one_step(r#"{ gate = "user_review" }"#) + "\n[[step]]\nprompt = \"Sign again\"\ncheck = { gate = \"user_review\" }\n";
+    project.write("sagas/plan.toml", &twice);
+    assert_eq!(project.saga(&["start", "plan"]).code, 0);
+    let sign_off = project.request("sign-off", "");
+    let wait = waiting(project.spawn(&["go", "--session", "s1"]));
+    assert_eq!(project.decide(&sign_off, "accept").code, 0);
+    press(&project, &format!("1\tsaga\t{}\tsign-off\tplan: step 1. Pass the check\taccept\tacted", sign_off.id));
+    let wait = woken_again(&project, wait);
+    let first = woken_again(&project, wait);
+    let second = waiting(project.spawn(&["go", "--session", "s1"]));
+    let replaced = finished(first);
+
+    assert_eq!(project.decide(&project.request("sign-off", ""), "accept").code, 0);
+    let next = finished(second);
+    let after = project.saga(&["go", "--session", "s1"]);
+
+    assert_eq!((replaced.code, replaced.text.as_str()), (0, ""));
+    assert_eq!(next.code, 2, "{}", next.text);
+    assert!(next.text.contains("the user pressed accept on the sign-off request of saga: plan: step 1. Pass the check\n"), "{}", next.text);
+    assert_eq!((after.code, after.text.as_str()), (0, ""));
+  }
+
   #[test]
   fn an_acted_press_completing_the_last_saga_before_the_first_look_is_reported() {
     let project = Project::new();
@@ -12464,15 +12775,6 @@ mod the_press_stream {
     assert!(run.text.contains(", which failed: no key\n"), "{}", run.text);
   }
 
-  fn read_to_the_end(project: &Project, deadline: std::time::Instant) {
-    let cursor = stream(project).with_file_name("waits").join("s1.cursor");
-    let end = fs::metadata(stream(project)).unwrap().len().to_string();
-    while !fs::read_to_string(&cursor).is_ok_and(|at| at.trim() == end) {
-      assert!(std::time::Instant::now() < deadline, "the wait never read the press stream to its end");
-      std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-  }
-
   fn once_woken(run: &Run) -> &str {
     run.text.rsplit_once("waiting for the user\n").map_or(run.text.as_str(), |(_, after)| after)
   }
@@ -12481,12 +12783,11 @@ mod the_press_stream {
   fn a_failed_press_read_on_an_earlier_wake_is_named_when_the_sign_off_wakes_the_wait() {
     let project = Project::new();
     let (sign_off, child) = held_with_wait(&project);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
 
     press(&project, "1\tsaga\tq-1\tsign-off\tSign it\taccept\tfailed: no key");
-    read_to_the_end(&project, deadline);
+    let child = woken_again(&project, child);
     press(&project, "skipped");
-    read_to_the_end(&project, deadline);
+    let child = woken_again(&project, child);
     project.decide(&sign_off, "accept");
     let run = finished(child);
 

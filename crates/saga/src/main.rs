@@ -10,16 +10,16 @@ use std::process::exit;
 
 macro_rules! println {
   () => {
-    $crate::output::print::write(format_args!("\n"))
+    { $crate::output::print::write(format_args!("\n")); }
   };
   ($($arg:tt)*) => {
-    $crate::output::print::write(format_args!("{}\n", format_args!($($arg)*)))
+    { $crate::output::print::write(format_args!("{}\n", format_args!($($arg)*))); }
   };
 }
 
 macro_rules! print {
   ($($arg:tt)*) => {
-    $crate::output::print::write(format_args!($($arg)*))
+    { $crate::output::print::write(format_args!($($arg)*)); }
   };
 }
 

@@ -115,16 +115,12 @@ pub(crate) fn render(message: &Message) -> Vec<String> {
   }
 }
 
-pub(crate) fn print(message: &Message) {
-  for line in render(message) {
-    crate::output::print::write(format_args!("{}\n", line));
-  }
+pub(crate) fn print(message: &Message) -> bool {
+  render(message).iter().all(|line| crate::output::print::write(format_args!("{}\n", line)))
 }
 
-pub(crate) fn wake(message: &Message) {
-  for line in render(message) {
-    crate::output::print::write_wake(format_args!("{}\n", line));
-  }
+pub(crate) fn wake(message: &Message) -> bool {
+  render(message).iter().all(|line| crate::output::print::write_wake(format_args!("{}\n", line)))
 }
 
 pub(crate) fn prompt(message: &Message) -> String {

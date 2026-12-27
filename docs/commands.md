@@ -467,8 +467,8 @@ The window runs it once an Accept has passed a step, and after a [Resume](#saga-
 It exits 2, waking the agent, with:
 
 - the block of the first stop for the agent it has not reported, the user's reject among them, headed `the user rejected step <n>: <reason>`;
-- `the user pressed <answer> on the <kind> request of <tool>: <title>` and the saga's block on an acted press that leaves no new stop, such as the one completing the saga;
-- the saga's completion block, once, when its own run completes a saga.
+- `the user pressed <answer> on the <kind> request of <tool>: <title>` and the saga's block on an acted press that leaves no new stop, such as the one completing the saga. After a press that leads to another stop for the user it sleeps on, and names that press with whatever wakes the agent next;
+- the completion block of a saga the session owns, once for each time it completes, unless a `saga go` of the agent printed it.
 
 It exits 0 after `WAIT_TIMEOUT`, in `crates/saga/src/commands/go.rs`, with nothing to do. It exits 0 at once when no saga it drives is running or waits for the user and it read no acted press.
 
@@ -477,8 +477,9 @@ One driver for each session:
 - `<id>` is the session id the hook reads, of letters, digits and dashes. Any other id exits 2 with `--session takes an id of letters, digits and dashes`.
 - A second `saga go --session` for the same session in the same project replaces the first, stopping it, so each session holds one driver. It is matched by the pid, start time and boot id it wrote into the session's lock. The stopped one exits 0 printing nothing. One in the middle of a gate goes on to its next stop first, and the second waits in line. A third ends the second, so one runs and one waits at most. The one that waited reads the saga again before it does anything, and never runs that gate again for a stop already reported.
 - `waits/<id>.cursor`, in saga's state folder for the project, keeps how far the session has read the press stream, so each driver resumes where the last ended. A session's first starts at the stream's end, so presses from before it never wake it.
-- `waits/<id>.reported`, beside it, keeps the stop the session last reported, by each saga's name, run, count of recorded events, count of the user's answers and its stop.
-- So a stop the agent left unanswered never wakes the session twice. A later stop of the same kind, as a second review's rejection, always wakes it, since each records new events.
+- `waits/<id>.reported`, beside it, keeps the stop the session last reported, by each saga's name, run, count of recorded events, count of the user's answers and its stop. A `saga go` that prints a completion to the agent notes it there too.
+- Both move on only once all of it is written to standard error. So what a driver was telling when it was killed, or when its reader left, is told again by the next one, a saga's completion included. The steps the killed one passed are left out then, and `saga status --steps` shows them. A driver killed right after telling can have it told twice.
+- Otherwise a stop the agent left unanswered never wakes the session twice. A later stop of the same kind, as a second review's rejection, always wakes it, since each records new events.
 
 ### `saga stop`
 
@@ -942,7 +943,7 @@ A started saga may belong to one agent session, so a session's hooks drive and w
 | --- | --- |
 | `saga start <saga>` | starts the saga unowned |
 | `saga start --session <id> <saga>` | starts it owned by `<id>` |
-| `saga go --session <id>` | claims every unowned started saga of the project for `<id>`, then drives the sagas `<id>` owns in every project, printing nothing about the others |
+| `saga go --session <id>` | claims every unowned started saga of the project that isn't complete for `<id>`, then drives the sagas `<id>` owns in every project, printing nothing about the others |
 | `saga go --saga <name> --session <id>` | takes that saga over, whatever owned it |
 | `saga status --session <id>` | prints the project's sagas that `<id>` owns and the unowned ones, names the others, then prints the unfinished sagas `<id>` owns in other projects |
 
@@ -993,7 +994,7 @@ Writing it:
 
 Reading it:
 
-- `saga go --session` reads the stream past its cursor, the byte offset it has read up to, moving the cursor past each complete line it reads.
+- `saga go --session` reads the stream past its cursor, the byte offset it has read up to, and keeps the cursor in place while it holds a press it hasn't told.
 - When it wakes the agent after a press it prints, above the stop or the saga's block, `the user pressed <answer> on the <kind> request of <tool>: <title>` for the last such line, or the reject's own first line as [`saga go`](#saga-go) states.
 - That line is followed by `, which was stale`, `, which was dismissed` or `, which failed: <reason>` when the outcome is not `acted`. A `stale`, `dismissed` or `failed` line alone wakes nothing.
 - A line with any other count of fields is skipped with one `warning: ` line on stderr.

@@ -7,7 +7,7 @@ use crate::gates::{attempt, build, check, outcome, review};
 use crate::output::message::{self, Block, Message};
 use crate::output::print::{self, Shown};
 use crate::output::{texts, warn};
-use crate::progression::machine::{self, Stop};
+use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::run::{self, Mode};
 use crate::progression::session::{self, Look, Reported};
 use crate::progression::types::{Gate, State};
@@ -38,8 +38,10 @@ struct Ran {
   name: String,
   stop: Stop,
   refused: bool,
-  passes: usize,
+  run: u64,
   mark: String,
+  /// The mark last told to the session that owns the saga, read under the lock this stop was decided under.
+  known: Option<String>,
   answers: usize,
   heading: Option<Message>,
   block: Block,
@@ -48,7 +50,7 @@ struct Ran {
 pub(crate) fn go(chosen: Option<String>) -> Outcome {
   if let Some(name) = chosen {
     store::check_started(&name)?;
-    return report(&drive(&Real(None), &name, Mode::Named, true)?);
+    return tell(&drive(&Real(None), &name, Mode::Named, true)?);
   }
   let names = store::started()?;
   anyhow::ensure!(!names.is_empty(), texts::NO_SAGA);
@@ -58,7 +60,7 @@ pub(crate) fn go(chosen: Option<String>) -> Outcome {
     if index > 0 {
       println!();
     }
-    code = code.max(report(&drive(&Real(None), name, mode, true)?)?);
+    code = code.max(tell(&drive(&Real(None), name, mode, true)?)?);
   }
   Ok(code)
 }
@@ -68,10 +70,47 @@ pub(crate) fn carry_on(name: &str) -> Outcome {
   report(&drive(&Real(None), name, Mode::Driving, false)?)
 }
 
+/// Prints a run to the agent, whose driver then never tells it of the same completion.
+fn tell(ran: &Ran) -> Outcome {
+  let (code, read) = print_ran(ran)?;
+  if let Some(path) = reported_path(&ran.name).filter(|_| read && ran.stop == Stop::Complete) {
+    let folder = path.parent().unwrap_or(&path);
+    fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
+    note_told(&path, &[ran])?;
+  }
+  Ok(code)
+}
+
 fn report(ran: &Ran) -> Outcome {
+  print_ran(ran).map(|(code, _)| code)
+}
+
+fn print_ran(ran: &Ran) -> anyhow::Result<(i32, bool)> {
   anyhow::ensure!(!ran.refused, "{} waits for the user: sign-off", ran.name);
-  print::print_block(ran.block.clone());
-  Ok(if ran.stop.agent() { 2 } else { 0 })
+  let read = print::print_block(ran.block.clone());
+  Ok((if ran.stop.agent() { 2 } else { 0 }, read))
+}
+
+fn reported(path: &Path) -> Reported {
+  Reported::parse(&fs::read_to_string(path).unwrap_or_default())
+}
+
+/// Where the session that owns the saga keeps what it was told.
+fn reported_path(name: &str) -> Option<PathBuf> {
+  Some(request::project_state_folder()?.join("waits").join(format!("{}.reported", owners::owner(name)?)))
+}
+
+fn note_told(path: &Path, told: &[&Ran]) -> anyhow::Result<()> {
+  let _lock = store::lock()?;
+  let mut reported = reported(path);
+  reported.keep(&store::started()?);
+  for ran in told {
+    if store::read_state(&ran.name).is_ok_and(|state| state.run == ran.run) {
+      reported.note(&ran.name, &ran.mark);
+    }
+  }
+  save_reported(path, &reported.text());
+  Ok(())
 }
 
 fn claim_unowned(session: &str) -> anyhow::Result<Vec<String>> {
@@ -82,6 +121,10 @@ fn claim_unowned(session: &str) -> anyhow::Result<Vec<String>> {
   let mut mine = Vec::new();
   for name in store::started()? {
     if owners::owner(&name).is_none() {
+      let complete = store::load(&name).is_ok_and(|(saga, state)| question::decision(&saga, &state) == Decision::Stop(Stop::Complete));
+      if complete {
+        continue;
+      }
       owners::set(&name, session)?;
     }
     if owners::drives(&name, session) {
@@ -97,7 +140,9 @@ fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<
   let mut stopped = None;
   for step in run::Run::new(&mut live, mode) {
     match step? {
-      run::Step::Told(line) => message::print(&Message::Line(line)),
+      run::Step::Told(line) => {
+        message::print(&Message::Line(line));
+      }
       run::Step::Passed(pass) => passes.push(pass),
       run::Step::Stopped(stop) => stopped = Some((stop, false)),
       run::Step::Refused(stop) => stopped = Some((stop, true)),
@@ -118,10 +163,11 @@ fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<
   });
   Ok(Ran {
     name: String::from(name),
-    passes: passes.len(),
+    run: state.run,
     mark: session::mark(&state, &stop),
+    known: reported_path(name).and_then(|path| reported(&path).last(name).map(String::from)),
     answers: state.answers,
-    block: shown.left(&seen, passes)?,
+    block: shown.left(&seen, passes, gates.0.is_some() && mode == Mode::Driving)?,
     stop,
     refused,
     heading,
@@ -234,7 +280,7 @@ pub(crate) fn take(name: &str, session: &str) -> Outcome {
   drop(guard);
   let real = Real(Some(String::from(session)));
   let ran = owners::unclaimed(drive(&real, name, Mode::Named, true))?;
-  ran.map_or(Ok(0), |ran| report(&ran))
+  ran.map_or(Ok(0), |ran| tell(&ran))
 }
 
 struct Waiting<'a> {
@@ -255,7 +301,12 @@ impl Waiting<'_> {
         Err(line) => warn::warn(format!("skipped a press stream line without seven fields: {}", line)),
       }
     }
-    save_cursor(&self.cursor_path, self.cursor);
+  }
+
+  fn save_told(&self) {
+    if self.presses.told() {
+      save_cursor(&self.cursor_path, self.cursor);
+    }
   }
 
   fn expect_press(&mut self, names: &[String], ran: &[Ran]) {
@@ -268,21 +319,20 @@ impl Waiting<'_> {
     }
   }
 
-  fn wakes(&self, ran: &Ran, reported: &Reported) -> bool {
+  fn wakes(ran: &Ran) -> bool {
     session::wakes(&Look {
       agent: ran.stop.agent() || ran.heading.is_some(),
       complete: ran.stop == Stop::Complete,
-      passed: ran.passes > 0 || self.asked.contains(&ran.name),
-      reported: reported.holds(&ran.name, &ran.mark),
+      reported: ran.known.as_ref() == Some(&ran.mark),
     })
   }
 
-  fn drive(&self, names: &[String], reported: &Reported) -> anyhow::Result<Vec<Ran>> {
+  fn drive(&self, names: &[String]) -> anyhow::Result<Vec<Ran>> {
     let real = Real(Some(String::from(self.session)));
     let mut all = Vec::new();
     for name in names {
       let Some(ran) = owners::unclaimed(drive(&real, name, Mode::Driving, true))? else { continue };
-      let wakes = self.wakes(&ran, reported);
+      let wakes = Waiting::wakes(&ran);
       all.push(ran);
       if wakes {
         break;
@@ -292,12 +342,14 @@ impl Waiting<'_> {
   }
 
   fn remember(&mut self, all: &[Ran]) {
-    self.answered = all.iter().map(|ran| (ran.name.clone(), ran.answers)).collect();
+    if !self.presses.acted() {
+      self.answered = all.iter().map(|ran| (ran.name.clone(), ran.answers)).collect();
+    }
     self.asked = all.iter().filter(|ran| ran.stop.asks()).map(|ran| ran.name.clone()).collect();
   }
 
-  fn woken<'r>(&self, all: &'r [Ran], reported: &Reported) -> Option<Vec<&'r Ran>> {
-    if let Some(ran) = all.iter().find(|ran| self.wakes(ran, reported)) {
+  fn woken<'r>(&self, all: &'r [Ran]) -> Option<Vec<&'r Ran>> {
+    if let Some(ran) = all.iter().find(|ran| Waiting::wakes(ran)) {
       return Some(vec![ran]);
     }
     if !self.presses.acted() {
@@ -309,18 +361,15 @@ impl Waiting<'_> {
     about.iter().all(|ran| pressed.is_none() || !ran.stop.asks() || still(ran)).then_some(about)
   }
 
-  fn tell(&mut self, woken: &[&Ran]) {
+  fn tell(&mut self, woken: &[&Ran]) -> bool {
     let press = self.presses.take();
     let heading = woken.iter().find_map(|ran| ran.heading.clone());
-    if let Some(line) = heading.or(press.map(Message::Woke)) {
-      message::wake(&line);
-    }
-    for (index, ran) in woken.iter().enumerate() {
-      if index > 0 {
-        eprintln!();
-      }
-      message::wake(&Message::Block(Box::new(ran.block.clone())));
-    }
+    let headed = heading.or(press.map(Message::Woke)).is_none_or(|line| message::wake(&line));
+    headed
+      && woken.iter().enumerate().all(|(index, ran)| {
+        let parted = index == 0 || print::write_wake(format_args!("\n"));
+        parted && message::wake(&Message::Block(Box::new(ran.block.clone())))
+      })
   }
 }
 
@@ -379,21 +428,19 @@ impl<'a> Place<'a> {
     let session = self.waiting.session;
     self.waiting.read_presses();
     let names = self.names()?;
-    let mut reported = Reported::parse(&fs::read_to_string(&self.reported_path).unwrap_or_default());
-    let mut all = self.waiting.drive(&names, &reported)?;
+    let mut all = self.waiting.drive(&names)?;
     self.waiting.expect_press(&names, &all);
     self.waiting.presses.forget_unless(|saga| owners::drives(saga, session));
     all.retain(|ran| owners::drives(&ran.name, session));
-    if let Some(woken) = self.waiting.woken(&all, &reported) {
-      reported.keep(&names);
-      woken.iter().for_each(|ran| reported.note(&ran.name, &ran.mark));
-      save_reported(&self.reported_path, &reported.text());
-      if !self.here {
-        message::wake(&Message::Project(self.project.clone()));
+    if let Some(woken) = self.waiting.woken(&all) {
+      let named = self.here || message::wake(&Message::Project(self.project.clone()));
+      if named && self.waiting.tell(&woken) {
+        note_told(&self.reported_path, &woken)?;
+        self.waiting.save_told();
       }
-      self.waiting.tell(&woken);
       return Ok(Turn::Woke);
     }
+    self.waiting.save_told();
     if !all.iter().any(|ran| ran.stop.waits()) {
       return Ok(Turn::Done);
     }

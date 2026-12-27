@@ -34,6 +34,10 @@ impl Presses {
     self.acted
   }
 
+  pub(crate) fn told(&self) -> bool {
+    self.kept.is_none()
+  }
+
   pub(crate) fn saga(&self) -> Option<&str> {
     self.kept.as_ref().and_then(Press::saga)
   }
@@ -48,6 +52,14 @@ pub(crate) fn mark(state: &State, stop: &Stop) -> String {
   format!("{} {} {} {:?}", state.run, state.seq, state.answers, stop)
 }
 
+fn follows(later: &str, mark: &str) -> bool {
+  let place = |mark: &str| {
+    let mut words = mark.split(' ').map(str::parse::<u64>);
+    Some((words.next()?.ok()?, words.next()?.ok()?))
+  };
+  place(later).zip(place(mark)).is_some_and(|(later, mark)| later.0 == mark.0 && later.1 > mark.1)
+}
+
 #[derive(Default)]
 pub(crate) struct Reported(BTreeMap<String, String>);
 
@@ -56,12 +68,15 @@ impl Reported {
     Reported(text.lines().filter_map(|line| line.split_once(' ')).map(|(name, mark)| (String::from(name), String::from(mark))).collect())
   }
 
-  pub(crate) fn holds(&self, name: &str, mark: &str) -> bool {
-    self.0.get(name).is_some_and(|last| last == mark)
+  pub(crate) fn last(&self, name: &str) -> Option<&str> {
+    self.0.get(name).map(String::as_str)
   }
 
+  /// Notes a mark, unless a later one of the same run is noted already, since two commands may tell at once.
   pub(crate) fn note(&mut self, name: &str, mark: &str) {
-    self.0.insert(String::from(name), String::from(mark));
+    if !self.last(name).is_some_and(|last| follows(last, mark)) {
+      self.0.insert(String::from(name), String::from(mark));
+    }
   }
 
   pub(crate) fn keep(&mut self, names: &[String]) {
@@ -76,12 +91,11 @@ impl Reported {
 pub(crate) struct Look {
   pub(crate) agent: bool,
   pub(crate) complete: bool,
-  pub(crate) passed: bool,
   pub(crate) reported: bool,
 }
 
 pub(crate) fn wakes(look: &Look) -> bool {
-  !look.reported && (look.agent || (look.complete && look.passed))
+  !look.reported && (look.agent || look.complete)
 }
 
 #[cfg(test)]
@@ -148,9 +162,23 @@ mod tests {
     reported.keep(&[String::from("work")]);
 
     assert_eq!(reported.text(), "work 1 6 0 Paused\n");
-    assert!(reported.holds("work", "1 6 0 Paused"));
-    assert!(!reported.holds("work", "1 4 0 Paused"));
-    assert!(!reported.holds("plan", "2 1 0 Complete"));
+    assert!(reported.last("work") == Some("1 6 0 Paused"));
+    assert!(reported.last("work") != Some("1 4 0 Paused"));
+    assert!(reported.last("plan") != Some("2 1 0 Complete"));
+  }
+
+  #[test]
+  fn of_two_marks_of_one_run_the_later_stays_whichever_is_noted_last() {
+    let noted = |marks: &[&str]| {
+      let mut reported = Reported::default();
+      marks.iter().for_each(|mark| reported.note("work", mark));
+      reported.last("work").map(String::from)
+    };
+
+    assert_eq!(noted(&["2 4 0 Complete", "2 9 0 Complete"]).as_deref(), Some("2 9 0 Complete"));
+    assert_eq!(noted(&["2 9 0 Complete", "2 4 0 Complete"]).as_deref(), Some("2 9 0 Complete"));
+    assert_eq!(noted(&["2 9 0 Complete", "1 4 0 Complete"]).as_deref(), Some("1 4 0 Complete"), "a restored run is older");
+    assert_eq!(noted(&["torn", "2 4 0 Complete"]).as_deref(), Some("2 4 0 Complete"));
   }
 
   #[test]
@@ -179,13 +207,13 @@ mod tests {
   }
 
   #[test]
-  fn an_agent_stop_or_a_completion_of_its_own_wakes_once() {
-    let look = |agent, complete, passed, reported| Look { agent, complete, passed, reported };
+  fn an_agent_stop_or_a_completion_wakes_once() {
+    let look = |agent, complete, reported| Look { agent, complete, reported };
 
-    assert!(wakes(&look(true, false, false, false)));
-    assert!(!wakes(&look(true, false, false, true)));
-    assert!(wakes(&look(false, true, true, false)));
-    assert!(!wakes(&look(false, true, false, false)));
-    assert!(!wakes(&look(false, false, true, false)));
+    assert!(wakes(&look(true, false, false)));
+    assert!(!wakes(&look(true, false, true)));
+    assert!(wakes(&look(false, true, false)));
+    assert!(!wakes(&look(false, true, true)));
+    assert!(!wakes(&look(false, false, false)));
   }
 }

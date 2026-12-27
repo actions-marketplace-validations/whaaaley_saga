@@ -66,7 +66,9 @@ fn view_words(names: &[String], view: View) -> anyhow::Result<Vec<&'static str>>
       println!();
     }
     match view {
-      View::Blocks => print::print_block(shown.block(&seen)?),
+      View::Blocks => {
+        print::print_block(shown.block(&seen)?);
+      }
       View::Steps => print_steps(&shown, &seen)?,
       View::Marks => print_marks(&saga, name)?,
       View::Tokens => print_tokens(&shown),

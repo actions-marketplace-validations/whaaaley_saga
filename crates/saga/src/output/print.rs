@@ -11,19 +11,19 @@ use std::fmt::Arguments;
 use std::io;
 use std::io::ErrorKind;
 
-pub(crate) fn write(text: Arguments) {
-  write_to(io::stdout(), "stdout", text);
+pub(crate) fn write(text: Arguments) -> bool {
+  write_to(io::stdout(), "stdout", text)
 }
 
-pub(crate) fn write_wake(text: Arguments) {
-  write_to(io::stderr(), "stderr", text);
+pub(crate) fn write_wake(text: Arguments) -> bool {
+  write_to(io::stderr(), "stderr", text)
 }
 
-fn write_to(mut stream: impl io::Write, name: &str, text: Arguments) {
-  if let Err(error) = stream.write_fmt(text)
-    && error.kind() != ErrorKind::BrokenPipe
-  {
-    panic!("failed printing to {}: {}", name, error);
+fn write_to(mut stream: impl io::Write, name: &str, text: Arguments) -> bool {
+  match stream.write_fmt(text) {
+    Ok(()) => true,
+    Err(error) if error.kind() == ErrorKind::BrokenPipe => false,
+    Err(error) => panic!("failed printing to {}: {}", name, error),
   }
 }
 
@@ -218,14 +218,14 @@ impl Shown<'_> {
     })
   }
 
-  pub(crate) fn left(&self, seen: &Seen, passes: Vec<String>) -> anyhow::Result<Block> {
+  pub(crate) fn left(&self, seen: &Seen, passes: Vec<String>, wakes: bool) -> anyhow::Result<Block> {
     let output = match &seen.decision {
       Decision::Stop(Stop::Failed(why)) => why.lines().skip(1).map(String::from).collect(),
       _ => Vec::new(),
     };
     let block = self.block(seen)?;
     let guide = match block.guide {
-      None if !passes.is_empty() => Some(self.guide(&seen.decision)?),
+      None if wakes || !passes.is_empty() => Some(self.guide(&seen.decision)?),
       guide => guide,
     };
     Ok(Block {
@@ -238,8 +238,8 @@ impl Shown<'_> {
   }
 }
 
-pub(crate) fn print_block(block: Block) {
-  message::print(&Message::Block(Box::new(block)));
+pub(crate) fn print_block(block: Block) -> bool {
+  message::print(&Message::Block(Box::new(block)))
 }
 
 pub(crate) fn print_answered(name: &str, saga: &Saga, state: &State) -> anyhow::Result<()> {
