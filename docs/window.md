@@ -941,6 +941,7 @@ The window plays four sounds, shown tab or not, each from the events a poll hear
 | step | `Step <n> passed`, `Review rejected on step <n>` or `Findings answered on step <n>` | `step.wav`, 0.2 seconds, one low G |
 
 - A poll plays at most one sound across every run in every project it read, the first of the table's order that applies. Two cues never overlap however many runs or events arrived at once.
+- Steps that pass right after each other sound once. For `STEP_SILENCE`, in `crates/saga_window/src/notices.rs`, after a run's last sound, its passed steps and chapters and its answered findings stay silent. A sign-off, a rejected review and a finished saga always sound, and so does every other run.
 - The sounds are bundled inside `saga-window` from `crates/saga_window/assets/sounds/`. All are soft sine notes from C major played one after another, never two at once, which `scripts/dev/sounds` writes with sox.
 - Each plays by running the `sound_command` of the global `config.toml`'s top-level `[saga-window]` table, with the sound's WAV bytes on its standard input, writing no file, off the window's thread.
   Only `["afplay"]` on a Mac is different, since it reads no input: each sound is written to a new file in the temporary folder, passed as the last argument and removed once it has played.

@@ -76,6 +76,7 @@ pub(crate) struct Notices {
   pub(crate) seen: HashMap<RunKey, Seen>,
   pub(crate) bells: HashSet<RunKey>,
   pub(crate) cursors: HashMap<RunKey, u64>,
+  pub(crate) sounded: HashMap<RunKey, u64>,
   pub(crate) dinged: Vec<SagaTab>,
   pub(crate) passed: Vec<(SagaTab, usize)>,
 }
@@ -107,6 +108,8 @@ pub(crate) struct Heard {
   pub(crate) at: u64,
   pub(crate) text: String,
 }
+
+const STEP_SILENCE: u64 = 5_000;
 
 pub(crate) type EventsRead = (RunKey, Option<Vec<Heard>>);
 
@@ -142,6 +145,10 @@ pub(crate) fn passed_step(event: &str) -> Option<usize> {
   }
 }
 
+fn insists(event: &str) -> bool {
+  log::said(event).is_some_and(|said| matches!(said.kind, Kind::Waiting | Kind::Rejected | Kind::Complete))
+}
+
 pub(crate) fn event_ding(event: &str) -> Option<Ding> {
   log::said(event)?.kind.ding()
 }
@@ -150,39 +157,46 @@ pub(crate) fn listened(notices: &Notices, polls: &[HeardPoll], muted: &HashSet<P
   let mut found = notices.clone();
   found.dinged.clear();
   found.passed.clear();
-  let mut ding = None;
+  let mut sounds = Vec::new();
   for (project, reads) in polls {
     let Some(reads) = reads else { continue };
-    found.cursors.retain(|key, _| key.tab.project != *project || reads.iter().any(|(read, _)| read == key));
-    let (heard, sounded) = listened_project(&found, reads);
+    let listed = |key: &RunKey| key.tab.project != *project || reads.iter().any(|(read, _)| read == key);
+    found.cursors.retain(|key, _| listed(key));
+    found.sounded.retain(|key, _| listed(key));
+    let (heard, due) = listened_project(&found, reads);
     found = heard;
     if !muted.contains(project) {
-      ding = ding.max(sounded);
+      sounds.extend(due);
     }
   }
-  (found, ding)
+  let Some((ding, at, key)) = sounds.into_iter().max_by_key(|(ding, at, _)| (*ding, *at)) else { return (found, None) };
+  found.sounded.insert(key, at);
+  (found, Some(ding))
 }
 
-fn listened_project(notices: &Notices, reads: &[EventsRead]) -> (Notices, Option<Ding>) {
+type Sound = (Ding, u64, RunKey);
+
+fn listened_project(notices: &Notices, reads: &[EventsRead]) -> (Notices, Vec<Sound>) {
   let mut found = notices.clone();
-  let mut ding = None;
+  let mut sounds = Vec::new();
   for (key, read) in reads {
     let Some(events) = read else { continue };
     let last = events.iter().map(|event| event.seq).max().unwrap_or_default();
     if let Some(cursor) = found.cursors.get(key) {
-      let fresh: Vec<&str> = events.iter().filter(|event| event.seq > *cursor).map(|event| event.text.as_str()).collect();
-      let passed: Vec<usize> = fresh.iter().filter_map(|event| passed_step(event)).collect();
+      let fresh: Vec<&Heard> = events.iter().filter(|event| event.seq > *cursor).collect();
+      let passed: Vec<usize> = fresh.iter().filter_map(|event| passed_step(&event.text)).collect();
       if !passed.is_empty() {
         found.dinged.push(key.tab.clone());
       }
       found.passed.extend(passed.into_iter().map(|number| (key.tab.clone(), number)));
-      let heard = fresh.into_iter().filter_map(event_ding).max();
-      ding = ding.max(heard);
+      let sounded = found.sounded.get(key).copied();
+      let due = |event: &&Heard| insists(&event.text) || sounded.is_none_or(|sounded| event.at.abs_diff(sounded) >= STEP_SILENCE);
+      sounds.extend(fresh.into_iter().filter(due).filter_map(|event| Some((event_ding(&event.text)?, event.at, key.clone()))));
     }
     let cursor = found.cursors.get(key).copied().unwrap_or_default().max(last);
     found.cursors.insert(key.clone(), cursor);
   }
-  (found, ding)
+  (found, sounds)
 }
 
 pub(crate) fn muted_after(last: bool, run: &Run) -> bool {
@@ -468,6 +482,120 @@ mod tests {
 
   fn printed(lines: &[(u64, &str)]) -> Run {
     crate::fixtures::exited(0, &lines.iter().map(|(seq, event)| format!("{seq} 1766500000000 {event}\n")).collect::<String>())
+  }
+
+  const NOON: u64 = 1_766_500_000_000;
+
+  fn dings(polls: &[Vec<(u64, String)>]) -> Vec<Option<Ding>> {
+    let mut notices = Notices::default();
+    notices.cursors.insert(key(), 0);
+    let mut seq = 0;
+    let mut played = Vec::new();
+    for poll in polls {
+      let mut lines = String::new();
+      for (after, event) in poll {
+        seq += 1;
+        lines.push_str(&format!("{seq} {} {event}\n", NOON + after));
+      }
+      let read = events_read(crate::fixtures::exited(0, &lines));
+      let (after, ding) = listened(&notices, &[(PathBuf::from("/work/a"), Some(vec![(key(), read)]))], &HashSet::new());
+      notices = after;
+      played.push(ding);
+    }
+    played
+  }
+
+  fn at(after: u64, event: &str) -> Vec<(u64, String)> {
+    vec![(after, String::from(event))]
+  }
+
+  #[test]
+  fn steps_that_pass_right_after_each_other_sound_once_and_a_sign_off_after_them_still_sounds() {
+    let passed = |number: u64| (number * 90, format!("Step {number} passed: Wait"));
+    let mut polls: Vec<_> = (0..11).map(|poll| vec![passed(2 * poll + 1), passed(2 * poll + 2)]).collect();
+    polls.push(at(1_990, "Chapter 1 passed: Waiting"));
+    polls.push(at(2_000, "Step 23 waits for the user: sign-off: Look at it"));
+
+    let played: Vec<Ding> = dings(&polls).into_iter().flatten().collect();
+
+    assert_eq!(played, [Ding::Step, Ding::Waiting]);
+  }
+
+  #[test]
+  fn a_step_sounds_again_once_its_saga_was_silent_for_a_few_seconds() {
+    let polls = [at(0, "Step 1 passed: Write it"), at(4_999, "Step 2 passed: Review it"), at(5_000, "Step 3 passed: Ship it")];
+
+    assert_eq!(dings(&polls), [Some(Ding::Step), None, Some(Ding::Step)]);
+  }
+
+  #[test]
+  fn a_rejected_review_and_a_finished_saga_sound_right_after_a_step() {
+    let polls = [
+      at(0, "Step 1 passed: Write it"),
+      at(500, "Review rejected on step 2: 1. the export drops a row"),
+      at(900, "Findings answered on step 2"),
+      at(1_000, "Saga complete"),
+    ];
+
+    assert_eq!(dings(&polls), [Some(Ding::Step), Some(Ding::Step), None, Some(Ding::Saga)]);
+  }
+
+  #[test]
+  fn a_clock_set_back_keeps_no_saga_silent() {
+    let polls = [at(3_600_000, "Step 1 passed: Write it"), at(0, "Step 2 passed: Review it")];
+
+    assert_eq!(dings(&polls), [Some(Ding::Step), Some(Ding::Step)]);
+  }
+
+  fn played(polls: &[(String, String)], muted: &[&HashSet<PathBuf>]) -> Vec<Option<Ding>> {
+    let mut other = key();
+    other.tab.saga = String::from("export");
+    let mut notices = Notices::default();
+    notices.cursors.extend([(key(), 0), (other.clone(), 0)]);
+    let mut played = Vec::new();
+    for ((plan, export), muted) in polls.iter().zip(muted) {
+      let reads = [(key(), plan), (other.clone(), export)].map(|(run, lines)| (run, events_read(crate::fixtures::exited(0, lines))));
+      let (after, ding) = listened(&notices, &[(PathBuf::from("/work/a"), Some(reads.into()))], muted);
+      notices = after;
+      played.push(ding);
+    }
+    played
+  }
+
+  fn step(number: u64, after: u64) -> String {
+    format!("{number} {} Step {number} passed: Write it\n", NOON + after)
+  }
+
+  #[test]
+  fn one_saga_s_sound_keeps_no_other_silent() {
+    let polls = [(step(1, 0), String::new()), (String::new(), step(1, 1_000)), (step(2, 2_000), String::new())];
+
+    assert_eq!(played(&polls, &[&HashSet::new(); 3]), [Some(Ding::Step), Some(Ding::Step), None]);
+  }
+
+  #[test]
+  fn a_step_drowned_out_by_another_saga_keeps_its_saga_s_next_step_audible() {
+    let asked = format!("1 {NOON} Step 1 waits for the user: sign-off: Look at it\n");
+    let polls = [(step(1, 0), asked), (step(2, 1_000), String::new()), (step(3, 2_000), String::new())];
+
+    assert_eq!(played(&polls, &[&HashSet::new(); 3]), [Some(Ding::Waiting), Some(Ding::Step), None]);
+  }
+
+  #[test]
+  fn a_muted_project_starts_no_silence() {
+    let muted = HashSet::from([PathBuf::from("/work/a")]);
+    let polls = [(step(1, 0), String::new()), (step(2, 1_000), String::new())];
+
+    assert_eq!(played(&polls, &[&muted, &HashSet::new()]), [None, Some(Ding::Step)]);
+  }
+
+  #[test]
+  fn a_silent_chapter_stays_silent_beside_an_event_that_sounds() {
+    for beside in [(5_000, "Step 2 passed: Review it"), (4_000, "Review rejected on step 2: 1. the export drops a row")] {
+      let polls = [at(0, "Step 1 passed: Write it"), [at(4_000, "Chapter 1 passed: Writing"), at(beside.0, beside.1)].concat()];
+
+      assert_eq!(dings(&polls), [Some(Ding::Step), Some(Ding::Step)], "{beside:?}");
+    }
   }
 
   #[test]
