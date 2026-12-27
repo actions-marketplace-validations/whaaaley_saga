@@ -47,6 +47,18 @@ fn turn_after(drawn: std::time::Instant, view: gpui::EntityId, waiting: Waiting,
   });
 }
 
+/// How much of a move is left once this share of its time has gone: fast at first, then slower.
+pub(crate) fn left_at(progress: f32) -> f32 {
+  (1. - progress.clamp(0., 1.)).powi(3)
+}
+
+/// Whether the desktop answers its command as it does when it is asked for less motion.
+#[cfg(any(unix, test))]
+pub(crate) fn asks_less_motion(command: &[&str], asked: &str) -> bool {
+  let answer = std::process::Command::new(command[0]).args(&command[1..]).stdin(std::process::Stdio::null()).output();
+  answer.is_ok_and(|answer| String::from_utf8_lossy(&answer.stdout).trim() == asked)
+}
+
 pub(crate) const DING_FADE: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(crate) fn pass_pulse(since: std::time::Duration) -> Option<gpui::Rgba> {
@@ -86,6 +98,13 @@ pub(crate) fn dialog_opacity(delta: f32) -> f32 {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_desktop_asks_for_less_motion_only_with_the_words_it_uses_for_that() {
+    let asked = |command: &[&str], word: &str| asks_less_motion(command, word);
+    assert!(asked(&["echo", "false"], "false") && asked(&["echo", "1"], "1"));
+    assert!(!asked(&["echo", "true"], "false") && !asked(&["/no/such/program"], "false"));
+  }
 
   #[test]
   fn a_passed_row_starts_at_the_ding_s_full_blue_with_no_fade_in() {

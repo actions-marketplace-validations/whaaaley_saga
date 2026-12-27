@@ -80,6 +80,7 @@ mod components {
   pub mod sign_off;
   pub mod status_bar;
   pub mod switcher;
+  pub mod tab_scroll;
   pub mod tabs;
   pub mod toasts;
   pub mod viewer;

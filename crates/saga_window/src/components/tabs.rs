@@ -9,7 +9,7 @@ use crate::icons::{BELL_PATH, BIG_ICON, CHECKED_PATH, CLOCK_PATH, IconSize, LOG_
 use crate::style;
 use crate::style::{AMBER, ATTENTION, BLUE, DING, GREEN, HOVERED, LINE, LINE_RATIO, MUTED, RED, SURFACE, TEXT, TOP_BAR_HEIGHT, WAITING};
 use crate::tabs::bar_shown;
-use gpui::{AnyElement, App, Bounds, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rgba, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb};
+use gpui::{AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Rgba, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb};
 use std::rc::Rc;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -46,23 +46,6 @@ const NAME_LINE: f32 = 16.;
 const GLANCE_SIZE: f32 = 10.;
 const GLANCE_LINE: f32 = 14.;
 const TAB_MIN: f32 = BIG_ICON.pixels() + TAB_NAME_MIN + close_button::CLOSE_SIZE + TAB_GAPS;
-
-#[derive(Default)]
-pub struct TabScroll {
-  handle: ScrollHandle,
-  placed: Option<(usize, Bounds<Pixels>, Bounds<Pixels>)>,
-}
-
-impl TabScroll {
-  pub fn following(&mut self, shown: Option<usize>) -> ScrollHandle {
-    let place = shown.and_then(|index| Some((index, self.handle.bounds(), self.handle.bounds_for_item(index)?)));
-    if let Some(index) = shown.filter(|_| place.is_none() || place != self.placed) {
-      self.handle.scroll_to_item(index);
-    }
-    self.placed = place;
-    self.handle.clone()
-  }
-}
 
 pub fn resting_dot() -> Div {
   div().size(px(8.)).rounded_full().bg(rgb(GREEN)).opacity(0.75)

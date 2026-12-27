@@ -1,3 +1,4 @@
+use crate::animation::left_at;
 use gpui::{App, Bounds, Div, ElementId, InteractiveElement, List, ListOffset, ListState, ParentElement, Pixels, Rgba, ScrollEvent, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, point, px};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -67,10 +68,6 @@ fn row_place(rows: &ListState, index: usize) -> (f32, f32) {
   let height = rows.bounds_for_item(index).map_or(0., |row| f32::from(row.size.height));
   rows.scroll_to(read_from);
   (top, height)
-}
-
-fn left_at(progress: f32) -> f32 {
-  (1. - progress.clamp(0., 1.)).powi(3)
 }
 
 impl Scroll {

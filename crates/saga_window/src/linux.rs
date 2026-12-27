@@ -1,3 +1,4 @@
+use crate::animation;
 use crate::parse;
 use crate::socket::{preview_sockets, socket_path};
 use crate::watch::{self, Batches, Sets};
@@ -36,6 +37,17 @@ pub(crate) struct Shared {
 
 pub(crate) fn before_window() {
   desktop::before_window();
+}
+
+/// The command that reads the desktop's setting, and its answer when less motion is asked for.
+#[cfg(target_os = "linux")]
+const LESS_MOTION: (&[&str], &str) = (&["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"], "false");
+#[cfg(target_os = "macos")]
+const LESS_MOTION: (&[&str], &str) = (&["defaults", "read", "com.apple.universalaccess", "reduceMotion"], "1");
+
+pub(crate) fn less_motion() -> bool {
+  let (command, asked) = LESS_MOTION;
+  animation::asks_less_motion(command, asked)
 }
 
 pub(crate) fn entered(args: Vec<String>) -> Vec<String> {

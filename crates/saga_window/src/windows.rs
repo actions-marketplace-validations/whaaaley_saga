@@ -28,6 +28,7 @@ const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
 const SND_NODEFAULT: u32 = 0x0002;
 const SND_MEMORY: u32 = 0x0004;
 const SW_SHOWNORMAL: i32 = 1;
+const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -37,6 +38,11 @@ unsafe extern "system" {
 #[link(name = "shell32")]
 unsafe extern "system" {
   fn ShellExecuteW(window: *mut c_void, verb: *const u16, file: *const u16, parameters: *const u16, folder: *const u16, show: i32) -> *mut c_void;
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+  fn SystemParametersInfoW(action: u32, value: u32, answer: *mut c_void, change: u32) -> i32;
 }
 
 #[link(name = "winmm")]
@@ -107,6 +113,12 @@ fn moved_in(inside: &Inside) -> Result<(), Trouble> {
 
 pub(crate) fn attach_console() {
   unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
+pub(crate) fn less_motion() -> bool {
+  let mut moves: i32 = 1;
+  let read = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut moves).cast(), 0) };
+  read != 0 && moves == 0
 }
 
 pub(crate) fn before_window() {}

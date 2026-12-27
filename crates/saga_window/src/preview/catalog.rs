@@ -76,7 +76,7 @@ fn component(group: &'static str, name: &'static str, files: &'static [&'static 
 pub(super) fn components() -> Vec<Component> {
   vec![
     component("Window", "Saga view", &["components/saga_view"], saga_views()),
-    component("Window", "Tab bar", &["components/tabs"], tab_bars()),
+    component("Window", "Tab bar", &["components/tabs", "components/tab_scroll"], tab_bars()),
     component("Window", "Loops bar", &["components/loops_bar"], loops_bars()),
     component("Window", "Loop page", &["components/loop_page"], loop_pages()),
     component("Window", "Log", &["components/log_view"], log_views()),

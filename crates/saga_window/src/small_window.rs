@@ -648,6 +648,7 @@ fn twelve_tabs(width: f32, cx: &mut TestAppContext) -> &mut VisualTestContext {
     window.tabs.tabs = (0..12).map(|index| fixtures::tab("/p", &format!("review-{index}"))).collect();
     window.tabs.shown = 0;
   });
+  cx.update(|_, cx| cx.set_reduce_motion(true));
   cx
 }
 

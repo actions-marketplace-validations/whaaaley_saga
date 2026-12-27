@@ -59,7 +59,14 @@ pub fn loops_bar(input: LoopsBarInput) -> AnyElement {
     row = row.child(div().flex_none().debug_selector(move || drawn).child(field));
   }
   let label = (!narrow).then(|| div().flex_none().debug_selector(|| String::from("loops-label")).w(px(LABEL_WIDTH)).pl(px(6.)).child("Loops"));
-  let area = div().relative().flex_1().min_w(px(0.)).h_full().child(row).child(scroll_fade::side_fades(scroll, rgb(PANEL)));
+  let area = div()
+    .debug_selector(|| String::from("loops-row"))
+    .relative()
+    .flex_1()
+    .min_w(px(0.))
+    .h_full()
+    .child(row)
+    .child(scroll_fade::side_fades(scroll, rgb(PANEL)));
   div()
     .debug_selector(|| String::from("loops-bar"))
     .flex()

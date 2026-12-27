@@ -341,7 +341,10 @@ The saga's tab under its name, its newest line in the log at the right, and the 
 - No tab grows wider than 240px, so a long name fades out and leaves the others their room.
 - Once the tabs are wider than the window, every tab shrinks to share the bar's width. Its name fades out at the tab's edge, while its icon and X keep their size.
 - A tab keeps `TAB_NAME_MIN` for its name, in `crates/saga_window/src/components/tabs.rs`, so its start can be read. Once every tab is down to that, the tab bar scrolls sideways, so tabs never overlap. They fade out at an edge of the bar they run past: at the right until the last tab is in view, and at the left once the bar is scrolled.
-- The bar scrolls to bring the shown tab whole into view when that tab becomes shown, moves or changes its width, or the bar does. Scrolling the bar by hand otherwise leaves it where you put it.
+- Once a tab is shown, by a click, a key or the switcher, the bar slides until it and the tabs on both sides of it are whole in view, so click after click reaches the last one. Where both sides don't fit, the one at the nearer edge does. At either end of the row nothing moves further. The bar does the same, at once and without a slide, when the shown tab moves or changes its width, or the bar does.
+- The slide takes `SLIDE`, 180ms, in `crates/saga_window/src/components/tab_scroll.rs`. Where the desktop asks for less motion, which the window reads as it starts, the bar jumps instead.
+- Another tab shown during a slide starts the next one from where the bar is. A press on a moving bar stops it, so a press lands on what stood under the pointer. A press with the pointer where it was as the slide began does nothing until the slide ends, since what slid under it isn't what you pressed.
+- The wheel moves the bar, up and down as well as sideways, and ends a slide. A bar you moved stays until another tab is shown, or the shown one or the bar changes its size.
 - The bar keeps 8px on every side of its 32px tabs. In a tab and in `Log`, 6px stand before the icon, as above and below it, and 12px between it and the words.
 
 A tab's background tells you about a saga you are not looking at:
@@ -364,7 +367,7 @@ A saga is a loop when its owner is a chosen name and not a session's id, as afte
 - A loop has no tab. It stands in a second bar under the tabs, in every view, and the keys for tabs pass it by. With no loop there is no second bar.
 - The bar is 37 pixels tall with the line under it. An opened loop is filled as the shown tab is, 26 pixels tall with 5 above and 5 below, and its icon and words are centered in that.
 - It reads `Loops`, then each loop by its saga's name, in the order of those names. Each has a small icon, its name and where it stands. Nothing in this bar blinks or pulses.
-- Once the loops are wider than the window, the bar scrolls sideways and fades at its edges, as the tab bar does.
+- Once the loops are wider than the window, the bar scrolls sideways, fades at its edges and slides to a shown loop's neighbors, as the tab bar does.
 - In a window under 720 pixels wide it holds only the icons and names, with no `Loops` before them, and the name of a failed loop is red.
 
 A run is a chapter of the loop's saga in which a step has passed or been tried. A chapter whose steps were all skipped, such as a wait or a round with nothing to do, is none.

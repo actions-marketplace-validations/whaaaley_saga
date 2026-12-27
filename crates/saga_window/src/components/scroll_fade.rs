@@ -8,7 +8,7 @@ pub const FADE_SHARE: f32 = 0.25;
 pub fn fade_height(view: f32) -> f32 {
   view * FADE_SHARE
 }
-const FADE_DISTANCE: f32 = 48.;
+pub const FADE_DISTANCE: f32 = 48.;
 
 pub fn fade_box(scrolled: f32, background: Rgba, height: f32) -> Option<(f32, Rgba)> {
   let strength = (scrolled / FADE_DISTANCE).clamp(0., 1.);

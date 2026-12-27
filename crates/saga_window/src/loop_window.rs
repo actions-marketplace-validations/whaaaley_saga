@@ -11,7 +11,7 @@ use std::time::Duration;
 
 const MINUTE: u64 = 60_000;
 
-struct Read {
+pub(crate) struct Read {
   saga: &'static str,
   view: View,
   sign_offs: SignOffs,
@@ -31,7 +31,7 @@ fn looped(saga: &'static str, view: View, events: &[(u64, &str)]) -> Read {
   }
 }
 
-fn tabbed(saga: &'static str) -> Read {
+pub(crate) fn tabbed(saga: &'static str) -> Read {
   Read {
     sign_offs: SignOffs::default(),
     ..looped(saga, view(fixtures::AT_3, fixtures::ON_3), &[])
@@ -48,7 +48,7 @@ fn events_of_one(at: u64) -> Vec<(u64, &'static str)> {
 
 const LATER: &str = "chapter 3 / round muted: Round 2\n  locked  4. Collect it\n  locked  5. Commit it\n";
 
-fn waiting(saga: &'static str, name: &str, at: u64) -> Read {
+pub(crate) fn waiting(saga: &'static str, name: &str, at: u64) -> Read {
   let steps = format!("{name}\n{}chapter 2 / wait muted: Wait for round 2\n    began {}\n  active  3. Waited\n{LATER}", round_one(at), at + 7 * MINUTE);
   let current = format!("{name}: running step 3 of 5\nrunning: when\nprompt: Nothing to do\ncheck: command `true` must pass\nnext: stop\n");
   looped(saga, view(&steps, &current), &events_of_one(at))
@@ -123,7 +123,7 @@ fn land_all(window: &Entity<SagaWindow>, polled: Vec<(Polled, HeardPoll)>, cx: &
   settle(cx);
 }
 
-fn land(window: &Entity<SagaWindow>, project: &Path, reads: Vec<Read>, cx: &mut VisualTestContext) {
+pub(crate) fn land(window: &Entity<SagaWindow>, project: &Path, reads: Vec<Read>, cx: &mut VisualTestContext) {
   land_all(window, vec![polled_as(project, reads, 1, true)], cx);
 }
 
@@ -308,6 +308,7 @@ fn more_loops_than_fit_scroll_sideways(cx: &mut TestAppContext) {
   let (window, cx) = window_of(420., reads, cx);
   assert!(drawn(cx, "loop-field-6").left() > px(420.));
 
+  cx.update(|_, cx| cx.set_reduce_motion(true));
   window.update(cx, |window, cx| window.show_tab(&fixtures::tab("/p", "Translations"), cx));
   settle(cx);
 

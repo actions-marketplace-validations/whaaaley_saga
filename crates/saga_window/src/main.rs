@@ -61,6 +61,8 @@ mod parse;
 mod picture;
 #[cfg(test)]
 mod preview;
+#[cfg(test)]
+mod tab_window;
 use saga_format::projects;
 mod questions;
 mod screens;
@@ -121,6 +123,7 @@ mod components {
   pub mod sign_off;
   pub mod status_bar;
   pub mod switcher;
+  pub mod tab_scroll;
   pub mod tabs;
   pub mod toasts;
   pub mod viewer;
@@ -184,7 +187,7 @@ struct SagaWindow {
   loops: Vec<SagaTab>,
   shown_loop: Option<SagaTab>,
   loop_events: HashMap<notices::RunKey, Vec<Heard>>,
-  loops_scroll: components::tabs::TabScroll,
+  loops_scroll: components::tab_scroll::TabScroll,
   loop_runs: RunsList,
   states: HashMap<SagaTab, Project>,
   empty: View,
@@ -248,7 +251,7 @@ struct SagaWindow {
   toast_wake: Option<std::time::Instant>,
   previews: Vec<(SagaTab, String)>,
   preview_reads: HashMap<SagaTab, unstarted::Read>,
-  tab_scroll: components::tabs::TabScroll,
+  tab_scroll: components::tab_scroll::TabScroll,
   parts: Option<Parts>,
   clock: std::time::Instant,
   workers: glance::Workers,
@@ -361,7 +364,7 @@ impl SagaWindow {
       loops: Vec::new(),
       shown_loop: None,
       loop_events: HashMap::new(),
-      loops_scroll: components::tabs::TabScroll::default(),
+      loops_scroll: components::tab_scroll::TabScroll::default(),
       loop_runs: RunsList::new(),
       states: HashMap::new(),
       empty: View::NoSaga,
@@ -425,7 +428,7 @@ impl SagaWindow {
       toast_wake: None,
       previews: Vec::new(),
       preview_reads: HashMap::new(),
-      tab_scroll: components::tabs::TabScroll::default(),
+      tab_scroll: components::tab_scroll::TabScroll::default(),
       parts: None,
       clock: std::time::Instant::now(),
       workers: glance::Workers::new(),
@@ -1423,8 +1426,9 @@ impl SagaWindow {
       animation::keep_moving(window.current_view(), window);
     }
     let narrow = f32::from(window.viewport_size().width) < columns::NARROW_WINDOW;
-    let tabs = self.tab_bar(cx);
-    let loops = self.loops_bar(narrow, cx);
+    let tabs = self.tab_bar(window, cx);
+    let loops = self.loops_bar(narrow, window, cx);
+    let (tabs, loops) = (self.tab_scroll.holding(tabs), loops.map(|loops| self.loops_scroll.holding(loops)));
     div().flex().flex_col().child(tabs).children(loops).into_any_element()
   }
 
@@ -1508,7 +1512,7 @@ impl SagaWindow {
     self.read_worked(met, cx);
   }
 
-  fn tab_bar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+  fn tab_bar(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let mut tabs = Vec::new();
     let mut glances = Vec::new();
     for tab in self.tabs.tabs.clone() {
@@ -1532,6 +1536,8 @@ impl SagaWindow {
     }
     glances.extend(self.loops.iter().map(|tab| self.glance_line(tab)));
     self.glances = glances;
+    let shown = (!self.on_log && !self.on_loop()).then_some(self.tabs.shown);
+    let scroll = self.tab_scroll.following(shown.and_then(|index| Some((index, self.tabs.tabs.get(index)?))), window.current_view(), window, cx);
     let window = cx.entity();
     let shown_window = window.clone();
     let on_show: Picked = Rc::new(move |index, _, cx| {
@@ -1545,26 +1551,19 @@ impl SagaWindow {
       open: self.on_log,
       on_toggle: Rc::new(move |_, cx| toggled_log.update(cx, |this, cx| this.toggle_log(cx))),
     };
-    let shown = (!self.on_log && !self.on_loop()).then_some(self.tabs.shown);
-    components::tabs::tab_bar(TabBarInput {
-      log,
-      tabs,
-      shown,
-      scroll: self.tab_scroll.following(shown),
-      on_show,
-      on_close,
-    })
+    components::tabs::tab_bar(TabBarInput { log, tabs, shown, scroll, on_show, on_close })
   }
 
   fn saga_name(&self, tab: &SagaTab) -> String {
     tabs::saga_tab(tab, self.states.get(tab).and_then(|project| project.view.as_ref()))
   }
 
-  fn loops_bar(&mut self, narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+  fn loops_bar(&mut self, narrow: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
     if self.loops.is_empty() {
       return None;
     }
     let shown = self.shown_tab().and_then(|shown| self.loops.iter().position(|tab| tab == shown));
+    let scroll = self.loops_scroll.following(shown.and_then(|index| Some((index, self.loops.get(index)?))), window.current_view(), window, cx);
     let standing = |tab: &SagaTab| {
       let glance = self.glance(tab);
       LoopTab {
@@ -1581,13 +1580,7 @@ impl SagaWindow {
         this.show_loop(tab, cx);
       })
     });
-    Some(loops_bar::loops_bar(LoopsBarInput {
-      loops,
-      shown,
-      narrow,
-      scroll: self.loops_scroll.following(shown),
-      on_show,
-    }))
+    Some(loops_bar::loops_bar(LoopsBarInput { loops, shown, narrow, scroll, on_show }))
   }
 
   fn loop_page(&self, tab: &SagaTab, narrow: bool, asked: Option<SignOffButtons>, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2782,6 +2775,12 @@ fn main() {
       eprintln!("cannot load JetBrains Mono: {}", error);
     }
     cx.on_window_closed(|cx, _| cx.quit()).detach();
+    let less_motion = cx.background_executor().spawn(async { system::less_motion() });
+    cx.spawn(async move |cx| {
+      let less_motion = less_motion.await;
+      cx.update(|cx| cx.set_reduce_motion(less_motion));
+    })
+    .detach();
     cx.bind_keys(keybindings::bindings());
     let options = WindowOptions {
       window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(720.), px(760.)), cx))),
