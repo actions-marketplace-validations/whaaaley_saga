@@ -350,6 +350,10 @@ Answers the agent's stop and drives on, through each gate that passes, to the ne
 
 Run by the window after an Accept, never by an agent. It drives that saga the same way but answers no stop and lifts no pause.
 
+### `saga go --saga <name> --run <id>`
+
+Run by the window's `Run again`, never by an agent. It answers the stop of that run of the saga and drives on, and refuses once the saga was started anew.
+
 ### `saga go --session <id>`
 
 Run by the harness's Stop hook in the background. It drives the same way but answers no stop and lifts no pause. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `WAIT_TIMEOUT`.

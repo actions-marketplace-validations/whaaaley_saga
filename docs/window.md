@@ -31,6 +31,8 @@ On Wayland, the window opens once the desktop has said which keyboard layout is 
 
 Along the top, across the whole window, are `Log` and a **tab** for each started saga. Under its name a tab says [who works on it](#who-works-on-a-saga), such as `Working on step 12, 2m ago`.
 
+A saga that runs by itself, round after round, is a **loop**. Loops have a quieter bar of their own under the tabs, as `Decisions Waits since 15:09`. A failed one is red there. Click a loop to see its last runs instead of its steps.
+
 The window opens on **the log**: what happened in every saga it reads, newest first. Click a line to go to that step, or a tab to see its saga. `Log` brings the log back.
 
 A saga's tab shows:
@@ -170,7 +172,7 @@ How a change becomes a read:
 
 ### What it reads from saga
 
-The window draws only what the CLI reports. It reads no saga's state or file itself, beyond each started saga's declared version and its history log.
+The window draws only what the CLI reports. It reads no saga's state or file itself, beyond each started saga's declared version, its history log and [who owns it](#loops).
 It parses only these lines:
 
 - `saga status --list`: one line per saga, its name, a space, `running`, `agent`, `user`, `paused`, `held` or `complete`, a space, and `run <id>`.
@@ -340,7 +342,7 @@ The saga's tab under its name, its newest line in the log at the right, and the 
 - Once the tabs are wider than the window, every tab shrinks to share the bar's width. Its name fades out at the tab's edge, while its icon and X keep their size.
 - A tab keeps `TAB_NAME_MIN` for its name, in `crates/saga_window/src/components/tabs.rs`, so its start can be read. Once every tab is down to that, the tab bar scrolls sideways, so tabs never overlap. They fade out at an edge of the bar they run past: at the right until the last tab is in view, and at the left once the bar is scrolled.
 - The bar scrolls to bring the shown tab whole into view when that tab becomes shown, moves or changes its width, or the bar does. Scrolling the bar by hand otherwise leaves it where you put it.
-- The bar keeps 8px on every side of its 32px tabs.
+- The bar keeps 8px on every side of its 32px tabs. In a tab and in `Log`, 6px stand before the icon, as above and below it, and 12px between it and the words.
 
 A tab's background tells you about a saga you are not looking at:
 
@@ -354,6 +356,40 @@ A tab's background tells you about a saga you are not looking at:
 - The shown tab never turns blue. A tab that also pulses shows the blue until it fades, then pulses again.
 - A bell shows on a run a poll reads as complete after the window remembered it as not complete. A tab shown when that poll lands never gains one.
 - A tab becomes shown by a click, a keyboard shortcut, the switcher, a click on a line of the log, or the window choosing it, as when the shown tab closes. None is shown while the log is.
+
+### Loops
+
+A saga is a loop when its owner is a chosen name and not a session's id, as after `saga go --session decisions-loop`. Saga keeps the owner in `<state folder>/saga/<project>/owners/<saga>`, and the window reads it each time it reads the project. A session's id is a UUID, as every harness gives one.
+
+- A loop has no tab. It stands in a second bar under the tabs, in every view, and the keys for tabs pass it by. With no loop there is no second bar.
+- The bar is 37 pixels tall with the line under it. An opened loop is filled as the shown tab is, 26 pixels tall with 5 above and 5 below, and its icon and words are centered in that.
+- It reads `Loops`, then each loop by its saga's name, in the order of those names. Each has a small icon, its name and where it stands. Nothing in this bar blinks or pulses.
+- Once the loops are wider than the window, the bar scrolls sideways and fades at its edges, as the tab bar does.
+- In a window under 720 pixels wide it holds only the icons and names, with no `Loops` before them, and the name of a failed loop is red.
+
+A run is a chapter of the loop's saga in which a step has passed or been tried. A chapter whose steps were all skipped, such as a wait or a round with nothing to do, is none.
+
+| Words | Icon | When |
+| --- | --- | --- |
+| `Waits since 15:09` | a green dot | a [`when`](sagas.md#when) runs and no step of its chapter has passed. The time is when its last run ended, or when it began before its first |
+| `Running for 4m` | a spinner | a run is under way. Under a minute it reads `Running` |
+| `Failed at 21:12`, in red | a red warning | a check or review of it failed, and saga stopped there for its agent |
+| `Not running` | two upright bars, muted | nothing runs it, though it waits for nobody, as after its process died |
+| `Can't be read`, in red | a red warning | `saga status` refuses it |
+| `Waits for you`, `Paused`, `Stopped by you, 5m ago` | as [a tab's](#who-works-on-a-saga) | as for any saga |
+| `Complete` | a disc with a check | its saga is complete |
+
+- A time on an earlier day reads `Dec 23, 15:09`.
+- The status bar and the loop's newest line in the log say the same as its bar. The switcher shows its icon.
+
+A click on a loop, on its line in the log or on its row in the switcher shows its page. Nothing opens over the window:
+
+- At the top stand the words of its bar in small capitals, its name, and a button at the right. Under them, `Last good run` and when that ended, or `none yet`.
+- `LAST RUNS` lists its runs, the newest first and 50 at most: an icon, the time, the chapter's label, and how long it took. A run under way shows a spinner, when it began and how long it has gone. The one a failed loop stands at is red and says why it failed.
+- The button of a failed loop and of one that isn't running is `Run again`. It runs [`saga go --saga <name> --run <id>`](commands.md#from-run-again-saga-go---saga-name---run-id) in the background, which runs the failed check anew and then goes on with the rounds. Where saga refuses, a toast says why. Any other loop has [the button a saga has](#header-and-progress-bar), and one that waits for you has Accept and Reject there.
+- The sidebars, the status bar, `RAW` and the dialogs are as on a saga's tab. The keys that select a step do nothing, and those that scroll the list scroll the page.
+- `Log` and back shows the same loop again. Ctrl+H and Ctrl+L go to the left and right of the tab shown last, and Ctrl+W closes nothing.
+- A loop can't be closed. A closed tab whose saga becomes a loop shows in the bar again.
 
 ### Header and progress bar
 
@@ -417,7 +453,7 @@ Each step's row shows its number, icon and title:
 
 A chapter's header, as `.saga/design/shared-header-list.png` draws:
 
-- It reads `CHAPTER <n>` in capitals, then a rule running right, then a time, with the chapter's label wrapping on the line below.
+- It reads `CHAPTER <n>` in capitals, then a rule running right in the dim color of the window's borders, which fades out over the outer 8% at each end, then a time, with the chapter's label wrapping on the line below.
 - A chapter with a kind adds a muted `/` and its kind in capitals in the kind's color after `CHAPTER <n>`, drawn as the sidebar's `Result / <verdict>` bar is, as `.saga/design/chapter-kinds.png` draws.
 - The time is when the chapter's first step became active, with no word before it, once the chapter has begun, under way or finished. It is the `began <epoch ms>` line `saga status` prints under the chapter's line.
 - That line names the chapter by its entry id, so it holds when steps are added or moved, and only a chapter not yet reached shows no time.

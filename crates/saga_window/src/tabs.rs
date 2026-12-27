@@ -6,7 +6,7 @@ use crate::notices::{HeardPoll, Polled, RunKey};
 use crate::parse::{Run, View};
 use crate::sign_off::{SignOff, SignOffs};
 use crate::system;
-use crate::{parse, sign_off, socket, version, watch};
+use crate::{loops, parse, sign_off, socket, version, watch};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -107,8 +107,8 @@ pub(crate) fn launch(args: &[String]) -> Result<Launch, String> {
   })
 }
 
-pub(crate) fn added_tab(tabs: &[SagaTab], added: &[PathBuf]) -> Option<usize> {
-  added.iter().find_map(|project| tabs.iter().position(|tab| tab.project == *project))
+pub(crate) fn added_tab<'a>(sagas: impl Iterator<Item = &'a SagaTab> + Clone, added: &[PathBuf]) -> Option<&'a SagaTab> {
+  added.iter().find_map(|project| sagas.clone().find(|tab| tab.project == *project))
 }
 
 pub(crate) fn launched_tab(projects: &[(PathBuf, Vec<Listed>)], saga: &str) -> Result<SagaTab, String> {
@@ -355,8 +355,8 @@ pub(crate) fn bar_share(read: usize, total: usize) -> f32 {
   }
 }
 
-pub(crate) fn failed_views(tabs: &SagaTabs, project: &Path, problem: &View) -> Vec<(SagaTab, View)> {
-  tabs.tabs.iter().filter(|tab| tab.project == project).map(|tab| (tab.clone(), problem.clone())).collect()
+pub(crate) fn failed_views<'a>(sagas: impl Iterator<Item = &'a SagaTab>, project: &Path, problem: &View) -> Vec<(SagaTab, View)> {
+  sagas.filter(|tab| tab.project == project).map(|tab| (tab.clone(), problem.clone())).collect()
 }
 
 pub(crate) fn poll_commands(saga: &str) -> Vec<Vec<String>> {
@@ -548,6 +548,7 @@ fn poll_project(sagas: &[PathBuf], project: &Path, selected: &HashMap<SagaTab, u
         agent,
         agent_step: chosen,
         screens,
+        looped: loops::is_loop(project, &saga.name),
       };
       views.push((saga, saga_view, waiting));
     }

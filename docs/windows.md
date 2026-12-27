@@ -28,6 +28,7 @@ To update, close the window, replace the file and start it again. Keep `saga` an
 | Run `saga-window.exe --distribution Debian` | The window uses that distribution instead of your default one |
 
 Everything else is as [the window](window.md) describes: the same tabs, dialogs, keys and sounds.
+A saga that goes on by itself, [a loop](window.md#loops), stands among the other tabs here, since the window can't read inside WSL who drives it.
 Accept and Reject run inside WSL, as the same user your agents run as.
 
 ## When something is missing

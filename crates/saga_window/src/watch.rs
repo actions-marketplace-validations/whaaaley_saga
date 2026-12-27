@@ -26,6 +26,7 @@ pub(crate) fn project_watches(home: &Path, project: &Path, inputs: &[PathBuf]) -
     folder(project.join(".saga/agents")),
     folder(unlock.clone()),
     folder(unlock.join("saga")),
+    folder(home.join("saga").join(relative).join("owners")),
   ];
   for tool in tools {
     found.push(folder(unlock.join(tool)));
@@ -137,6 +138,7 @@ mod tests {
       wanted("/work/demo/.saga/agents", None),
       wanted("/home/state/saga/unlock/work/demo", None),
       wanted("/home/state/saga/unlock/work/demo/saga", None),
+      wanted("/home/state/saga/work/demo/owners", None),
       wanted("/work/demo/sagas", Some("plan.toml")),
     ];
     assert_eq!(found, expected);

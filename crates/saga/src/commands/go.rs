@@ -50,7 +50,7 @@ struct Ran {
 pub(crate) fn go(chosen: Option<String>) -> Outcome {
   if let Some(name) = chosen {
     store::check_started(&name)?;
-    return tell(&drive(&Real(None), &name, Mode::Named, true)?);
+    return tell(&drive(&Real::default(), &name, Mode::Named, true)?);
   }
   let names = store::started()?;
   anyhow::ensure!(!names.is_empty(), texts::NO_SAGA);
@@ -60,14 +60,21 @@ pub(crate) fn go(chosen: Option<String>) -> Outcome {
     if index > 0 {
       println!();
     }
-    code = code.max(tell(&drive(&Real(None), name, mode, true)?)?);
+    code = code.max(tell(&drive(&Real::default(), name, mode, true)?)?);
   }
   Ok(code)
 }
 
 pub(crate) fn carry_on(name: &str) -> Outcome {
   store::check_started(name)?;
-  report(&drive(&Real(None), name, Mode::Driving, false)?)
+  report(&drive(&Real::default(), name, Mode::Driving, false)?)
+}
+
+/// Answers the stop of the run a button showed, and leaves it to the saga's own driver to tell its agent.
+pub(crate) fn again(name: &str, run: &str) -> Outcome {
+  store::check_started(name)?;
+  let gates = Real { session: None, run: Some(String::from(run)) };
+  report(&drive(&gates, name, Mode::Named, false)?)
 }
 
 /// Prints a run to the agent, whose driver then never tells it of the same completion.
@@ -167,14 +174,27 @@ fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<
     mark: session::mark(&state, &stop),
     known: reported_path(name).and_then(|path| reported(&path).last(name).map(String::from)),
     answers: state.answers,
-    block: shown.left(&seen, passes, gates.0.is_some() && mode == Mode::Driving)?,
+    block: shown.left(&seen, passes, gates.session.is_some() && mode == Mode::Driving)?,
     stop,
     refused,
     heading,
   })
 }
 
-struct Real(Option<String>);
+#[derive(Default)]
+struct Real {
+  session: Option<String>,
+  run: Option<String>,
+}
+
+impl Real {
+  fn of(session: &str) -> Real {
+    Real {
+      session: Some(String::from(session)),
+      run: None,
+    }
+  }
+}
 
 impl Gates for Real {
   type Guard = fs::File;
@@ -184,7 +204,8 @@ impl Gates for Real {
   }
 
   fn load(&self, name: &str) -> anyhow::Result<(Saga, State)> {
-    owners::guard(self.0.as_ref().and_then(|_| owners::owner(name)).as_deref(), self.0.as_deref())?;
+    check::check_run(name, self.run.as_deref())?;
+    owners::guard(self.session.as_ref().and_then(|_| owners::owner(name)).as_deref(), self.session.as_deref())?;
     edit::keep(name)?;
     store::load(name)
   }
@@ -210,6 +231,11 @@ impl Gates for Real {
 
   fn note(&self, events: Vec<String>) {
     history::record(&events);
+  }
+
+  fn shows(&self, name: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(self.run.is_none(), "{} holds findings its agent has yet to read; saga go shows them first", name);
+    Ok(())
   }
 }
 
@@ -278,7 +304,7 @@ pub(crate) fn take(name: &str, session: &str) -> Outcome {
   store::check_started(name)?;
   owners::set(name, session)?;
   drop(guard);
-  let real = Real(Some(String::from(session)));
+  let real = Real::of(session);
   let ran = owners::unclaimed(drive(&real, name, Mode::Named, true))?;
   ran.map_or(Ok(0), |ran| tell(&ran))
 }
@@ -328,7 +354,7 @@ impl Waiting<'_> {
   }
 
   fn drive(&self, names: &[String]) -> anyhow::Result<Vec<Ran>> {
-    let real = Real(Some(String::from(self.session)));
+    let real = Real::of(self.session);
     let mut all = Vec::new();
     for name in names {
       let Some(ran) = owners::unclaimed(drive(&real, name, Mode::Driving, true))? else { continue };

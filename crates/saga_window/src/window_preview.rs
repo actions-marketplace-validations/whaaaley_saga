@@ -12,6 +12,7 @@ mod columns;
 #[cfg(test)]
 mod fixtures;
 mod focus;
+mod glance;
 mod go_to;
 mod icons;
 mod issues;
@@ -21,6 +22,7 @@ mod keymap;
 mod layout;
 mod list_rows;
 mod log;
+mod loops;
 mod notices;
 mod parse;
 mod picture;
@@ -61,6 +63,8 @@ mod components {
   pub mod log_pane;
   pub mod log_view;
   pub mod long_text;
+  pub mod loop_page;
+  pub mod loops_bar;
   pub mod message;
   pub mod moving;
   pub mod pill;

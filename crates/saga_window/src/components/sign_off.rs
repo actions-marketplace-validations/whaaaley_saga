@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 pub type Pressed = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
+#[derive(Clone)]
 pub struct SignOffButtons {
   pub busy: bool,
   pub on_press: Pressed,

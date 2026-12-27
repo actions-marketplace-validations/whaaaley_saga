@@ -707,6 +707,26 @@ mod the_users_stop {
   }
 
   #[test]
+  fn a_run_the_window_starts_again_leaves_findings_nobody_has_read_to_the_agent() {
+    let project = shipping(&[("Show it", USER), ("Review it", REVIEW)]);
+    project.rejects(&["the first finding"]);
+    project.saga(&["go"]);
+    project.saga(&["accept"]);
+    project.saga(&["go", "--saga", "ship", "--carry-on"]);
+    let listed = project.saga(&["status", "--list"]).text;
+    let run = listed.trim().rsplit(' ').next().unwrap();
+
+    let again = project.saga(&["go", "--saga", "ship", "--run", run]);
+    let reviews = project.lines("reviews.txt");
+    let shown = project.saga(&["go", "--saga", "ship"]);
+
+    assert_eq!((again.code, reviews), (2, 1), "{}", again.text);
+    has(&again.text, "ship holds findings its agent has yet to read; saga go shows them first");
+    has(&shown.text, "the first finding");
+    assert_eq!(project.lines("reviews.txt"), 1);
+  }
+
+  #[test]
   fn a_check_that_failed_after_an_approval_while_carrying_on_runs_again_at_the_agents_first_go() {
     let project = shipping(&[("Show it", USER), ("Review it", REVIEW), ("Fix it", NEEDS_OK)]);
     project.saga(&["go"]);

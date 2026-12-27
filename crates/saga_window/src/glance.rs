@@ -46,6 +46,10 @@ pub(crate) enum Mood {
   Quiet,
   Waits,
   Paused,
+  Rests,
+  Failed,
+  Halted,
+  Complete,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -61,7 +65,10 @@ impl Glance {
       Mood::Working => TabState::Working,
       Mood::Quiet => TabState::Quiet,
       Mood::Waits => TabState::Waits,
-      Mood::Paused => TabState::Paused,
+      Mood::Paused | Mood::Halted => TabState::Paused,
+      Mood::Rests => TabState::Resting,
+      Mood::Failed => TabState::Problem,
+      Mood::Complete => TabState::Complete,
     }
   }
 }

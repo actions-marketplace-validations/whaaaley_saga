@@ -97,13 +97,14 @@ mod state {
   pub(crate) mod store;
 }
 
-const FORMS: [&str; 24] = [
+const FORMS: [&str; 25] = [
   "--version",
   "init",
   "lint <saga>",
   "start [--force] [--session <id>] <saga>",
   "go [--saga <name>] [--session <id>]",
   "go --saga <name> --carry-on",
+  "go --saga <name> --run <id>",
   "stop [--saga <name>] [--hold]",
   "resume [--saga <name>]",
   "accept [--id <id>]",
@@ -210,6 +211,7 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["start", "--session", session, saga] if bare => start::start(saga, false, Some(state::owners::checked(session)?)),
     ["go"] => go::go(chosen),
     ["go", "--carry-on"] => chosen.map_or_else(|| Err(anyhow::Error::msg(usage())), |name| go::carry_on(&name)),
+    ["go", "--run", run] => chosen.map_or_else(|| Err(anyhow::Error::msg(usage())), |name| go::again(&name, run)),
     ["go", "--session", session] => match chosen {
       Some(name) => go::take(&name, state::owners::checked(session)?),
       None => go::go_session(state::owners::checked(session)?),

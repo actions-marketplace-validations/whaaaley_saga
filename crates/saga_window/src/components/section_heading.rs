@@ -1,5 +1,5 @@
-use crate::style::{AMBER, BLUE, GREEN, MUTED, RED, RULE, SANS_FAMILY};
-use gpui::{AnyElement, Div, FontWeight, InteractiveElement, ParentElement, Rgba, Styled, div, px, rgb};
+use crate::style::{AMBER, BLUE, GREEN, LINE, MUTED, RED, SANS_FAMILY};
+use gpui::{AnyElement, Div, FontWeight, InteractiveElement, ParentElement, Rgba, Styled, div, linear_color_stop, linear_gradient, px, relative, rgb};
 
 const HEADING_SIZE: f32 = 12.;
 
@@ -18,6 +18,15 @@ pub enum Aside<'a> {
   Names(String),
 }
 
+const LINE_FADES: f32 = 0.08;
+
+fn heading_line() -> Div {
+  let (clear, whole) = (linear_color_stop(Rgba { a: 0., ..rgb(LINE) }, 0.), linear_color_stop(rgb(LINE), 1.));
+  let end = |name: &'static str, angle| div().debug_selector(|| String::from(name)).h_full().w(relative(LINE_FADES)).bg(linear_gradient(angle, clear, whole));
+  let line = div().debug_selector(|| String::from("heading-line")).w_full().h(px(1.)).relative().top(px(-1.)).flex();
+  line.child(end("heading-fade-left", 90.)).child(div().flex_1().h_full().bg(rgb(LINE))).child(end("heading-fade-right", 270.))
+}
+
 pub fn section_heading(title: &str, aside: Option<Aside>, after_rule: Option<AnyElement>, began: Option<u64>, color: Rgba, time_color: Rgba) -> Div {
   let label = div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(color).child(title.to_uppercase());
   let kind = aside.map(|aside| {
@@ -28,8 +37,7 @@ pub fn section_heading(title: &str, aside: Option<Aside>, after_rule: Option<Any
     };
     div().flex().flex_none().font_weight(FontWeight::SEMIBOLD).child(slash).child(named)
   });
-  let rule = div().w_full().h(px(1.)).relative().top(px(-1.)).bg(rgb(RULE));
-  let rule = div().flex_1().flex().flex_col().child(rule);
+  let rule = div().flex_1().flex().flex_col().child(heading_line());
   let time = began.map(|began| {
     div()
       .debug_selector(|| String::from("heading-time"))

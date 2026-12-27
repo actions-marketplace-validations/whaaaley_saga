@@ -150,10 +150,19 @@ pub(crate) fn run(sagas: &[PathBuf], project: &Path, args: &[String]) -> Run {
 }
 
 pub(crate) fn run_with_input(sagas: &[PathBuf], project: &Path, args: &[String], input: Option<String>) -> Run {
+  run_into(sagas, project, args, input, Stdio::piped)
+}
+
+/// Runs saga without its printed lines, so it outlives a window that closes meanwhile.
+pub(crate) fn run_unheard(sagas: &[PathBuf], project: &Path, args: &[String]) -> Run {
+  run_into(sagas, project, args, None, Stdio::null)
+}
+
+fn run_into(sagas: &[PathBuf], project: &Path, args: &[String], input: Option<String>, printed: fn() -> Stdio) -> Run {
   let command = args.join(" ");
   for saga in sagas {
     let Some(mut program) = system::command(saga, project) else { continue };
-    let started = program.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+    let started = program.args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(printed()).stderr(Stdio::piped()).spawn();
     let output = match started.and_then(|mut child| {
       if let (Some(text), Some(mut stdin)) = (&input, child.stdin.take()) {
         use std::io::Write;
@@ -1140,7 +1149,7 @@ mod tests {
     let mut shown = fixtures::tabs(&["one", "two"], 0);
     shown.tabs[1].project = PathBuf::from("elsewhere");
 
-    let views = tabs::failed_views(&shown, Path::new("."), &View::NotFound);
+    let views = tabs::failed_views(shown.tabs.iter(), Path::new("."), &View::NotFound);
 
     assert_eq!(views, vec![(shown.tabs[0].clone(), View::NotFound)]);
   }

@@ -458,6 +458,10 @@ How it runs a gate:
 
 The window runs it once an Accept has passed a step, and after a [Resume](#saga-resume). It drives that saga as `saga go` does, but answers nothing. It never reruns a gate whose stop the agent has not answered, and never lifts a pause. Nobody reads what it prints, so findings it meets are shown by the next `saga go`, which starts no review of its own. When the stop hook's run got there first, it waits on that run's gate.
 
+#### From `Run again`: `saga go --saga <name> --run <id>`
+
+The window runs it when a [loop](window.md#loops)'s `Run again` is pressed. It answers the saga's stop and drives on, as `saga go --saga <name>` does. `<id>` is the saga's run, as `saga status --list` printed it. Once the saga was started anew it runs nothing and exits 2 with `<name> was restarted since run <id>; it acts on no other run`, looked at under saga's lock. While the saga holds findings its agent has yet to read, it runs nothing either and exits 2 with `<name> holds findings its agent has yet to read; saga go shows them first`. Nobody reads what it prints, so findings it meets are shown by the next `saga go`.
+
 #### From a stop hook: `saga go --session <id>`
 
 - `saga go --session <id>`, which the harness's Stop hook runs in the background, drives the same way but answers nothing. It never reruns a gate whose stop the agent has not answered with `saga go`, and never lifts a pause.

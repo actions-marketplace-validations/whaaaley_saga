@@ -5,6 +5,8 @@ use crate::components::agent_sidebar::SidebarInput;
 use crate::components::band::BandInput;
 use crate::components::dialog::Close;
 use crate::components::long_text::{self, TextAt};
+use crate::components::loop_page::{LoopPage, RunsList};
+use crate::components::loops_bar::{LOOPS_HEIGHT, LoopTab, LoopsBarInput};
 use crate::components::pill::Clicked;
 use crate::components::requests::RequestRow;
 use crate::components::scroll::Scroll;
@@ -13,7 +15,7 @@ use crate::components::switcher::SwitcherRow;
 use crate::components::tabs::{Picked, SidebarToggle, Tab, TabBarInput, TabState};
 use crate::components::toasts::{Dismissed, ToastCard};
 use crate::components::viewer::Viewer;
-use crate::components::{agent_output, agent_sidebar, band, chapter_row, header, issues_sidebar, log_view, message, moving, pill, raw_view, requests, saga_view, scroll_fade, shortcuts, status_bar, switcher, viewer};
+use crate::components::{agent_output, agent_sidebar, band, chapter_row, header, issues_sidebar, log_view, loop_page, loops_bar, message, moving, pill, raw_view, requests, saga_view, scroll_fade, shortcuts, status_bar, switcher, viewer};
 use crate::focus::Ringed;
 use crate::go_to::{Move, Toward, centered_index, placement, worked_on};
 use crate::icons::{Assets, INTER_REGULAR, INTER_SEMIBOLD, JETBRAINS_MONO_REGULAR, SEARCH_PATH};
@@ -23,7 +25,7 @@ use crate::keybindings::{
 };
 use crate::layout::Layout;
 use crate::list_rows::{LazyList, Placing};
-use crate::notices::{HeardPoll, Notices, Polled};
+use crate::notices::{Heard, HeardPoll, Notices, Polled};
 use crate::parse::{ChapterLine, Mark, View};
 use crate::sign_off::{Answer, Busy, DialogTarget, Focus, Opened, SignOff, SignOffs};
 use crate::sign_off_facts::ChapterFacts;
@@ -51,6 +53,9 @@ mod list_rows;
 mod log;
 #[cfg(test)]
 mod log_window;
+#[cfg(test)]
+mod loop_window;
+mod loops;
 mod notices;
 mod parse;
 mod picture;
@@ -99,6 +104,8 @@ mod components {
   pub mod log_pane;
   pub mod log_view;
   pub mod long_text;
+  pub mod loop_page;
+  pub mod loops_bar;
   pub mod message;
   pub mod moving;
   pub mod pill;
@@ -174,6 +181,11 @@ struct SagaWindow {
   player: Vec<String>,
   runs: HashMap<SagaTab, u64>,
   tabs: SagaTabs,
+  loops: Vec<SagaTab>,
+  shown_loop: Option<SagaTab>,
+  loop_events: HashMap<notices::RunKey, Vec<Heard>>,
+  loops_scroll: components::tabs::TabScroll,
+  loop_runs: RunsList,
   states: HashMap<SagaTab, Project>,
   empty: View,
   trouble: Option<String>,
@@ -208,6 +220,7 @@ struct SagaWindow {
   log: log::Log,
   log_list: std::cell::RefCell<log::LogList>,
   busy: Busy,
+  retrying: HashSet<notices::RunKey>,
   polls_started: u64,
   sagas: Vec<PathBuf>,
   notices: Notices,
@@ -345,6 +358,11 @@ impl SagaWindow {
         closed: Vec::new(),
         shown: 0,
       },
+      loops: Vec::new(),
+      shown_loop: None,
+      loop_events: HashMap::new(),
+      loops_scroll: components::tabs::TabScroll::default(),
+      loop_runs: RunsList::new(),
       states: HashMap::new(),
       empty: View::NoSaga,
       trouble: None,
@@ -379,6 +397,7 @@ impl SagaWindow {
       log: log::Log::default(),
       log_list: std::cell::RefCell::new(log::LogList::new()),
       busy: Busy::new(),
+      retrying: HashSet::new(),
       polls_started: 0,
       notices: Notices::default(),
       dings: HashMap::new(),
@@ -417,7 +436,21 @@ impl SagaWindow {
   }
 
   fn shown_tab(&self) -> Option<&SagaTab> {
-    self.tabs.tabs.get(self.tabs.shown).filter(|_| !self.on_log)
+    self.shown_loop.as_ref().or_else(|| self.tabs.tabs.get(self.tabs.shown)).filter(|_| !self.on_log)
+  }
+
+  fn on_loop(&self) -> bool {
+    self.shown_loop.is_some() && !self.on_log
+  }
+
+  fn every_saga(&self) -> impl Iterator<Item = &SagaTab> + Clone {
+    self.tabs.tabs.iter().chain(&self.loops)
+  }
+
+  fn known_sagas(&self) -> Vec<SagaTab> {
+    let mut known = tabs::known(&self.tabs);
+    known.extend(self.loops.iter().cloned());
+    known
   }
 
   fn toggle_log(&mut self, cx: &mut Context<Self>) {
@@ -432,7 +465,7 @@ impl SagaWindow {
   }
 
   fn leave_log(&mut self) {
-    if !self.on_log || self.tabs.tabs.is_empty() {
+    if !self.on_log || (self.tabs.tabs.is_empty() && self.shown_loop.is_none()) {
       return;
     }
     self.on_log = false;
@@ -455,6 +488,11 @@ impl SagaWindow {
   }
 
   fn show_tab(&mut self, tab: &SagaTab, cx: &mut Context<Self>) {
+    if self.loops.contains(tab) {
+      self.show_loop(tab.clone(), cx);
+      return;
+    }
+    self.shown_loop = None;
     self.tabs = tabs::switched(&self.tabs, tab);
     self.layout.closed.retain(|(closed, _)| closed != tab);
     self.placing_item = None;
@@ -462,6 +500,17 @@ impl SagaWindow {
     self.save_layout();
     self.leave_log();
     self.open_missed(cx);
+  }
+
+  fn show_loop(&mut self, tab: SagaTab, cx: &mut Context<Self>) {
+    if self.shown_loop.as_ref() != Some(&tab) {
+      self.loop_runs.open();
+    }
+    self.shown_loop = Some(tab);
+    self.placing_item = None;
+    self.leave_log();
+    self.open_missed(cx);
+    cx.notify();
   }
 
   fn started(&self, key: &notices::RunKey) -> bool {
@@ -585,7 +634,7 @@ impl SagaWindow {
 
   fn waiting_tab(&self) -> Option<SagaTab> {
     let asks = |tab: &&SagaTab| !self.busy.contains_key(tab) && self.states.get(tab).is_some_and(|state| state.sign_off.is_some());
-    self.tabs.tabs.iter().filter(asks).min_by_key(|tab| self.shown_tab() != Some(tab)).cloned()
+    self.every_saga().filter(asks).min_by_key(|tab| self.shown_tab() != Some(tab)).cloned()
   }
 
   fn open_dialog(&mut self, target: DialogTarget, focus: Focus, cx: &mut Context<Self>) {
@@ -700,6 +749,10 @@ impl SagaWindow {
   }
 
   fn arrive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.on_loop() {
+      self.going = None;
+      return;
+    }
     let number = match self.going.take() {
       Some(Going::Step(number)) => number,
       Some(Going::Waiting) => return self.glide_to_waiting(window, cx),
@@ -721,6 +774,9 @@ impl SagaWindow {
   }
 
   fn reveal_step(&mut self, number: usize, window: &mut Window, cx: &mut Context<Self>) {
+    if self.on_loop() {
+      return;
+    }
     let Some(target) = list_rows::buttons_item(&self.lazy.borrow().rows, number) else { return };
     let list = self.list();
     let view = list.view();
@@ -746,6 +802,9 @@ impl SagaWindow {
   }
 
   fn read_pill(&mut self, cx: &mut Context<Self>) {
+    if self.on_loop() {
+      return;
+    }
     let Some(Project { view: Some(View::Saga { status, .. }), .. }) = self.shown_state() else { return };
     let status = status.clone();
     let lazy = self.lazy.borrow();
@@ -878,13 +937,49 @@ impl SagaWindow {
 
   fn hold_button(&self, cx: &Context<Self>) -> Option<AnyElement> {
     let tab = self.shown_tab()?.clone();
+    let again = || {
+      self
+        .glance(&tab)
+        .filter(|glance| matches!(glance.mood, glance::Mood::Failed | glance::Mood::Halted))
+        .map(|_| hold::Hold::Again(self.runs.get(&tab).copied().unwrap_or_default()))
+    };
     let hold = hold::offered(self.states.get(&tab)?.view.as_ref())?;
+    let hold = self.on_loop().then(again).flatten().unwrap_or(hold);
     let window = cx.entity();
-    let (label, busy) = (hold.label(), self.busy.contains_key(&tab));
+    let busy = match &hold {
+      hold::Hold::Again(run) => self.retrying.contains(&notices::RunKey { tab: tab.clone(), run: *run }),
+      _ => self.busy.contains_key(&tab),
+    };
+    let label = hold.label();
     Some(components::hold_button::hold_button(label, busy, move |_, cx| window.update(cx, |this, cx| this.press_hold(tab.clone(), hold.clone(), cx))))
   }
 
+  fn run_again(&mut self, tab: SagaTab, run: u64, cx: &mut Context<Self>) {
+    let key = notices::RunKey { tab: tab.clone(), run };
+    if !self.retrying.insert(key.clone()) {
+      return;
+    }
+    let (sagas, project) = (self.sagas.clone(), tab.project.clone());
+    let again = move |_| async move { hold::again(&sagas, &project, &tab.saga, run) };
+    let again = cx.background_executor().scheduler_executor().spawn_dedicated(again);
+    cx.spawn(async move |this, cx| {
+      let refused = again.await;
+      let _ = this.update(cx, |window: &mut SagaWindow, cx| {
+        window.retrying.remove(&key);
+        if let Some(refused) = &refused {
+          window.failed(&hold::Hold::Again(run).label(), "saga", &key.tab.project, refused);
+        }
+        cx.notify();
+      });
+    })
+    .detach();
+    cx.notify();
+  }
+
   fn press_hold(&mut self, tab: SagaTab, hold: hold::Hold, cx: &mut Context<Self>) {
+    if let hold::Hold::Again(run) = hold {
+      return self.run_again(tab, run, cx);
+    }
     let run_id = self.runs.get(&tab).copied().unwrap_or_default();
     if self.busy.contains_key(&tab) {
       return;
@@ -993,6 +1088,7 @@ impl SagaWindow {
 
   fn show_tabs(&mut self, tabs: SagaTabs, cx: &mut Context<Self>) {
     self.tabs = tabs;
+    self.shown_loop = None;
     self.placing_item = None;
     self.place = Some(false);
     self.leave_log();
@@ -1005,7 +1101,11 @@ impl SagaWindow {
   }
 
   fn page(&mut self, direction: f32, window: &mut Window, cx: &gpui::App) {
-    let list = if self.on_log { self.log_list.borrow().scroll.clone() } else { self.list() };
+    let list = match (self.on_log, self.on_loop()) {
+      (true, _) => self.log_list.borrow().scroll.clone(),
+      (_, true) => self.loop_runs.scroll.clone(),
+      _ => self.list(),
+    };
     let height = f32::from(list.view().size.height);
     list.glide(layout::paged(list.scrolled(), height, list.overflow(), direction), window, cx);
   }
@@ -1028,13 +1128,13 @@ impl SagaWindow {
   }
 
   fn close_shown(&mut self, cx: &mut Context<Self>) {
-    if !self.on_log {
+    if !self.on_log && !self.on_loop() {
       self.close_tab(self.tabs.shown, cx);
     }
   }
 
   fn move_tabs(&mut self, tabs: SagaTabs, cx: &mut Context<Self>) {
-    if self.on_log {
+    if self.on_log || self.on_loop() {
       return;
     }
     self.show_tabs(tabs, cx);
@@ -1084,7 +1184,7 @@ impl SagaWindow {
   }
 
   fn reread_agent_logs(&mut self, logs: &[(PathBuf, String)], cx: &mut Context<Self>) {
-    for tab in self.tabs.tabs.clone() {
+    for tab in self.every_saga().cloned().collect::<Vec<_>>() {
       if logs.iter().any(|(project, saga)| *project == tab.project && *saga == tab.saga) {
         let step = self.selected.get(&tab).copied();
         self.read_agent(tab, step, cx);
@@ -1121,7 +1221,7 @@ impl SagaWindow {
   }
 
   fn read_past(&mut self, cx: &mut Context<Self>) {
-    for tab in self.tabs.tabs.clone() {
+    for tab in self.every_saga().cloned().collect::<Vec<_>>() {
       self.read_tab_past(tab, cx);
     }
   }
@@ -1184,6 +1284,9 @@ impl SagaWindow {
   }
 
   fn step_key(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+    if self.on_loop() {
+      return;
+    }
     let Some(tab) = self.shown_tab().cloned() else { return };
     let Some(Project {
       view: Some(View::Saga { status, state, .. }),
@@ -1319,7 +1422,10 @@ impl SagaWindow {
     if self.dings.values().any(|at| at.elapsed() < animation::DING_FADE) {
       animation::keep_moving(window.current_view(), window);
     }
-    self.tab_bar(cx)
+    let narrow = f32::from(window.viewport_size().width) < columns::NARROW_WINDOW;
+    let tabs = self.tab_bar(cx);
+    let loops = self.loops_bar(narrow, cx);
+    div().flex().flex_col().child(tabs).children(loops).into_any_element()
   }
 
   fn body_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1352,7 +1458,17 @@ impl SagaWindow {
 
   fn glance(&self, tab: &SagaTab) -> Option<glance::Glance> {
     let project = self.states.get(tab).filter(|_| unstarted::previewed(&tab.saga).is_none())?;
-    glance::glance(project.view.as_ref(), tabs::waits_on_user(project), self.workers.get(tab).copied(), epoch_millis())
+    let now = epoch_millis();
+    let glance = glance::glance(project.view.as_ref(), tabs::waits_on_user(project), self.workers.get(tab).copied(), now);
+    if self.loops.contains(tab) {
+      return Some(loops::glance(project.view.as_ref(), glance, self.events_of(tab), now));
+    }
+    glance
+  }
+
+  fn events_of(&self, tab: &SagaTab) -> &[Heard] {
+    let run = self.runs.get(tab).copied().unwrap_or_default();
+    self.loop_events.get(&notices::RunKey { tab: tab.clone(), run }).map_or(&[], Vec::as_slice)
   }
 
   fn going(&self, tab: &SagaTab) -> TabState {
@@ -1379,7 +1495,7 @@ impl SagaWindow {
   }
 
   fn tick_tabs(&self, cx: &mut Context<Self>) {
-    let glances: Vec<Option<String>> = self.tabs.tabs.iter().map(|tab| self.glance(tab).map(|glance| glance.text)).collect();
+    let glances: Vec<Option<String>> = self.every_saga().map(|tab| self.glance_line(tab)).collect();
     if let Some(parts) = self.parts.as_ref().filter(|_| glances != self.glances) {
       parts.tabs.update(cx, |_, cx| cx.notify());
     }
@@ -1414,6 +1530,7 @@ impl SagaWindow {
       let waiting = self.states.get(&tab).is_some_and(tabs::waits_on_user);
       tabs.push(Tab { name, glance, state, since_ding, waiting });
     }
+    glances.extend(self.loops.iter().map(|tab| self.glance_line(tab)));
     self.glances = glances;
     let window = cx.entity();
     let shown_window = window.clone();
@@ -1428,7 +1545,7 @@ impl SagaWindow {
       open: self.on_log,
       on_toggle: Rc::new(move |_, cx| toggled_log.update(cx, |this, cx| this.toggle_log(cx))),
     };
-    let shown = (!self.on_log).then_some(self.tabs.shown);
+    let shown = (!self.on_log && !self.on_loop()).then_some(self.tabs.shown);
     components::tabs::tab_bar(TabBarInput {
       log,
       tabs,
@@ -1437,6 +1554,59 @@ impl SagaWindow {
       on_show,
       on_close,
     })
+  }
+
+  fn saga_name(&self, tab: &SagaTab) -> String {
+    tabs::saga_tab(tab, self.states.get(tab).and_then(|project| project.view.as_ref()))
+  }
+
+  fn loops_bar(&mut self, narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if self.loops.is_empty() {
+      return None;
+    }
+    let shown = self.shown_tab().and_then(|shown| self.loops.iter().position(|tab| tab == shown));
+    let standing = |tab: &SagaTab| {
+      let glance = self.glance(tab);
+      LoopTab {
+        name: self.saga_name(tab),
+        state: glance.as_ref().map_or(TabState::Quiet, |glance| glance.tab_state()),
+        words: glance.map(|glance| glance.text).unwrap_or_default(),
+      }
+    };
+    let loops = self.loops.iter().map(standing).collect();
+    let window = cx.entity();
+    let on_show: Picked = Rc::new(move |index, _, cx| {
+      window.update(cx, |this, cx| {
+        let Some(tab) = this.loops.get(index).cloned() else { return };
+        this.show_loop(tab, cx);
+      })
+    });
+    Some(loops_bar::loops_bar(LoopsBarInput {
+      loops,
+      shown,
+      narrow,
+      scroll: self.loops_scroll.following(shown),
+      on_show,
+    }))
+  }
+
+  fn loop_page(&self, tab: &SagaTab, narrow: bool, asked: Option<SignOffButtons>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let glance = self.glance(tab)?;
+    let view = self.states.get(tab)?.view.as_ref();
+    let color = match glance.mood {
+      glance::Mood::Failed => style::RED,
+      glance::Mood::Waits => AMBER,
+      _ => MUTED,
+    };
+    let page = LoopPage {
+      words: glance.text,
+      color,
+      name: self.saga_name(tab),
+      button: asked.map(|buttons| components::sign_off::band_buttons(&buttons)).or_else(|| self.hold_button(cx)),
+      runs: loops::of(view, self.events_of(tab), epoch_millis())?.runs(),
+      narrow,
+    };
+    Some(loop_page::loop_page(page, &self.loop_runs))
   }
 
   fn shown_backlog(&self) -> Option<&issues::Backlog> {
@@ -1803,13 +1973,18 @@ impl SagaWindow {
       View::Refused(reason) if self.shown_preview().is_some() => return message::refused_under(icons::TRIANGLE_PATH, &reason, true),
       View::Refused(reason) => {
         let Some((_, buttons)) = asked else {
-          let close = (self.tabs.tabs.len() > 1).then(|| Rc::new(cx.listener(|this, _, _, cx| this.close_shown(cx))) as Clicked);
+          let close = (self.tabs.tabs.len() > 1 && !self.on_loop()).then(|| Rc::new(cx.listener(|this, _, _, cx| this.close_shown(cx))) as Clicked);
           return message::unreadable(&reason, close);
         };
         return message::refused_with_buttons(&reason, &buttons, failure);
       }
       View::Saga { status, current, state } => (status, current, state),
     };
+    if let Some(tab) = self.shown_loop.as_ref().filter(|_| !self.raw)
+      && let Some(page) = self.loop_page(tab, window_width < columns::NARROW_WINDOW, asked.as_ref().map(|(_, buttons)| buttons.clone()), cx)
+    {
+      return page;
+    }
     let complete = state.complete();
     let asking = asked.as_ref().map(|(number, _)| *number);
     let mut lazy = self.lazy.borrow_mut();
@@ -1971,7 +2146,7 @@ impl Render for SagaWindow {
       self.go_along(Some(Move::Resize));
     }
     self.ring = focus::ring_kept(&focus::focus_order(&self.focus_pairs()), self.ring.as_ref()).filter(|_| self.ring_stands());
-    let place = self.place.take().filter(|_| !self.on_log);
+    let place = self.place.take().filter(|_| !self.on_log && !self.on_loop());
     if self.going.is_some() {
       cx.on_next_frame(window, |this, window, cx| this.arrive(window, cx));
     } else if let Some(smooth) = place {
@@ -2035,7 +2210,7 @@ impl Render for SagaWindow {
         .on_action(cx.listener(|this, _: &ToggleIssues, window, cx| this.toggle_issues(window, cx)))
         .on_action(cx.listener(|this, _: &JumpToLatest, window, cx| this.glide_to_latest(window, cx)));
     }
-    let tabs = cached(&parts.tabs, |style| style.flex_none().w_full().h(px(style::TOP_BAR_HEIGHT)));
+    let tabs = cached(&parts.tabs, |style| style.flex_none().w_full().h(px(style::TOP_BAR_HEIGHT + if self.loops.is_empty() { 0. } else { LOOPS_HEIGHT })));
     let body = cached(&parts.body, |style| style.flex_1().min_w(px(0.)).h_full());
     let window_width = f32::from(window.viewport_size().width);
     let issues = (self.issues_shown(window_width) && self.shown_tab().is_some()).then(|| cached(&parts.issues, |style| style.flex_none().h_full().w(px(issues_sidebar::ISSUES_SIDEBAR_WIDTH))));
@@ -2280,6 +2455,23 @@ impl SagaWindow {
     }
   }
 
+  fn hear_loops(&mut self, loops: Vec<SagaTab>, heard: &[HeardPoll]) {
+    self.loops = loops;
+    self.loop_events.retain(|key, _| self.loops.contains(&key.tab) && self.runs.get(&key.tab) == Some(&key.run));
+    for (key, events) in heard.iter().filter_map(|(_, reads)| reads.as_ref()).flatten() {
+      if let Some(events) = events.as_ref().filter(|_| self.loops.contains(&key.tab)) {
+        self.loop_events.insert(key.clone(), events.clone());
+      }
+    }
+    self.shown_loop = self.shown_loop.take().filter(|tab| self.loops.contains(tab));
+  }
+
+  fn sort_loops(&mut self) {
+    let mut loops = std::mem::take(&mut self.loops);
+    loops.sort_by_cached_key(|tab| (self.saga_name(tab).to_lowercase(), tab.project.clone()));
+    self.loops = loops;
+  }
+
   fn polled(&mut self, (results, heard): (Vec<Polled>, Vec<HeardPoll>), open: Vec<PathBuf>, started: u64, cx: &mut Context<Self>) {
     let mut found = tabs::unwatched(&self.tabs, &open);
     let added_read = self.adding.iter().all(|added| results.iter().any(|(project, _)| project == added));
@@ -2288,6 +2480,8 @@ impl SagaWindow {
     self.hear(&results, &heard);
     let mut views = Vec::new();
     let mut listing = Vec::new();
+    let read: HashSet<&PathBuf> = results.iter().map(|(project, _)| project).collect();
+    let mut loops: Vec<SagaTab> = self.loops.iter().filter(|tab| self.watching.contains(&tab.project) && !read.contains(&tab.project)).cloned().collect();
     let mut empty = View::NoSaga;
     for (project, result) in results {
       match result {
@@ -2299,18 +2493,26 @@ impl SagaWindow {
               saga: saga.name.clone(),
             };
             listing.push((tab.clone(), saga.lifecycle));
+            self.runs.insert(tab.clone(), saga.run);
+            if waiting.looped {
+              loops.push(tab.clone());
+            } else {
+              names.push(saga);
+            }
             views.push((tab, saga_view, waiting));
-            names.push(saga);
           }
           found.push((project, names));
         }
         Err(problem) => {
-          views.extend(tabs::failed_views(&self.tabs, &project, &problem).into_iter().map(|(tab, view)| (tab, view, SignOffs::default())));
+          let failed = tabs::failed_views(self.every_saga(), &project, &problem);
+          loops.extend(self.loops.iter().filter(|tab| tab.project == project).cloned());
+          views.extend(failed.into_iter().map(|(tab, view)| (tab, view, SignOffs::default())));
           empty = problem;
         }
       }
     }
     self.empty = empty;
+    self.hear_loops(loops, &heard);
     for (tab, _) in &self.previews {
       let listed = Listed {
         name: tab.saga.clone(),
@@ -2358,17 +2560,24 @@ impl SagaWindow {
     }
     if let Some(index) = self.opening.as_ref().and_then(|opening| self.tabs.tabs.iter().position(|tab| tab == opening)) {
       self.tabs.shown = index;
+      self.shown_loop = None;
       self.opening = None;
       self.on_log = false;
     }
-    if added_read && let Some(index) = tabs::added_tab(&self.tabs.tabs, &std::mem::take(&mut self.adding)) {
-      self.tabs.shown = index;
+    if let Some(opening) = self.opening.take_if(|opening| self.loops.contains(opening)) {
+      self.shown_loop = Some(opening);
+      self.on_log = false;
+    }
+    let added = if added_read { std::mem::take(&mut self.adding) } else { Vec::new() };
+    if let Some(tab) = tabs::added_tab(self.every_saga(), &added).cloned() {
+      self.tabs.shown = self.tabs.tabs.iter().position(|open| *open == tab).unwrap_or(self.tabs.shown);
+      self.shown_loop = Some(tab).filter(|tab| self.loops.contains(tab));
       self.on_log = false;
     }
     if self.tabs.tabs.get(self.tabs.shown) != was_shown.as_ref() {
       self.place = Some(false);
     }
-    self.on_log |= self.tabs.tabs.is_empty() && self.opening.is_none();
+    self.on_log |= self.tabs.tabs.is_empty() && self.shown_loop.is_none() && self.opening.is_none();
     let shown = self.shown_tab().cloned();
     let event = notices::Event::Poll {
       polls: &notice_polls,
@@ -2442,6 +2651,7 @@ impl SagaWindow {
     for tab in cleared {
       self.read_agent(tab, None, cx);
     }
+    self.sort_loops();
     self.read_past(cx);
     self.meet_agents(cx);
     self.open_new_sign_off(cx);
@@ -2451,7 +2661,7 @@ impl SagaWindow {
   fn asked_now(&self) -> Vec<questions::Asked> {
     let run_of = |tab: &SagaTab| self.runs.get(tab).copied().unwrap_or_default();
     let mut now = Vec::new();
-    for tab in &self.tabs.tabs {
+    for tab in self.every_saga() {
       let sign_off = self.states.get(tab).and_then(|state| state.sign_off.as_ref());
       now.extend(sign_off.map(|sign_off| questions::asked_by_run(tab, run_of(tab), sign_off)));
     }
@@ -2464,13 +2674,17 @@ impl SagaWindow {
     if self.on_log || self.first_read.holds_sign_offs() {
       return;
     }
-    self.met.keep(&self.runs, &tabs::known(&self.tabs), |project| self.others.contains_key(project));
+    self.met.keep(&self.runs, &self.known_sagas(), |project| self.others.contains_key(project));
     let Some(opened) = self.met.next(&self.asked_now()) else { return };
     if self.signing.is_some() {
       return;
     }
     if let Some(index) = opened.tab().and_then(|tab| self.tabs.tabs.iter().position(|shown| shown == tab)) {
       self.tabs.shown = index;
+      self.shown_loop = None;
+    }
+    if let Some(tab) = opened.tab().filter(|tab| self.loops.contains(tab)) {
+      self.shown_loop = Some(tab.clone());
     }
     self.open_dialog(opened.target.clone(), sign_off::OPENING_FOCUS, cx);
     if self.signing.is_some() {

@@ -7,7 +7,7 @@ use gpui::{Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppC
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const MORNING: u64 = 1_766_500_000_000;
+pub(crate) const MORNING: u64 = 1_766_500_000_000;
 const HOUR: u64 = 3_600_000;
 
 struct Read {
@@ -71,7 +71,7 @@ fn poll(window: &Entity<SagaWindow>, reads: Vec<Read>, cx: &mut VisualTestContex
   cx.run_until_parked();
 }
 
-fn opened(width: f32, first_read: FirstRead, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
+pub(crate) fn opened(width: f32, first_read: FirstRead, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
   cx.update(|cx| cx.bind_keys(crate::keybindings::bindings()));
   let (window, cx) = cx.add_window_view(|_, cx| SagaWindow {
     first_read,
@@ -84,7 +84,7 @@ fn opened(width: f32, first_read: FirstRead, cx: &mut TestAppContext) -> (Entity
   (window, cx)
 }
 
-const SETTLED: FirstRead = FirstRead { read: 1, total: 1, settled: true };
+pub(crate) const SETTLED: FirstRead = FirstRead { read: 1, total: 1, settled: true };
 
 fn window_of(reads: Vec<Read>, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
   let (window, cx) = opened(1000., SETTLED, cx);
@@ -92,19 +92,19 @@ fn window_of(reads: Vec<Read>, cx: &mut TestAppContext) -> (Entity<SagaWindow>, 
   (window, cx)
 }
 
-fn find(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>> {
+pub(crate) fn find(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>> {
   cx.debug_bounds(Box::leak(selector.into_boxed_str()))
 }
 
-fn drawn(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+pub(crate) fn drawn(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
   find(cx, String::from(selector)).unwrap_or_else(|| panic!("{selector} is not drawn"))
 }
 
-fn draws(cx: &mut VisualTestContext, selector: &str) -> bool {
+pub(crate) fn draws(cx: &mut VisualTestContext, selector: &str) -> bool {
   find(cx, String::from(selector)).is_some()
 }
 
-fn settle(cx: &mut VisualTestContext) {
+pub(crate) fn settle(cx: &mut VisualTestContext) {
   for _ in 0..6 {
     cx.run_until_parked();
     cx.update(|window, cx| window.simulate_next_frame(cx));
@@ -112,17 +112,17 @@ fn settle(cx: &mut VisualTestContext) {
   cx.run_until_parked();
 }
 
-fn click(cx: &mut VisualTestContext, selector: &str) {
+pub(crate) fn click(cx: &mut VisualTestContext, selector: &str) {
   let at = drawn(cx, selector).center();
   cx.simulate_click(at, Modifiers::none());
   settle(cx);
 }
 
-fn shown_saga(window: &Entity<SagaWindow>, cx: &mut VisualTestContext) -> String {
+pub(crate) fn shown_saga(window: &Entity<SagaWindow>, cx: &mut VisualTestContext) -> String {
   window.read_with(cx, |window, _| window.tabs.tabs[window.tabs.shown].saga.clone())
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or_default()
 }
 

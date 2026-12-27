@@ -13,6 +13,8 @@ use crate::components::fade::Fill;
 use crate::components::finding;
 use crate::components::issues_sidebar::{IssuesInput, IssuesPane};
 use crate::components::log_view::LogInput;
+use crate::components::loop_page::LoopPage;
+use crate::components::loops_bar::{LoopTab, LoopsBarInput};
 use crate::components::raw_view::RawPane;
 use crate::components::requests::RequestRow;
 use crate::components::scroll::Scroll;
@@ -25,8 +27,8 @@ use crate::components::toasts::ToastCard;
 use crate::components::viewer;
 use crate::components::viewer::Viewer;
 use crate::components::{
-  agent_output, agent_sidebar, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, message, pill, raw_view, requests, saga_view, scroll_fade, section_heading, shine,
-  shortcuts, sign_off, status_bar, switcher, tabs, toasts,
+  agent_output, agent_sidebar, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, loop_page, loops_bar, message, pill, raw_view, requests, saga_view, scroll_fade,
+  section_heading, shine, shortcuts, sign_off, status_bar, switcher, tabs, toasts,
 };
 use crate::go_to;
 use crate::go_to::Toward;
@@ -35,13 +37,14 @@ use crate::icons::{SEARCH_PATH, SMALL_ICON};
 use crate::issues::{Issue, Listing};
 use crate::list_rows::{LazyList, ListRow};
 use crate::log::{Log, LogList};
+use crate::loops::{LoopRun, Outcome};
 use crate::notices::{Heard, RunKey};
 use crate::parse::Mark;
 use crate::preview::stress;
 use crate::preview::stress::{Arriving, Sweep};
 use crate::preview::text_field::{TextField, text_field};
 use crate::sign_off::Focus;
-use crate::style::{AMBER, BACKGROUND, BLUE, EDGE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT};
+use crate::style::{AMBER, BACKGROUND, BLUE, EDGE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, RED, SURFACE, TEXT};
 use crate::tabs::{FirstRead, SagaTab, bar_share};
 use crate::toasts::{TOAST_TOP, ToastKind};
 use crate::{animation, columns, issues, keybindings, list_rows, parse, screens, style};
@@ -74,6 +77,8 @@ pub(super) fn components() -> Vec<Component> {
   vec![
     component("Window", "Saga view", &["components/saga_view"], saga_views()),
     component("Window", "Tab bar", &["components/tabs"], tab_bars()),
+    component("Window", "Loops bar", &["components/loops_bar"], loops_bars()),
+    component("Window", "Loop page", &["components/loop_page"], loop_pages()),
     component("Window", "Log", &["components/log_view"], log_views()),
     component("Window", "Header", &["components/header", "components/hold_button"], headers()),
     component("Window", "Requests", &["components/requests"], requests_strips()),
@@ -332,7 +337,7 @@ fn tab(name: &str, state: TabState) -> Tab {
     TabState::Quiet => Some("Quiet for 3h"),
     TabState::Waits => Some("Waits for you"),
     TabState::Paused => Some("Paused"),
-    TabState::Unstarted | TabState::Complete | TabState::Bell | TabState::Problem => None,
+    TabState::Unstarted | TabState::Complete | TabState::Bell | TabState::Problem | TabState::Resting => None,
   };
   Tab {
     glance: glance.map(String::from),
@@ -417,6 +422,64 @@ fn bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>) -> AnyElement {
     on_show: Rc::new(|_, _, _| {}),
     on_close: Rc::new(|_, _, _| {}),
   })
+}
+
+fn loops_of(narrow: bool) -> AnyElement {
+  let each = |name: &str, words: &str, state| LoopTab {
+    name: String::from(name),
+    words: String::from(words),
+    state,
+  };
+  let loops = vec![
+    each("decisions", "waits since 9:12 AM", TabState::Resting),
+    each("standards", "round 14, 6m", TabState::Running),
+    each("marketing", "failed at 8:40 AM", TabState::Problem),
+  ];
+  loops_bar::loops_bar(LoopsBarInput {
+    loops,
+    shown: Some(2),
+    narrow,
+    scroll: gpui::ScrollHandle::new(),
+    on_show: Rc::new(|_, _, _| {}),
+  })
+}
+
+fn loops_bars() -> Vec<State> {
+  vec![
+    state("One waits, one runs, one failed and is shown", COLUMN, None, |_, _| loops_of(false)),
+    state("In a small window", 420., None, |_, _| loops_of(true)),
+  ]
+}
+
+fn loop_pages() -> Vec<State> {
+  const MINUTE: u64 = 60_000;
+  let drawn = |name, width, narrow| {
+    let list = loop_page::RunsList::new();
+    let run = |outcome, minutes: u64, text: &str, took: Option<u64>| LoopRun {
+      outcome,
+      at: 1_766_500_000_000 - minutes * MINUTE,
+      text: String::from(text),
+      took,
+    };
+    let runs = [
+      run(Outcome::Running, 2, "Round 15", Some(2 * MINUTE)),
+      run(Outcome::Failed, 40, "check failed: exit status: 1, expected 0", Some(4 * MINUTE)),
+      run(Outcome::Passed, 90, "Round 13", Some(12 * MINUTE)),
+      run(Outcome::Halted, 150, "Round 12", None),
+    ];
+    state(name, width, Some(400.), move |_, _| {
+      let page = LoopPage {
+        words: String::from("Failed at 8:40 AM"),
+        color: RED,
+        name: String::from("marketing"),
+        button: None,
+        runs: runs.to_vec(),
+        narrow,
+      };
+      div().size_full().flex().flex_col().child(loop_page::loop_page(page, &list)).into_any_element()
+    })
+  };
+  vec![drawn("Every kind of run", COLUMN, false), drawn("In a small window", 420., true)]
 }
 
 fn tab_bars() -> Vec<State> {
@@ -1376,7 +1439,7 @@ pub(crate) const MIXES: [(&str, u32, &str, u32, &str); 8] = [
   ("HOVERED", style::HOVERED, "LINE", 30, "a tab under the pointer"),
   ("BAND", style::BAND, "LINE", 50, "the active step's row, commands and results in the run log"),
   ("SURFACE", style::SURFACE, "LINE", 65, "the shown tab, pills and toasts"),
-  ("RULE", style::RULE, "MUTED", 45, "the rule beside a heading, an unpassed milestone's tick"),
+  ("RULE", style::RULE, "MUTED", 45, "an unpassed milestone's tick"),
   ("FAINT", style::FAINT, "MUTED", 70, "token counts"),
   ("DING", style::DING, "BLUE", 40, "a step or tab that just changed, the active segment at its dimmest"),
   ("WAITING", style::WAITING, "AMBER", 40, "a waiting tab at its brightest"),

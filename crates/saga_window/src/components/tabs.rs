@@ -7,7 +7,7 @@ use crate::components::scroll_fade;
 use crate::icons;
 use crate::icons::{BELL_PATH, BIG_ICON, CHECKED_PATH, CLOCK_PATH, IconSize, LOG_PATH, PAUSE_PATH, ROBOT_PATH, WARNING_PATH};
 use crate::style;
-use crate::style::{AMBER, ATTENTION, BLUE, DING, HOVERED, LINE, LINE_RATIO, MUTED, RED, SURFACE, TEXT, TOP_BAR_HEIGHT, WAITING};
+use crate::style::{AMBER, ATTENTION, BLUE, DING, GREEN, HOVERED, LINE, LINE_RATIO, MUTED, RED, SURFACE, TEXT, TOP_BAR_HEIGHT, WAITING};
 use crate::tabs::bar_shown;
 use gpui::{AnyElement, App, Bounds, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rgba, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb};
 use std::rc::Rc;
@@ -19,6 +19,7 @@ pub enum TabState {
   Quiet,
   Waits,
   Paused,
+  Resting,
   Unstarted,
   Complete,
   Bell,
@@ -34,7 +35,10 @@ pub struct Tab {
 }
 
 const TAB_ROUNDING: f32 = 6.;
-const TAB_GAPS: f32 = 8. * 2. + 8. + 4.;
+const ICON_ROOM: f32 = 6.;
+const AFTER_ICON: f32 = 12.;
+const FRAME_GAP: f32 = 8.;
+const TAB_GAPS: f32 = ICON_ROOM + AFTER_ICON + FRAME_GAP + 4.;
 const TAB_MAX: f32 = 240.;
 const TAB_NAME_MIN: f32 = 72.;
 const NAME_SIZE: f32 = 13.;
@@ -60,6 +64,10 @@ impl TabScroll {
   }
 }
 
+pub fn resting_dot() -> Div {
+  div().size(px(8.)).rounded_full().bg(rgb(GREEN)).opacity(0.75)
+}
+
 pub fn state_icon(state: &TabState, size: IconSize) -> AnyElement {
   let glyph = |path: &'static str, color: u32| icons::icon(path, size).text_color(rgb(color));
   match state {
@@ -71,6 +79,7 @@ pub fn state_icon(state: &TabState, size: IconSize) -> AnyElement {
     TabState::Complete => glyph(CHECKED_PATH, BLUE).into_any_element(),
     TabState::Bell => glyph(BELL_PATH, BLUE).into_any_element(),
     TabState::Problem => glyph(WARNING_PATH, RED).into_any_element(),
+    TabState::Resting => div().flex().items_center().justify_center().size(px(size.pixels())).child(resting_dot()).into_any_element(),
     TabState::Unstarted => div().size(px(size.pixels())).into_any_element(),
   }
 }
@@ -142,15 +151,28 @@ fn log_fill(shown: bool) -> Option<Rgba> {
   })
 }
 
+fn before_words(icon: impl IntoElement) -> Div {
+  div().flex_none().mr(px(AFTER_ICON - FRAME_GAP)).child(icon)
+}
+
 fn log_button(toggle: SidebarToggle, tabs: usize) -> AnyElement {
   let on_toggle = toggle.on_toggle;
   let icon = icons::icon(LOG_PATH, BIG_ICON).text_color(rgb(TEXT));
-  let button = tab_frame("log-button").flex_none().px(px(10.)).cursor_pointer().text_color(rgb(TEXT)).debug_selector(|| String::from("log-button"));
+  let button = tab_frame("log-button")
+    .flex_none()
+    .pl(px(ICON_ROOM))
+    .pr(px(10.))
+    .cursor_pointer()
+    .text_color(rgb(TEXT))
+    .debug_selector(|| String::from("log-button"));
   let button = match log_fill(toggle.open) {
     Some(fill) => button.bg(fill),
     None => button.hover(|style| style.bg(rgb(HOVERED))),
   };
-  let button = button.child(icon).child("Log").on_click(move |_, window, cx| on_toggle(window, cx));
+  let button = button
+    .child(before_words(icon).debug_selector(|| String::from("log-icon")))
+    .child(div().debug_selector(|| String::from("log-words")).child("Log"))
+    .on_click(move |_, window, cx| on_toggle(window, cx));
   let line = bar_shown(tabs).then(|| div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(LINE)));
   div().flex_none().flex().items_center().gap_2().child(button).children(line).into_any_element()
 }
@@ -192,7 +214,7 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       None => fade::trailing(text, Fill { background, hovered: hovered.clone() }),
     };
     let name = faded(tab.name.into_any_element()).text_color(rgb(TEXT));
-    let words = div().flex().flex_col().min_w(px(0.));
+    let words = div().debug_selector(move || format!("tab-words-{index}")).flex().flex_col().min_w(px(0.));
     let words = match tab.glance {
       Some(glance) => {
         let drawn = format!("tab-glance-{index} {glance}");
@@ -213,9 +235,9 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       .debug_selector(move || format!("tab-{index}"))
       .min_w(px(TAB_MIN))
       .max_w(px(TAB_MAX))
-      .pl_2()
+      .pl(px(ICON_ROOM))
       .pr_1()
-      .child(div().flex_none().child(state_icon(&tab.state, BIG_ICON)))
+      .child(before_words(state_icon(&tab.state, BIG_ICON)).debug_selector(move || format!("tab-icon-{index}")))
       .child(words)
       .children(close)
       .on_click(move |_, window, cx| show_picked(index, window, cx));

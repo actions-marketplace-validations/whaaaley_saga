@@ -105,6 +105,7 @@ pub(crate) struct SignOffs {
   pub(crate) agent: Option<Result<crate::tabs::AgentRead, String>>,
   pub(crate) agent_step: Option<usize>,
   pub(crate) screens: Vec<(usize, Vec<crate::screens::Screen>)>,
+  pub(crate) looped: bool,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]

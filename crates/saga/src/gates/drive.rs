@@ -22,6 +22,8 @@ pub(crate) trait Gates {
   fn review(&self, guard: Self::Guard, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed>;
   fn write(&self, guard: Self::Guard, name: &str, state: State, events: Vec<String>) -> anyhow::Result<()>;
   fn note(&self, events: Vec<String>);
+  /// Refuses where nobody reads what this drive prints, so findings nobody has read don't count as shown.
+  fn shows(&self, name: &str) -> anyhow::Result<()>;
 }
 
 pub(crate) struct Live<'a, G: Gates> {
@@ -123,6 +125,7 @@ impl<G: Gates> Driver for Live<'_, G> {
   fn answer(&mut self) -> anyhow::Result<Option<Acted>> {
     let (guard, saga, state) = self.taken()?;
     if state.unshown {
+      self.gates.shows(self.name)?;
       self.gates.write(guard, self.name, State { unshown: false, ..state }, Vec::new())?;
       return Ok(None);
     }
@@ -241,6 +244,10 @@ mod tests {
     fn note(&self, events: Vec<String>) {
       self.log.borrow_mut().extend(events);
     }
+    fn shows(&self, name: &str) -> anyhow::Result<()> {
+      anyhow::ensure!(self.passes, "nobody reads {}", name);
+      Ok(())
+    }
   }
 
   #[test]
@@ -254,6 +261,23 @@ mod tests {
     assert_eq!(acted.told, ["passed step 1"]);
     assert_eq!(acted.passed, ["passed 1. Write a"]);
     assert_eq!(*fake.log.borrow(), ["lock 1", "check 1 false false"]);
+  }
+
+  #[test]
+  fn findings_nobody_has_read_count_as_shown_only_where_somebody_reads() {
+    let mut read = Fake::rejected(REVIEW);
+    read.state.borrow_mut().unshown = true;
+    let mut live = Live::new(&read, "drive");
+    live.decide().unwrap();
+    assert_eq!(live.answer().unwrap(), None);
+    assert!(!read.state.borrow().unshown);
+
+    read.passes = false;
+    read.state.borrow_mut().unshown = true;
+    let mut live = Live::new(&read, "drive");
+    live.decide().unwrap();
+    assert_eq!(live.answer().unwrap_err().to_string(), "nobody reads drive");
+    assert!(read.state.borrow().unshown);
   }
 
   #[test]

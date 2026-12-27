@@ -1,11 +1,14 @@
-use crate::parse::{Run, View};
+use crate::parse::{self, Run, View};
+use crate::sign_off;
 use crate::tabs::Lifecycle;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum Hold {
   Stop(Option<String>),
   Stopping(String),
   Resume,
+  Again(u64),
 }
 
 pub(crate) fn offered(view: Option<&View>) -> Option<Hold> {
@@ -32,12 +35,18 @@ impl Hold {
       Hold::Stop(Some(gate)) => format!("Stop after this {}", gate),
       Hold::Stopping(gate) => format!("Stopping after this {}", gate),
       Hold::Resume => String::from("Resume"),
+      Hold::Again(_) => String::from("Run again"),
     }
   }
 
   pub(crate) fn command(&self, saga: &str) -> Vec<String> {
+    let run: String;
     let words: &[&str] = match self {
       Hold::Stop(_) => &["stop", "--hold", "--saga", saga],
+      Hold::Again(shown) => {
+        run = shown.to_string();
+        &["go", "--saga", saga, "--run", &run]
+      }
       Hold::Stopping(_) | Hold::Resume => &["resume", "--saga", saga],
     };
     words.iter().copied().map(String::from).collect()
@@ -46,6 +55,13 @@ impl Hold {
   pub(crate) fn carries_on(&self) -> bool {
     *self == Hold::Resume
   }
+}
+
+/// Starts a loop's failed step anew and answers why saga refused, if it did. It returns once what it started has ended, which can take hours.
+pub(crate) fn again(sagas: &[PathBuf], project: &Path, saga: &str, run: u64) -> Option<String> {
+  let ran = parse::run_unheard(sagas, project, &Hold::Again(run).command(saga));
+  let stopped = matches!(&ran, Run::Exited { stderr, .. } if stderr.trim().is_empty());
+  sign_off::button_failure(&ran).filter(|_| !stopped)
 }
 
 pub(crate) const NOBODY_LISTENS: &str = "No agent is waiting to go on. Tell yours to run saga go.";

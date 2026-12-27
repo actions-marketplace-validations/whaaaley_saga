@@ -5112,6 +5112,36 @@ mod history {
   }
 
   #[test]
+  fn go_naming_its_run_answers_the_failed_check() {
+    let project = Project::new();
+    project.write("sagas/two.toml", TWO_FILES);
+    project.saga(&["start", "two"]);
+    let failed = project.saga(&["go", "--saga", "two"]);
+    assert!(failed.code == 2 && failed.text.contains("step 1 of 2"), "{}", failed.text);
+    project.write("first.txt", "");
+
+    let run = project.saga(&["go", "--saga", "two", "--run", &run_id(&project, "two")]);
+
+    assert!(run.code == 2 && run.text.contains("step 2 of 2"), "{}", run.text);
+  }
+
+  #[test]
+  fn go_naming_the_run_before_a_restart_exits_2_running_nothing() {
+    let project = Project::new();
+    project.write("sagas/two.toml", TWO_FILES);
+    complete_two(&project);
+    let old = run_id(&project, "two");
+    project.saga(&["start", "--force", "two"]);
+    let state = project.read(".saga/state/two.toml");
+
+    let run = project.saga(&["go", "--saga", "two", "--run", &old]);
+
+    assert_eq!(run.code, 2, "{}", run.text);
+    assert!(run.text.contains(&format!("two was restarted since run {}; it acts on no other run", old)), "{}", run.text);
+    assert_eq!(project.read(".saga/state/two.toml"), state);
+  }
+
+  #[test]
   fn end_naming_the_run_before_a_restart_exits_2_changing_nothing() {
     let project = Project::new();
     project.write("sagas/two.toml", TWO_FILES);
