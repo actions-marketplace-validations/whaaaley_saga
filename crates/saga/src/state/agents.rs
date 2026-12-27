@@ -1,6 +1,6 @@
 use crate::output::warn;
 use crate::state::history;
-use lib::process::Used;
+use lib::process::{self, Identity, Used};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -295,7 +295,8 @@ impl Log {
     let same_step = placed_same || chained;
     let started = now_millis();
     let placed = written.map_or_else(String::new, |written| format!("{}\n", written));
-    let run = format!("pid {}\nstarted {}\n{}head {} step {}: {}\n", std::process::id(), started, placed, agent, step, title);
+    let driver = process::identity(std::process::id()).map_or_else(String::new, |own| format!("pid {} {} {}\n", own.pid, own.start, own.boot));
+    let run = format!("{}started {}\n{}head {} step {}: {}\n", driver, started, placed, agent, step, title);
     let own = place.as_ref().map(|(entry, inner)| (kept_path(name, entry, *inner, "log"), kept_path(name, entry, *inner, "run"), false));
     let mut files = Vec::new();
     for (path, record, anew) in [(log_path(name), run_path(name), !same_step)].into_iter().chain(own) {
@@ -521,6 +522,15 @@ fn field<'a>(record: &'a str, key: &str) -> Option<&'a str> {
   record.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(' '))
 }
 
+fn driver(record: &str) -> Option<Identity> {
+  let mut parts = field(record, "pid")?.split(' ');
+  Some(Identity {
+    pid: parts.next()?.parse().ok()?,
+    start: parts.next()?.parse().ok()?,
+    boot: parts.next()?.to_string(),
+  })
+}
+
 fn state_line(record_path: &Path, log: &Path) -> String {
   let record = fs::read_to_string(record_path).unwrap_or_default();
   let started = field(&record, "started").and_then(|at| at.parse::<u64>().ok()).unwrap_or_default();
@@ -528,8 +538,7 @@ fn state_line(record_path: &Path, log: &Path) -> String {
     let outcome = field(&record, "outcome").unwrap_or_default();
     return format!("ended {} {} {}", started, ended, outcome).trim_end().to_string();
   }
-  let alive = field(&record, "pid").and_then(|pid| pid.parse().ok()).is_some_and(lib::process::exists);
-  if alive {
+  if driver(&record).is_some_and(|driver| process::alive(&driver)) {
     return format!("running {}", started);
   }
   let written = fs::metadata(log).and_then(|found| found.modified()).ok();
@@ -588,6 +597,20 @@ mod tests {
     log.end("approved");
 
     assert_eq!(log.append(b"a late line"), None);
+  }
+
+  #[test]
+  fn a_run_whose_pid_went_to_another_process_has_ended() {
+    let path = std::env::temp_dir().join(format!("agents-run-{}", std::process::id()));
+    let own = process::identity(std::process::id()).unwrap();
+    let line = |start: u64| {
+      fs::write(&path, format!("pid {} {} {}\nstarted 5\n", own.pid, start, own.boot)).unwrap();
+      state_line(&path, Path::new("no log"))
+    };
+    let (running, reused) = (line(own.start), line(own.start + 1));
+    let _ = fs::remove_file(&path);
+
+    assert_eq!((running.as_str(), reused.as_str()), ("running 5", "ended 5 5"));
   }
 
   #[test]

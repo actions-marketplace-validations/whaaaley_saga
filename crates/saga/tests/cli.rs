@@ -7784,6 +7784,89 @@ mod gates {
     }
 
     #[test]
+    fn a_dead_run_is_gone_before_the_program_that_started_it_reaps_it() {
+      let project = two_started();
+      let mut advancing = project.spawn(&["go", "--saga", "one"]);
+      assert!(wait_until(|| project.root.join("checking").exists()));
+      advancing.kill().unwrap();
+      assert!(wait_until(|| lib::process::exited_unreaped(advancing.id())));
+
+      let status = project.saga(&["status", "--saga", "one"]);
+      let logs = [&[][..], &["--step", "1"]].map(|step| project.saga(&[&["status", "--saga", "one", "--agent-output"], step].concat()));
+      project.saga(&["stop", "--saga", "one"]);
+      let state = project.read(".saga/state/one.toml");
+      project.write("go", "");
+      advancing.wait().unwrap();
+
+      assert!(status.text.contains("next: run saga go") && !status.text.contains("running: check"), "{}", status.text);
+      assert!(!state.contains("[running]"), "{}", state);
+      for log in logs {
+        assert!(log.text.contains("\nended "), "{}", log.text);
+      }
+    }
+
+    /// The first program of a container that collects no exits: it adopts what its dead children leave and never reaps it.
+    #[cfg(target_os = "linux")]
+    fn left_to_a_program_that_reaps_nothing() -> (Project, std::process::Child, lib::process::Identity) {
+      use std::os::unix::process::CommandExt;
+      let project = Project::new();
+      project.write("sagas/one.toml", &one_step(r#"{ gate = "command_succeed", run = "sleep 60 & echo $$ > leader; echo $! > left; touch checking; wait" }"#));
+      project.beside(&["start", "one"]);
+      let mut keeper = Command::new("sh");
+      keeper.args(["-c", "\"$0\" go --saga one > out 2>&1 & echo $! > driver; exec sleep 60", env!("CARGO_BIN_EXE_saga")]);
+      keeper.env_remove("SAGA_CHECK").env_remove("SAGA_STATE");
+      keeper.current_dir(&project.root).env("XDG_STATE_HOME", project.state_home()).env("XDG_CONFIG_HOME", project.root.join("config-home"));
+      let adopting = || match unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+      };
+      let keeper = unsafe { keeper.pre_exec(adopting) }.spawn().unwrap();
+      assert!(wait_until(|| project.root.join("checking").exists()), "{}", project.read("out"));
+      let known = |file: &str| lib::process::identity(project.read(file).trim().parse().unwrap()).unwrap();
+      let (driver, leader, left) = (known("driver"), known("leader"), known("left"));
+      for ended in [&driver, &leader] {
+        unsafe { libc::kill(ended.pid as i32, libc::SIGKILL) };
+        assert!(wait_until(|| ended_unreaped(ended.pid)));
+      }
+      (project, keeper, left)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn ended_unreaped(pid: u32) -> bool {
+      fs::read_to_string(format!("/proc/{pid}/stat")).unwrap().rsplit_once(") ").unwrap().1.starts_with('Z')
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_a_dead_check_left_is_stopped_before_its_leader_is_reaped() {
+      let (project, mut keeper, left) = left_to_a_program_that_reaps_nothing();
+
+      let run = project.saga(&["stop", "--saga", "one"]);
+      let state = project.read(".saga/state/one.toml");
+      let stopped = wait_until(|| ended_unreaped(left.pid));
+      keeper.kill().unwrap();
+      keeper.wait().unwrap();
+
+      assert!(!state.contains("[running]"), "{}", run.text);
+      assert!(stopped, "{}", run.text);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ending_a_broken_saga_stops_what_its_dead_check_left_before_its_leader_is_reaped() {
+      let (project, mut keeper, left) = left_to_a_program_that_reaps_nothing();
+      project.write(".saga/state/one.toml", "not a state");
+
+      let run = project.saga(&["end", "--reason", "done with it", "one"]);
+      let stopped = wait_until(|| ended_unreaped(left.pid));
+      keeper.kill().unwrap();
+      keeper.wait().unwrap();
+
+      assert_eq!(run.code, 0, "{}", run.text);
+      assert!(stopped, "{}", run.text);
+    }
+
+    #[test]
     fn a_check_a_dead_run_left_waits_while_its_saga_can_t_be_read() {
       let project = left_by_a_dead_run();
       let saga = project.read("sagas/one.toml");

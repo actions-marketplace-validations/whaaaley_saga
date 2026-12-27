@@ -351,7 +351,7 @@ A check after a builder run is no run of its own. It writes no head or `run:` li
 
 ### Outcomes
 
-Beside the log saga keeps the run's record, `.saga/agents/<saga>.run`, holding when the run started and, once it ends, when it ended and its outcome. The `run: ended` line holds the same one:
+Beside the log saga keeps the run's record, `.saga/agents/<saga>.run`, holding which process runs it, by its pid, start time and boot, when the run started and, once it ends, when it ended and its outcome. The `run: ended` line holds the same one:
 
 | Run | Outcomes |
 | --- | --- |

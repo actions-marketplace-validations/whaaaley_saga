@@ -31,14 +31,14 @@ fn write_runners(name: &str, runners: &Runners) -> anyhow::Result<()> {
 
 pub(crate) fn record_runner(name: &str, runner: &Identity) -> anyhow::Result<()> {
   let mut runners = read_runners(name);
-  runners.runner.retain(process::alive);
+  runners.runner.retain(process::holds_pid);
   runners.runner.push(runner.clone());
   write_runners(name, &runners)
 }
 
 pub(crate) fn forget_runner(_guard: &fs::File, name: &str, pid: u32) {
   let mut runners = read_runners(name);
-  runners.runner.retain(|runner| runner.pid != pid && process::alive(runner));
+  runners.runner.retain(|runner| runner.pid != pid && process::holds_pid(runner));
   if let Err(problem) = write_runners(name, &runners) {
     warn::warn(format!("{:#}", problem));
   }
@@ -49,7 +49,7 @@ pub(crate) fn has_live_runners(name: &str) -> bool {
 }
 
 pub(crate) fn stop_runners(name: &str) {
-  for runner in read_runners(name).runner.iter().filter(|runner| process::alive(runner)) {
+  for runner in read_runners(name).runner.iter().filter(|runner| process::holds_pid(runner)) {
     process::stop_group(runner.pid);
   }
   let _ = fs::remove_file(runners_path(name));

@@ -204,7 +204,7 @@ A review outlives the run that started it:
 - Each run of a reviewer, a second one asked for an answer included, writes to a new file. What an earlier run left behind neither holds the next one up nor prints into its answer.
 - The run holds a lock on a lease file in saga's state folder for as long as it runs. Each reviewer holds its own lease, inherited by its whole process group.
 - Whether a reviewer is alive is read from whether its lease is still locked, never from a pid, which another PID namespace does not share.
-- The run is alive while its lease is locked or its process lives. A command with another `XDG_STATE_HOME` can't see the lease, and one in another PID namespace can't see the process, so either is enough.
+- The run is alive while its lease is locked or its process lives. A command with another `XDG_STATE_HOME` can't see the lease, and one in another PID namespace can't see the process, so either is enough. A process that has ended counts as gone at once, also while the program that started it hasn't collected its exit.
 
 The next command that takes saga's lock after that run has gone takes the review over:
 
@@ -226,7 +226,7 @@ A run is known to be alive the same way while it runs a check, a build or a [`wh
 
 - The next command that takes the lock rejects the check with `check interrupted`, counting one failure as any failed check does.
 - While the saga can't be read, the check is left as it is, and the next command that can read it does this.
-- It stops a dead check's process group only while its runner still lives, known by its pid, start time and boot. Processes left behind after the runner exited are not stopped, since their group id may belong to another process.
+- It stops a dead check's process group only while its runner's pid is still its own, known by its pid, start time and boot. On Linux that lasts until the runner's exit is collected. Processes left behind after that are not stopped, since their group id may belong to another process.
 
 ### Reading never changes a run
 
@@ -475,7 +475,7 @@ It exits 0 after `WAIT_TIMEOUT`, in `crates/saga/src/commands/go.rs`, with nothi
 One driver for each session:
 
 - `<id>` is the session id the hook reads, of letters, digits and dashes. Any other id exits 2 with `--session takes an id of letters, digits and dashes`.
-- A second `saga go --session` for the same session in the same project replaces the first, stopping it, so each session holds one driver. It is matched by the pid, start time and boot id it wrote into the session's lock. The stopped one exits 0 printing nothing. One in the middle of a gate finishes it first, and the second waits in line. A third ends the second, so one runs and one waits at most. The one that waited reads the saga again before it does anything, and never runs that gate again for a stop already reported.
+- A second `saga go --session` for the same session in the same project replaces the first, stopping it, so each session holds one driver. It is matched by the pid, start time and boot id it wrote into the session's lock. The stopped one exits 0 printing nothing. One in the middle of a gate goes on to its next stop first, and the second waits in line. A third ends the second, so one runs and one waits at most. The one that waited reads the saga again before it does anything, and never runs that gate again for a stop already reported.
 - `waits/<id>.cursor`, in saga's state folder for the project, keeps how far the session has read the press stream, so each driver resumes where the last ended. A session's first starts at the stream's end, so presses from before it never wake it.
 - `waits/<id>.reported`, beside it, keeps the stop the session last reported, by each saga's name, run, count of recorded events, count of the user's answers and its stop.
 - So a stop the agent left unanswered never wakes the session twice. A later stop of the same kind, as a second review's rejection, always wakes it, since each records new events.

@@ -27,11 +27,6 @@ pub fn start_time(pid: u32) -> Option<u64> {
   system::start_time(pid)
 }
 
-/// Whether a process has this pid, also one that has ended and is not reaped yet.
-pub fn exists(pid: u32) -> bool {
-  system::exists(pid)
-}
-
 /// The running program, by a path that on Linux holds even once an update has replaced its file.
 pub fn this_program() -> std::io::Result<std::path::PathBuf> {
   system::this_program()
@@ -45,7 +40,16 @@ pub fn identity(pid: u32) -> Option<Identity> {
   })
 }
 
+/// Whether the process still runs. One that has ended doesn't, reaped or not, and macOS tells no start time of it.
 pub fn alive(identity: &Identity) -> bool {
+  let held = holds_pid(identity);
+  #[cfg(target_os = "linux")]
+  let held = held && system::running(identity.pid);
+  held
+}
+
+/// Whether the pid is still the process's own, so its group is safe to stop. On Linux that lasts until the process is reaped, on macOS until it ends.
+pub fn holds_pid(identity: &Identity) -> bool {
   identity.boot == boot_id() && start_time(identity.pid) == Some(identity.start)
 }
 
@@ -136,15 +140,15 @@ mod tests {
   }
 
   #[test]
-  fn a_process_exists_until_it_is_reaped() {
+  fn an_ended_process_is_not_alive_before_it_is_reaped() {
     let mut child = started("sleep 60");
+    let known = identity(child.id()).unwrap();
     child.kill().unwrap();
-    let id = child.id();
-    let ended = (0..500).any(|_| (std::thread::sleep(std::time::Duration::from_millis(10)), exited_unreaped(id)).1);
-
-    assert!(ended && exists(id));
+    let ended = (0..500).any(|_| (std::thread::sleep(std::time::Duration::from_millis(10)), exited_unreaped(known.pid)).1);
+    let counted = alive(&known);
     child.wait().unwrap();
-    assert!(!exists(id));
+
+    assert!(ended && !counted);
   }
 
   #[test]
