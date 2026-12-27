@@ -42,7 +42,8 @@ unfilled="scripts/check: replace each unfilled line in scripts/check with this p
 template() {
   cp "$work/config/saga/scripts/check" scripts/check
   for body in "$@"; do
-    sed -i "0,/^  unfilled\$/s//  $body/" scripts/check
+    awk -v body="$body" '!filled && $0 == "  unfilled" { $0 = "  " body; filled = 1 } { print }' scripts/check > filled
+    mv filled scripts/check
   done
 }
 shut() {
@@ -60,7 +61,8 @@ shut "only lint is filled in"
 template 'touch ran' 'touch ran'
 shut "cov is not filled in"
 template 'touch ran' 'touch ran'
-sed -i 's/^  unfilled$/\tunfilled/' scripts/check
+awk '$0 == "  unfilled" { $0 = "\tunfilled" } { print }' scripts/check > filled
+mv filled scripts/check
 shut "the last phase is indented with a tab"
 template true false true
 sh scripts/check lint && sh scripts/check cov || fail "a filled in scripts/check fails a phase that passes"
@@ -136,7 +138,7 @@ mkdir -p "$work/gates/scripts" "$work/gates/.saga"
 cd "$work/gates"
 printf '%s\n' '#!/bin/sh' '[ "$1" != test ] || exit "$(cat status)"' > scripts/check
 chmod +x scripts/check
-touch -d @1000 "$work/began"
+touch -t 197001020000 "$work/began"
 export SAGA_STATE=$work/began
 for name in tdd bugfix prove; do
   grep -m 1 '126 | 127' "$work/config/saga/chapters/$name.toml" | sed -E 's/.*run = "(.*)" \}$/\1/; s/\\"/"/g' > gate
