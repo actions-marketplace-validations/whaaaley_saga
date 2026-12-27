@@ -647,15 +647,21 @@ mod tests {
     assert_ne!(ab, socket_path(Some(runtime), true, &[a, b]));
   }
 
+  fn leave_stale_socket(path: &Path) {
+    drop(UnixListener::bind(path).unwrap());
+    let refuses = || {
+      let error = std::os::unix::net::UnixStream::connect(path).err();
+      error.is_some_and(|error| (assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused), true).1)
+    };
+    let refused = (0..500).any(|_| refuses() || (std::thread::sleep(Duration::from_millis(10)), false).1);
+    assert!(refused, "a program that another test started still holds {}", path.display());
+  }
+
   #[test]
   fn a_stale_socket_is_replaced_by_a_listening_one() {
     let folder = fixtures::socket_folder("stale");
     let path = folder.join("saga-window.sock");
-    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::os::unix::net::UnixStream::connect(&path).is_ok() && std::time::Instant::now() < deadline {
-      std::thread::sleep(Duration::from_millis(10));
-    }
+    leave_stale_socket(&path);
 
     let listened = listen(&path);
     let connected = std::os::unix::net::UnixStream::connect(&path);
@@ -690,7 +696,7 @@ mod tests {
     let winners: Vec<usize> = (0..20)
       .map(|_| {
         let _ = std::fs::remove_file(&path);
-        drop(UnixListener::bind(&path).unwrap());
+        leave_stale_socket(&path);
         let gate = std::sync::Arc::new(std::sync::Barrier::new(12));
         let starters: Vec<_> = (0..12)
           .map(|_| {
