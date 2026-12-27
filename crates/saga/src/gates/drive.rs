@@ -104,6 +104,12 @@ impl<G: Gates> Driver for Live<'_, G> {
       self.gates.write(guard, self.name, applied.state, applied.events)?;
       return self.decide();
     }
+    let timed = machine::pending(&saga, &state).is_some_and(|when| when.asks.until().is_some());
+    if decision == Decision::Ready(Ready::When) && timed {
+      let (state, events) = machine::past_when(&saga, state);
+      self.gates.write(guard, self.name, state, events)?;
+      return self.decide();
+    }
     self.decided = Some((guard, saga, state));
     Ok(decision)
   }

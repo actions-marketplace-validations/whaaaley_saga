@@ -1,6 +1,8 @@
 use crate::components::tabs::TabState;
+use crate::loops;
 use crate::parse::{self, Current, View};
 use crate::tabs::{Lifecycle, SagaTab};
+use lib::local_time::Moment;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -83,6 +85,12 @@ pub(crate) fn gate(current: Option<&Current>) -> Option<&'static str> {
   }
 }
 
+/// When a saga that waits for a time goes on.
+fn next_at(current: Option<&Current>, now: u64) -> Option<String> {
+  let time = Moment::read(current?.stop.as_deref()?.strip_prefix("waits until ")?)?;
+  Some(format!("Next at {}", loops::shown(time, Moment::at(now))))
+}
+
 pub(crate) fn glance(view: Option<&View>, asked: bool, worked: Option<Worked>, now: u64) -> Option<Glance> {
   let Some(View::Saga { status, current, state }) = view else { return None };
   let step = parse::active_number(status, state.complete());
@@ -96,7 +104,10 @@ pub(crate) fn glance(view: Option<&View>, asked: bool, worked: Option<Worked>, n
       Some(since) => said(Mood::Paused, format!("Stopped by you, {}", parse::ago(now.saturating_sub(since.at) / 1000))),
       None => said(Mood::Paused, String::from("Stopped by you")),
     },
-    Lifecycle::Running => said(Mood::Gate, format!("{} step {}", gate(current.as_deref()).unwrap_or("On"), step)),
+    Lifecycle::Running => match next_at(current.as_deref(), now) {
+      Some(text) => said(Mood::Rests, text),
+      None => said(Mood::Gate, format!("{} step {}", gate(current.as_deref()).unwrap_or("On"), step)),
+    },
     Lifecycle::Agent => match worked {
       Some(worked) if now < worked.until => said(Mood::Working, format!("Working on step {}, {}", step, parse::ago(now.saturating_sub(worked.at) / 1000))),
       Some(worked) => said(Mood::Quiet, format!("Quiet for {}", parse::span(now.saturating_sub(worked.at) / 1000))),
@@ -176,6 +187,19 @@ mod tests {
 
     assert_eq!(glance(Some(&complete), false, minutes(1, 15), NOW), None);
     assert_eq!(glance(None, false, None, NOW), None);
+  }
+
+  #[test]
+  fn a_saga_that_waits_for_a_time_says_when_it_goes_on() {
+    let waits = |until: &str| text(&format!("waiting at step 2 of 3\nstop: waits until {until}"), minutes(200, 15));
+
+    let today = Moment::at(NOW).written();
+    let (day, _) = today.split_once(' ').unwrap();
+
+    for time in ["03:07", "21:52"] {
+      assert_eq!(waits(&format!("{day} {time}")), Some((Mood::Rests, format!("Next at {time}"))));
+    }
+    assert_eq!(waits("2020-12-08 09:05"), Some((Mood::Rests, String::from("Next at Dec 8, 09:05"))));
   }
 
   #[test]

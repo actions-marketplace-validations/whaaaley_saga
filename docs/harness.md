@@ -56,7 +56,8 @@ This background process is called the driver. It drives every started saga the s
 
 - A stop only the user answers never wakes the agent. The driver waits on the user's answer, drives again after an Accept, and wakes the agent with a Reject's reason.
 - A later stop of the same session replaces the driver of the one before.
-- A harness whose background command has a timeout sets it to at least `WAIT_TIMEOUT`.
+- While a saga waits for a [`not_before`](sagas.md#not_before) the driver has no timeout of its own.
+- A harness whose background command has a timeout sets it to at least `WAIT_TIMEOUT`, and longer where a step waits longer than that. A driver it ends early is started again at the agent's next stop.
 
 ## Claude Code hooks
 

@@ -148,13 +148,16 @@ pub(crate) fn glance(view: Option<&View>, glance: Option<Glance>, events: &[Hear
       text: String::from("Can't be read"),
     };
   };
-  let kept = |glance: &Glance| matches!(glance.mood, Mood::Waits | Mood::Paused);
+  let kept = |glance: &Glance| matches!(glance.mood, Mood::Waits | Mood::Paused | Mood::Rests);
   glance.filter(kept).unwrap_or_else(|| shown.stands())
 }
 
 pub(crate) fn when(at: u64) -> String {
-  let moment = Moment::at(at);
-  if moment.day == Moment::now().day {
+  shown(Moment::at(at), Moment::now())
+}
+
+pub(crate) fn shown(moment: Moment, now: Moment) -> String {
+  if moment.day == now.day {
     return moment.to_minute();
   }
   format!("{}, {}", moment.day.short(), moment.to_minute())

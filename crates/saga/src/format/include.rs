@@ -1,7 +1,8 @@
 use crate::features;
-use crate::format::saga::{Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, Texts, When, WrittenCheck};
+use crate::format::saga::{Asks, Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, Texts, When, WrittenCheck};
 use crate::format::version::SAGA_VERSION;
 use anyhow::Context;
+use lib::local_time::Moment;
 use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -220,6 +221,7 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
     let named = check.as_ref().and_then(folder_of).is_none_or(|cwd| !cwd.trim().is_empty());
     anyhow::ensure!(named, "cwd in {} must name a folder", path);
     check_when(entry.when.as_deref(), check.as_ref(), by_user, number, path)?;
+    let not_before = entry.not_before.as_deref().map(|time| read_time(time, number, path)).transpose()?;
     check_texts(&entry.texts, path)?;
     let written = [&entry.texts.next, &entry.texts.next_dirty];
     let holds_text = written.iter().any(|text| text.is_some());
@@ -231,7 +233,7 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
         if let Some(prompt) = &prompt {
           chapters.iter_mut().for_each(|chapter| open_with(chapter, prompt.trim()));
         }
-        ask_first(&mut chapters, entry.when);
+        ask_first(&mut chapters, not_before, entry.when);
         entries.push((entry.id, entry.label, entry.kind, milestone.take(), entry.needs, chapters));
       }
       (None, Some(prompt), Some(check)) => {
@@ -261,7 +263,7 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
           whens: Vec::new(),
         };
         let mut chapters = vec![chapter];
-        ask_first(&mut chapters, entry.when);
+        ask_first(&mut chapters, not_before, entry.when);
         entries.push((entry.id, entry.label, entry.kind, milestone.take(), entry.needs, chapters));
       }
       _ => return Err(anyhow::anyhow!("step {} of {} must hold either saga, or prompt and check", number, path)),
@@ -287,7 +289,7 @@ fn milestone_label(entry: &ChapterEntry, value: &toml::Value, number: usize, pat
     .as_str()
     .with_context(|| format!("step {} of {}: milestone is a label now: write milestone = \"<label>\" on its own entry before the chapters it holds", number, path))?;
   let texts = [&entry.texts.next, &entry.texts.next_dirty];
-  let others = [&entry.id, &entry.label, &entry.kind, &entry.prompt, &entry.saga, &entry.on_dirty, &entry.when];
+  let others = [&entry.id, &entry.label, &entry.kind, &entry.prompt, &entry.saga, &entry.on_dirty, &entry.when, &entry.not_before];
   let alone = others.iter().all(|other| other.is_none()) && texts.iter().all(|text| text.is_none()) && entry.check.is_none() && entry.needs.is_none();
   anyhow::ensure!(alone, "step {} of {}: a milestone entry holds only its label", number, path);
   anyhow::ensure!(!label.is_empty(), "step {} of {}: a milestone needs a label", number, path);
@@ -320,7 +322,7 @@ pub(crate) fn fix_steps(gate: &str, inside: Vec<PathBuf>) -> anyhow::Result<Vec<
       step.title,
       source.display()
     );
-    anyhow::ensure!(step.whens.is_empty(), "the fix `{}` in {} holds when, which a fix does not take", step.title, source.display());
+    anyhow::ensure!(step.whens.is_empty(), "the fix `{}` in {} holds when or not_before, which a fix does not take", step.title, source.display());
   }
   Ok(steps)
 }
@@ -335,10 +337,17 @@ fn check_when(when: Option<&str>, check: Option<&Check>, by_user: bool, number: 
   Ok(())
 }
 
-fn ask_first(chapters: &mut [Chapter], when: Option<String>) {
+fn read_time(time: &str, number: usize, path: &str) -> anyhow::Result<u64> {
+  let refusal = || format!("step {} of {}: not_before must be a date and time such as 2026-12-28 09:00", number, path);
+  let moment = Moment::read(time).with_context(refusal)?;
+  moment.millis().with_context(refusal)
+}
+
+fn ask_first(chapters: &mut [Chapter], not_before: Option<u64>, run: Option<String>) {
   let steps = chapters.len();
-  if let (Some(first), Some(run)) = (chapters.first_mut(), when) {
-    first.whens.insert(0, When { run, steps });
+  let asks = not_before.map(Asks::Until).into_iter().chain(run.map(Asks::Run));
+  if let Some(first) = chapters.first_mut() {
+    first.whens.splice(0..0, asks.map(|asks| When { asks, steps }));
   }
 }
 

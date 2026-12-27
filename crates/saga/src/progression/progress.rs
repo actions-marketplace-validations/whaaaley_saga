@@ -360,13 +360,124 @@ pub(crate) fn stands_in(saga: &Saga, state: &State) -> bool {
   unanswered && pending(saga, state).is_none() && saga.chapter.get(state.at(saga)).is_some_and(|chapter| chapter.stand_in)
 }
 
+pub(crate) fn whens_of(chapter: Option<&Chapter>) -> &[When] {
+  chapter.map_or(&[], |chapter| &chapter.whens)
+}
+
+/// The first of these from this place on that the step hasn't asked, and what it asks.
+fn unasked(whens: &[When], active: &Active, from: usize) -> Option<(usize, String)> {
+  let mut asked = active.asked.clone();
+  let mut left = whens.iter().map(|when| when.asks.key()).enumerate().filter(|(_, key)| match asked.iter().position(|one| one == key) {
+    Some(place) => {
+      asked.remove(place);
+      false
+    }
+    None => true,
+  });
+  left.find(|(place, _)| *place >= from)
+}
+
+fn ask(active: &mut Active, next: Option<(usize, String)>) {
+  active.ask = next.as_ref().map(|(place, _)| *place);
+  match next {
+    Some((_, key)) => active.asked.push(key),
+    None => active.asked.clear(),
+  }
+}
+
+/// On to what comes after the thing the step asked, or to the step itself.
+pub(crate) fn ask_on(whens: &[When], active: &mut Active) {
+  let Some(place) = active.ask else { return };
+  let next = unasked(whens, active, place + 1);
+  ask(active, next);
+}
+
+/// After an edit, on to the first thing that hasn't been answered, wherever it stands now.
+pub(crate) fn ask_anew(whens: &[When], active: &mut Active) {
+  if active.ask.is_none() {
+    return;
+  }
+  let pending = active.asked.pop();
+  let next = unasked(whens, active, 0);
+  if pending.is_none() || pending != next.as_ref().map(|(_, key)| key.clone()) {
+    (active.stopped, active.failures) = (None, 0);
+  }
+  ask(active, next);
+}
+
 fn fresh_active(saga: &Saga, entry: &Entry, inner: usize) -> Active {
-  let asks = saga.chapter.get(entry.first + inner).is_some_and(|chapter| !chapter.whens.is_empty());
-  Active {
+  let mut active = Active {
     entry: entry.id.clone(),
     inner,
-    ask: asks.then_some(0),
     mark: mark(saga, &entry.id, inner, None),
     ..Active::default()
+  };
+  let first = unasked(whens_of(saga.chapter.get(entry.first + inner)), &active, 0);
+  ask(&mut active, first);
+  active
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{ask_anew, ask_on};
+  use crate::format::saga::{Asks, When};
+  use crate::progression::types::Active;
+
+  const AHEAD: u64 = 9;
+
+  fn lists() -> Vec<Vec<Asks>> {
+    let any = [Asks::Until(AHEAD), Asks::Until(1), Asks::Run(String::from("a")), Asks::Run(String::from("b"))];
+    let mut lists: Vec<Vec<Asks>> = vec![Vec::new()];
+    for from in 0..=any.len() + any.len() * any.len() {
+      lists.extend(any.iter().map(|one| [lists[from].clone(), vec![one.clone()]].concat()).collect::<Vec<_>>());
+    }
+    lists
+  }
+
+  fn whens(list: &[Asks]) -> Vec<When> {
+    list.iter().map(|asks| When { asks: asks.clone(), steps: 1 }).collect()
+  }
+
+  /// Answers what the step asks, `most` times at the most, and never a time still ahead.
+  fn answer(whens: &[When], active: &mut Active, most: usize) -> Vec<String> {
+    let mut answered = Vec::new();
+    while let Some(when) = active.ask.map(|place| &whens[place]).filter(|when| when.asks.until() != Some(AHEAD) && answered.len() < most) {
+      answered.push(when.asks.key());
+      ask_on(whens, active);
+    }
+    answered
+  }
+
+  fn count(keys: &[String], key: &str) -> usize {
+    keys.iter().filter(|one| *one == key).count()
+  }
+
+  #[test]
+  fn no_edit_drops_or_repeats_what_comes_before_a_step() {
+    let ahead = Asks::Until(AHEAD).key();
+    for before in lists() {
+      for after in lists() {
+        for most in 0..before.len() {
+          let (old, new) = (whens(&before), whens(&after));
+          let mut active = Active {
+            ask: Some(0),
+            asked: vec![before[0].key()],
+            ..Active::default()
+          };
+          let first = answer(&old, &mut active, most);
+          ask_anew(&new, &mut active);
+          let then = answer(&new, &mut active, usize::MAX);
+
+          let wanted: Vec<String> = after.iter().map(Asks::key).collect();
+          assert_eq!(active.ask.is_some(), wanted.contains(&ahead), "{:?} to {:?} after {}", first, wanted, most);
+          for key in &then {
+            assert!(count(&then, key) <= count(&wanted, key).saturating_sub(count(&first, key)), "{:?} to {:?}", first, wanted);
+          }
+          if active.ask.is_none() {
+            assert!(wanted.iter().all(|key| count(&then, key) + count(&first, key) >= count(&wanted, key)), "{:?} to {:?}", first, wanted);
+          }
+        }
+      }
+    }
   }
 }

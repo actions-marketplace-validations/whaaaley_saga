@@ -117,9 +117,7 @@ fn recorded(saga: &Saga, mut state: State) -> State {
   }
   for active in state.active.iter_mut().chain(state.aside.iter_mut().map(|aside| &mut aside.active)) {
     active.mark = progress::mark(saga, &active.entry, active.inner, active.fixing);
-    if active.ask.is_some_and(|ask| ask >= progress::chapter_of(saga, active).map_or(0, |chapter| chapter.whens.len())) {
-      (active.ask, active.stopped, active.failures) = (None, None, 0);
-    }
+    progress::ask_anew(progress::whens_of(progress::chapter_of(saga, active)), active);
     active.stopped = still_stopped(saga, active);
   }
   state

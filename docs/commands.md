@@ -59,7 +59,7 @@ A started saga is always in exactly one of six states:
 
 | State | Means |
 | --- | --- |
-| `running` | a gate runs, or the next one is about to |
+| `running` | a gate runs, the next one is about to, or the saga waits for a [`not_before`](sagas.md#not_before) |
 | `agent` | stopped for the agent |
 | `user` | stopped for the user |
 | `paused` | stopped by `saga stop` |
@@ -80,6 +80,7 @@ Every step or stop a command prints ends with one `next:` line telling the agent
 | --- | --- |
 | running a gate | `next: stop` |
 | running with no gate started | `next: run saga go` |
+| waiting for a `not_before` | `next: stop` |
 | stopped for the agent on a failed check or build, or on a need that has not passed | `next: fix what failed, then run saga go` |
 | stopped for the agent on findings, from a reviewer or the user | `next: fix each finding, then run saga go` |
 | stopped for the user on a sign-off | `next: show the user the work, then stop` |
@@ -108,6 +109,7 @@ The hint follows the state the output leaves, refusals and failures included:
 | --- | --- |
 | a gate running | `hint: saga wakes you only when it stops for you` |
 | no gate started | `hint: saga go runs every gate it can until one does not pass` |
+| waiting for a `not_before` | `hint: saga goes on by itself then; to move it, edit not_before in the saga file` |
 | stopped on a failed check or build | `hint: saga runs this check again when you go` |
 | stopped on a need that has not passed | `hint: saga checks the needs again when you go` |
 | stopped on a reviewer's findings | `hint: going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix` |
@@ -413,7 +415,7 @@ check: command `sh greet.sh` must pass and print hello
 next: fix what failed, then run saga go
 ```
 
-`saga go [--saga <name>]` runs every gate saga can check by itself, one after another. It stops when one does not pass, a `user_review` step asks the user, the saga is paused, or it is complete.
+`saga go [--saga <name>]` runs every gate saga can check by itself, one after another. It stops when one does not pass, a `user_review` step asks the user, a [`not_before`](sagas.md#not_before) is still ahead, the saga is paused, or it is complete.
 It exits 2 when a saga stopped for the agent, and 0 otherwise.
 
 - It asks a step's [`when`](sagas.md#when) before the step's gate, and goes on past a step it skips.
@@ -430,6 +432,7 @@ Which sagas it drives:
 | a paused saga | takes it up again | skips it |
 | a saga the user stopped | prints its block, starts nothing and exits 0 | the same |
 | a saga waiting for the user | exits 2 with `<name> waits for the user: sign-off` | prints its block |
+| a saga waiting for a `not_before` | prints its block and exits 0 | the same |
 | a complete saga | prints `<Name>: complete` and exits 0 | the same |
 
 What it prints:
@@ -465,8 +468,9 @@ The window runs it when a [loop](window.md#loops)'s `Run again` is pressed. It a
 #### From a stop hook: `saga go --session <id>`
 
 - `saga go --session <id>`, which the harness's Stop hook runs in the background, drives the same way but answers nothing. It never reruns a gate whose stop the agent has not answered with `saga go`, and never lifts a pause.
-- It waits while every saga it drives waits for the user, is paused or has a stop it has already reported, and at least one waits for the user or was stopped by them. An answer that changes the state makes it drive again.
-- Each time it begins to sleep it prints `waiting for the user` on standard output, its watch already in place, then sleeps on `.saga/state/` and the press stream the same way.
+- It waits while every saga it drives waits for the user or for a [`not_before`](sagas.md#not_before), is paused or has a stop it has already reported, and at least one waits for the user, was stopped by them or waits for a time. An answer that changes the state makes it drive again, and so does the earliest of those times.
+- Each time it begins to sleep it prints `waiting for the user` on standard output, its watch already in place, then sleeps on `.saga/state/` and the press stream the same way. When no saga waits for the user it prints `waiting until <time>` instead, with the earliest one, and once for each time.
+- While a time is ahead it looks at the clock at least once every `CLOCK_CHECK`, in `crates/saga/src/commands/go.rs`, since a sleeping computer stops its timers. An edit of the saga file that moves the time takes effect at that look.
 
 It exits 2, waking the agent, with:
 
@@ -474,7 +478,7 @@ It exits 2, waking the agent, with:
 - `the user pressed <answer> on the <kind> request of <tool>: <title>` and the saga's block on an acted press that leaves no new stop, such as the one completing the saga. After a press that leads to another stop for the user it sleeps on, and names that press with whatever wakes the agent next;
 - the completion block of a saga the session owns, once for each time it completes, unless a `saga go` of the agent printed it.
 
-It exits 0 after `WAIT_TIMEOUT`, in `crates/saga/src/commands/go.rs`, with nothing to do. It exits 0 at once when no saga it drives is running or waits for the user and it read no acted press.
+It exits 0 after `WAIT_TIMEOUT`, in `crates/saga/src/commands/go.rs`, with nothing to do, but never while a saga waits for a `not_before`. It exits 0 at once when no saga it drives is running, waits for the user or waits for a time, and it read no acted press.
 
 One driver for each session:
 
@@ -538,6 +542,7 @@ A block holds these lines, each only when it applies:
 | Line | What it says |
 | --- | --- |
 | `<Name>: running step <n> of <total>` | the first line of a running saga |
+| `<Name>: waiting at step <n> of <total>` | of one that waits for a `not_before` |
 | `<Name>: stopped at step <n> of <total>, for the agent` or `, for the user` | of a stopped one |
 | `<Name>: paused at step <n> of <total>` | of a paused one |
 | `<Name>: stopped by the user at step <n> of <total>` | of one the user stopped |

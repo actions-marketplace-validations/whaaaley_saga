@@ -7,6 +7,7 @@ use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::types::{Judged, Refused, Reply, State, Stopped};
 use crate::requests::question::{self, Question};
 use crate::state::store;
+use lib::local_time::Moment;
 use std::fmt::Arguments;
 use std::io;
 use std::io::ErrorKind;
@@ -70,6 +71,7 @@ impl Shown<'_> {
       Decision::Stop(Stop::Held) => format!("stopped by the user at {}", self.place()),
       Decision::Stop(Stop::Paused) => format!("paused at {}", self.place()),
       Decision::Stop(Stop::Asks) => format!("stopped at {}, for the user", self.place()),
+      Decision::Stop(Stop::Until(_)) => format!("waiting at {}", self.place()),
       Decision::Stop(_) => format!("stopped at {}, for the agent", self.place()),
       Decision::Ready(_) | Decision::InFlight => format!("running {}", self.place()),
     };
@@ -100,6 +102,7 @@ impl Shown<'_> {
       Stop::Rejected { by_user: false } => Some(String::from("review rejected")),
       Stop::Stuck(why) => Some(format!("stuck: {}", self.stuck(why))),
       Stop::Asks => seen.question.as_ref().map(|question| format!("sign-off: {}", question.title)),
+      Stop::Until(at) => Some(format!("waits until {}", Moment::at(*at).written())),
       Stop::Held | Stop::Paused | Stop::Complete => None,
     })
   }
@@ -125,6 +128,7 @@ impl Shown<'_> {
       Decision::Stop(Stop::Held) => "only the user lets it go on, in the window; saga go starts nothing until then",
       Decision::Stop(Stop::Paused) => return format!("saga go --saga {} takes it up again where it stopped", shell_quoted(self.name)),
       Decision::Stop(Stop::Asks) => ASKED_HINT,
+      Decision::Stop(Stop::Until(_)) => "saga goes on by itself then; to move it, edit not_before in the saga file",
       Decision::Stop(Stop::Stuck(_)) => "going tries again, with the count of failures started over",
       Decision::Stop(Stop::Unmet(_)) => "saga checks the needs again when you go",
       Decision::Stop(Stop::Failed(_)) if self.asks_when() => "the step has not begun: saga asks its when again when you go",
@@ -139,7 +143,7 @@ impl Shown<'_> {
 
   fn next(&self, decision: &Decision) -> Option<String> {
     let built_in = match decision {
-      Decision::InFlight => "stop",
+      Decision::InFlight | Decision::Stop(Stop::Until(_)) => "stop",
       Decision::Ready(_) => "run saga go",
       Decision::Stop(Stop::Complete) => return None,
       Decision::Stop(Stop::Held) => "stop, and wait for the user",

@@ -26,7 +26,7 @@ fn id_of(run: &str, about: &str, answers: usize) -> String {
 }
 
 pub(crate) fn decision(saga: &Saga, state: &State) -> Decision {
-  Progression::new(saga, state.clone()).decide()
+  Progression::new(saga, state.clone()).decide(lib::process::now_millis())
 }
 
 pub(crate) fn failed_times(failures: usize, why: &str) -> String {

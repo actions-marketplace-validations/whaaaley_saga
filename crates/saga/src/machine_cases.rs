@@ -136,7 +136,7 @@ fn reject(saga: &Saga, state: State) -> Applied {
 }
 
 fn decided(saga: &Saga, state: &State) -> Decision {
-  Progression::new(saga, state.clone()).decide()
+  Progression::new(saga, state.clone()).decide(0)
 }
 
 fn findings(state: &State) -> Vec<(&str, bool)> {

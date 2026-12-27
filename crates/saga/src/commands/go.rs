@@ -26,6 +26,9 @@ use std::time::{Duration, Instant};
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
 
+/// How long the driver sleeps at most while a time is ahead, since a sleeping computer stops its timers.
+const CLOCK_CHECK: Duration = Duration::from_secs(60);
+
 const PRESS_GRACE: Duration = Duration::from_secs(1);
 
 const WAIT_SETTLE: Duration = Duration::from_millis(50);
@@ -241,7 +244,8 @@ impl Gates for Real {
 
 fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Manner) -> anyhow::Result<(String, Option<usize>)> {
   if let Some(when) = machine::pending(saga, &state) {
-    return run_when(guard, name, saga, state, (&when.run, manner.answering));
+    let run = when.asks.run().context("the step waits for a time and asks nothing")?;
+    return run_when(guard, name, saga, state, (run, manner.answering));
   }
   let chapter = &saga.chapter[state.at(saga)];
   let prepared = build::prepare(saga, &state)?;
@@ -273,8 +277,12 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
   settled(name, &id, pid, answer)
 }
 
-fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answering): (&String, bool)) -> anyhow::Result<(String, Option<usize>)> {
-  let asked = Check::Command { run: run.clone(), output: None, cwd: None };
+fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answering): (&str, bool)) -> anyhow::Result<(String, Option<usize>)> {
+  let asked = Check::Command {
+    run: String::from(run),
+    output: None,
+    cwd: None,
+  };
   let _lease = review::take_driver_lease(name)?;
   let (id, launched) = outcome::issue(name, saga, state, Gate::When, &asked, answering)?;
   drop(guard);
@@ -401,8 +409,34 @@ impl Waiting<'_> {
 
 enum Turn {
   Woke,
-  Waits,
+  Waits(Waits),
   Done,
+}
+
+/// What the sagas a driver sleeps over wait for: the user, the earliest time, or both.
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+struct Waits {
+  user: bool,
+  until: Option<u64>,
+}
+
+impl Waits {
+  fn on(stop: &Stop) -> Waits {
+    Waits { user: stop.waits(), until: stop.until() }
+  }
+
+  fn with(self, other: Waits) -> Waits {
+    Waits {
+      user: self.user || other.user,
+      until: self.until.into_iter().chain(other.until).min(),
+    }
+  }
+
+  /// The longest sleep before the next look, and none once nothing is left to wait for.
+  fn nap(self, left: Option<Duration>, now: u64) -> Option<Duration> {
+    let clock = self.until.map(|at| Duration::from_millis(at.saturating_sub(now)).min(CLOCK_CHECK));
+    clock.or(left.filter(|_| self.user))
+  }
 }
 
 struct Place<'a> {
@@ -467,12 +501,13 @@ impl<'a> Place<'a> {
       return Ok(Turn::Woke);
     }
     self.waiting.save_told();
-    if !all.iter().any(|ran| ran.stop.waits()) {
+    let waits = all.iter().map(|ran| Waits::on(&ran.stop)).fold(Waits::default(), Waits::with);
+    if waits == Waits::default() {
       return Ok(Turn::Done);
     }
     self.waiting.remember(&all);
     question::file_all_locked();
-    Ok(Turn::Waits)
+    Ok(Turn::Waits(waits))
   }
 }
 
@@ -485,25 +520,30 @@ pub(crate) fn go_session(session: &str) -> Outcome {
   let taken: Option<anyhow::Result<Vec<Place>>> = projects.into_iter().map(|(project, here)| Place::take(project, here, session, &mut watch).transpose()).collect();
   let Some(mut places) = taken.transpose()? else { return Ok(0) };
   let deadline = Instant::now() + WAIT_TIMEOUT;
+  let mut told = None;
   loop {
-    let mut waits = false;
+    let mut waits = Waits::default();
     for place in &mut places {
       if !place.owned.still_ours() {
         return Ok(0);
       }
       match place.turn() {
         Ok(Turn::Woke) => return Ok(2),
-        Ok(Turn::Waits) => waits = true,
+        Ok(Turn::Waits(found)) => waits = waits.with(found),
         Ok(Turn::Done) => {}
         Err(error) if place.here => return Err(error),
         Err(error) => warn::warn(format!("skipped {}: {:#}", place.project.display(), error)),
       }
     }
-    let left = deadline.checked_duration_since(Instant::now()).filter(|_| waits);
-    let Some(left) = left else { return Ok(0) };
-    message::print(&Message::Sleeping);
-    use std::io::Write;
-    let _ = std::io::stdout().flush();
+    let left = deadline.checked_duration_since(Instant::now());
+    let Some(left) = waits.nap(left, process::now_millis()) else { return Ok(0) };
+    let time = waits.until.filter(|_| !waits.user);
+    if time.is_none() || time != told {
+      message::print(&Message::Sleeping(time));
+      use std::io::Write;
+      let _ = std::io::stdout().flush();
+    }
+    told = time;
     watch.next_change(left);
   }
 }
@@ -681,6 +721,36 @@ mod tests {
     fs::remove_file(&path).unwrap();
 
     assert_eq!((unmoved == first, moved == first, text.as_str()), (true, false, "8"));
+  }
+
+  const DAY: u64 = 24 * 60 * 60 * 1000;
+
+  #[test]
+  fn no_limit_ends_the_sleep_of_a_driver_while_a_time_is_ahead() {
+    let timed = Waits { user: false, until: Some(30 * DAY) };
+    let user = Waits { user: true, until: None };
+
+    assert!(timed.nap(None, 0).is_some(), "WAIT_TIMEOUT has passed");
+    assert!(Waits { user: true, ..timed }.nap(None, 0).is_some(), "WAIT_TIMEOUT has passed");
+    assert_eq!((user.nap(None, 0), user.nap(Some(WAIT_TIMEOUT), 0)), (None, Some(WAIT_TIMEOUT)));
+    assert_eq!(Waits::default().nap(Some(WAIT_TIMEOUT), 0), None);
+  }
+
+  #[test]
+  fn a_driver_looks_at_the_clock_once_a_minute_so_a_computer_that_slept_past_the_time_goes_on() {
+    let timed = Waits { user: false, until: Some(30 * DAY) };
+    let naps = [0, 29 * DAY, 30 * DAY - 5, 30 * DAY, 31 * DAY].map(|now| timed.nap(Some(WAIT_TIMEOUT), now));
+
+    let minute = Duration::from_secs(60);
+    assert_eq!(naps, [minute, minute, Duration::from_millis(5), Duration::ZERO, Duration::ZERO].map(Some));
+  }
+
+  #[test]
+  fn of_several_times_the_earliest_counts() {
+    let on = |stops: &[Stop]| stops.iter().map(Waits::on).fold(Waits::default(), Waits::with);
+
+    assert_eq!(on(&[Stop::Until(9), Stop::Asks, Stop::Until(4), Stop::Paused]), Waits { user: true, until: Some(4) });
+    assert_eq!(on(&[Stop::Paused, Stop::Complete]), Waits::default());
   }
 
   #[test]

@@ -47,8 +47,8 @@ impl<'a> Progression<'a> {
     Progression { saga, state }
   }
 
-  pub(crate) fn decide(&self) -> Decision {
-    next::decide(next::facts(self.saga, &self.state))
+  pub(crate) fn decide(&self, now: u64) -> Decision {
+    next::decide(next::facts(self.saga, &self.state, now))
   }
 
   pub(crate) fn apply(self, event: Event) -> anyhow::Result<Applied> {
@@ -139,13 +139,20 @@ fn answered(saga: &Saga, state: State, answer: Answer, cap: usize) -> Applied {
       not_yet(saga, state, why, &told, count)
     }
     Answer::Approve => {
-      let whens = saga.chapter[state.at(saga)].whens.len();
-      let mut state = progress::cleared(state);
-      state.active.iter_mut().for_each(|active| active.ask = active.ask.map(|ask| ask + 1).filter(|ask| *ask < whens));
-      let (state, events) = asked(saga, state);
+      let (state, events) = past_when(saga, state);
       Applied { events, ..silent(state) }
     }
   }
+}
+
+/// Past what stood before the step: on to the next such thing, or to the step itself.
+pub(crate) fn past_when(saga: &Saga, state: State) -> (State, Vec<String>) {
+  let chapter = saga.chapter.get(state.at(saga));
+  let mut state = progress::cleared(state);
+  for active in state.active.iter_mut() {
+    progress::ask_on(progress::whens_of(chapter), active);
+  }
+  asked(saga, state)
 }
 
 fn checked(saga: &Saga, mut state: State, answer: Answer, cap: usize) -> anyhow::Result<Applied> {

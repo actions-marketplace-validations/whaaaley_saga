@@ -341,6 +341,7 @@ The saga's tab under its name and the status bar at the left both say the same w
 | `Working on step <n>, 2m ago` | a robot in blue, still | the step is the agent's and its `<until>` in `saga status --worked` is still ahead. The time is since its `<at>`, and reads `just now` under a minute |
 | `Quiet for 3h` | a robot, muted | that `<until>` has passed. The time is since its `<at>` |
 | `On step <n>` | a robot, muted | the step is the agent's and no time for it has been read |
+| `Next at 09:00` | a green dot | the saga waits for a [`not_before`](sagas.md#not_before). On another day it reads `Next at Dec 28, 09:00` |
 | `Waits for you` | a clock in amber | the saga waits on you, whatever it asks |
 | `Paused` | two upright bars, muted | `saga stop` paused it |
 | `Stopped by you, 5m ago` | two upright bars, muted | you stopped it. Nothing about it is amber or red, since it neither asks nor is stuck |
@@ -397,6 +398,7 @@ A run is a chapter of the loop's saga in which a step has passed or been tried. 
 | Words | Icon | When |
 | --- | --- | --- |
 | `Waits since 15:09` | a green dot | a [`when`](sagas.md#when) runs and no step of its chapter has passed. The time is when its last run ended, or when it began before its first |
+| `Next at 09:00` | a green dot | the saga waits for a [`not_before`](sagas.md#not_before). On another day it reads `Next at Dec 28, 09:00` |
 | `Running for 4m` | a spinner | a run is under way. Under a minute it reads `Running` |
 | `Failed at 21:12`, in red | a red warning | a check or review of it failed, and saga stopped there for its agent |
 | `Not running` | two upright bars, muted | nothing runs it, though it waits for nobody, as after its process died |

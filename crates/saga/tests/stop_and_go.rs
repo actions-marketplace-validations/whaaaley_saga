@@ -2662,7 +2662,7 @@ mod a_when {
       (on(REVIEW), said("an agent_review")),
       (on(USER), said("a user_review")),
       (blank, String::from("step 1 of sagas/ship.toml: when must name a command\n")),
-      (fix, String::from("the fix `Fix it` in chapters/fix.toml holds when, which a fix does not take\n")),
+      (fix, String::from("the fix `Fix it` in chapters/fix.toml holds when or not_before, which a fix does not take\n")),
       (milestone, String::from("step 1 of sagas/ship.toml: a milestone entry holds only its label\n")),
     ] {
       assert_eq!(run.code, 2, "{}", run.text);
@@ -2683,6 +2683,392 @@ mod a_when {
 
     has(&project.saga(&["stop", "--saga", "ship"]).text, "Ship: ");
     has(&events(&project).join("\n"), "Check failed on step 1: when interrupted");
+  }
+}
+
+mod a_time_to_wait_for {
+  use super::*;
+
+  const FAR: &str = "2999-12-28 09:00";
+  const PAST: &str = "2020-12-28 09:00";
+
+  fn step(prompt: &str, more: &str, check: &str) -> String {
+    format!("\n[[step]]\nprompt = \"{}\"\n{}\ncheck = {}\n", prompt, more, check)
+  }
+
+  fn entry(id: &str, saga: &str, more: &str) -> String {
+    format!("\n[[step]]\nid = \"{}\"\nlabel = \"{}\"\nsaga = \"{}\"\n{}\n", id, id.to_uppercase(), saga, more)
+  }
+
+  fn until(time: &str) -> String {
+    format!("not_before = \"{}\"", time)
+  }
+
+  fn saga(steps: &[String]) -> String {
+    format!("version = 1\nname = \"Ship\"\n{}", steps.concat())
+  }
+
+  fn started(steps: &[String]) -> Project {
+    let project = Project::new();
+    project.start("ship", &saga(steps));
+    project
+  }
+
+  fn go(project: &Project) -> Run {
+    project.saga(&["go", "--saga", "ship"])
+  }
+
+  fn edited(project: &Project, from: &str, to: &str) {
+    let text = fs::read_to_string(project.root.join("sagas/ship.toml")).unwrap();
+    assert!(text.contains(from), "no {:?} in:\n{}", from, text);
+    project.write("sagas/ship.toml", &text.replace(from, to));
+  }
+
+  fn leaves(file: &str) -> String {
+    format!(r#"{{ gate = "command_succeed", run = "touch {}" }}"#, file)
+  }
+
+  fn ran(project: &Project, file: &str) -> bool {
+    project.root.join(file).exists()
+  }
+
+  #[test]
+  fn a_step_whose_time_is_ahead_stops_the_run_and_nobody_answers_it() {
+    let project = started(&[step("First", "", PASS), step("Second", &until(FAR), &leaves("second"))]);
+
+    let run = go(&project);
+    let again = project.saga(&["go"]);
+    let status = project.saga(&["status"]);
+
+    let block = [
+      "Ship: waiting at step 2 of 2",
+      "stop: waits until 2999-12-28 09:00",
+      "prompt: Second",
+      "check: command `touch second` must pass",
+      "",
+      "hint: saga goes on by itself then; to move it, edit not_before in the saga file",
+      "rule: never loosen a check, and leave saga accept and saga reject to the user",
+      "next: stop",
+      "",
+    ]
+    .join("\n");
+    assert_eq!(run.code, 0, "{}", run.text);
+    has(&run.text, "since your last answer:\n  passed 1. First\nstop: waits until 2999-12-28 09:00\n");
+    assert_eq!((again.code, again.text.as_str()), (0, block.as_str()));
+    assert_eq!((status.code, status.text), (1, block));
+    assert_eq!(project.state("ship"), "running");
+    assert!(!ran(&project, "second"));
+  }
+
+  #[test]
+  fn a_time_that_has_passed_holds_nothing_back() {
+    let project = started(&[step("First", &until(PAST), &leaves("first"))]);
+
+    let run = go(&project);
+
+    assert_eq!(run.code, 0, "{}", run.text);
+    has(&run.text, "passed step 1\n");
+    assert!(ran(&project, "first") && project.state("ship") == "complete");
+  }
+
+  // The zone puts the next minute of the local time five seconds from now, so the test needn't wait for one.
+  fn soon() -> (String, String, u64) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let at = now + 5;
+    let zone = format!("TST+0:00:{:02}", at % 60);
+    let either = format!("date -d @{at} '+%F %H:%M' 2>/dev/null || date -r {at} '+%F %H:%M'");
+    let date = Command::new("sh").env("TZ", &zone).args(["-c", &either]).output().unwrap();
+    (zone, String::from(String::from_utf8(date.stdout).unwrap().trim()), at)
+  }
+
+  #[test]
+  fn a_driver_waits_and_goes_on_by_itself_once_the_time_has_come() {
+    let project = started(&[step("First", &until(FAR), r#"{ gate = "command_succeed", run = "date +%s > first" }"#), step("Second", "", NEEDS_OK)]);
+    let (zone, time, at) = soon();
+    edited(&project, FAR, &time);
+
+    let driver = running(project.command(&["go", "--session", "s1"]).env("TZ", &zone));
+    let said = format!("waiting until {}\n", time);
+    assert!(eventually(|| driver.stdout.text().contains(&said)), "{}", driver.stdout.text());
+    let woken = finished(driver);
+
+    let ran = fs::read_to_string(project.root.join("first")).unwrap().trim().parse::<u64>().unwrap();
+    assert!(ran >= at, "ran at {} rather than {}", ran, at);
+    assert_eq!(woken.code, 2, "{}", woken.text);
+    has(&woken.text, "Ship: stopped at step 2 of 2, for the agent\n");
+    assert_eq!(woken.text.matches(&said).count(), 1, "{}", woken.text);
+    lacks(&woken.text, "waiting for the user");
+  }
+
+  #[test]
+  fn a_driver_that_waits_for_the_user_too_says_so() {
+    let project = started(&[step("First", &until(FAR), PASS)]);
+    project.start("other", &saga_of("Other", &[("Show it", USER)]));
+
+    let driver = project.spawn(&["go", "--session", "s1"]);
+
+    assert!(eventually(|| driver.stdout.text().contains("waiting for the user\n")), "{}", driver.stdout.text());
+    lacks(&driver.stdout.text(), "waiting until");
+  }
+
+  #[test]
+  fn a_pause_over_the_wait_is_lifted_and_the_wait_still_holds() {
+    let project = started(&[step("First", &until(FAR), &leaves("first"))]);
+    go(&project);
+
+    let paused = project.saga(&["stop", "--saga", "ship"]);
+    let (state, lifted) = (project.state("ship"), go(&project));
+
+    has(&paused.text, "Ship: paused at step 1 of 1\n");
+    assert_eq!((state.as_str(), lifted.code), ("paused", 0));
+    has(&lifted.text, "Ship: waiting at step 1 of 1\n");
+    assert!(!ran(&project, "first"));
+  }
+
+  #[test]
+  fn an_edit_moves_the_time_or_takes_it_away() {
+    for to in [until(PAST), String::new()] {
+      let project = started(&[step("First", &until(FAR), &leaves("first"))]);
+      go(&project);
+
+      edited(&project, &until(FAR), &until("2999-12-29 10:30"));
+      let later = go(&project);
+      edited(&project, &until("2999-12-29 10:30"), &to);
+      let now = go(&project);
+
+      has(&later.text, "stop: waits until 2999-12-29 10:30\n");
+      assert_eq!(now.code, 0, "{}", now.text);
+      assert!(ran(&project, "first"), "{}", now.text);
+    }
+  }
+
+  #[test]
+  fn a_step_that_has_begun_never_waits_again() {
+    let project = started(&[step("First", "label = \"One\"", NEEDS_OK)]);
+    assert_eq!(go(&project).code, 2);
+
+    edited(&project, "label = \"One\"", &format!("label = \"One\"\n{}", until(FAR)));
+    project.write("ok", "");
+    let run = go(&project);
+
+    assert_eq!(run.code, 0, "{}", run.text);
+    has(&run.text, "passed step 1\n");
+  }
+
+  #[test]
+  fn the_time_comes_first_and_the_when_beside_it_after() {
+    let when = "when = \"touch asked\"";
+    let project = started(&[step("First", &format!("{}\n{}", when, until(FAR)), PASS), step("Second", "", PASS)]);
+
+    let held = go(&project);
+    let asked = ran(&project, "asked");
+    edited(&project, &until(FAR), &until(PAST));
+    let run = go(&project);
+
+    has(&held.text, "stop: waits until 2999-12-28 09:00\n");
+    assert!(!asked && ran(&project, "asked"));
+    has(&run.text, "skipped step 1: nothing from: touch asked\n");
+  }
+
+  #[test]
+  fn a_when_that_failed_waits_for_a_time_added_to_it() {
+    let project = started(&[step("First", "when = \"touch asked; exit 1\"", PASS)]);
+    assert_eq!(go(&project).code, 2);
+    project.remove("asked");
+
+    edited(&project, "when = ", &format!("{}\nwhen = ", until(FAR)));
+    let held = go(&project);
+
+    assert_eq!(held.code, 0, "{}", held.text);
+    has(&held.text, "Ship: waiting at step 1 of 1\nstop: waits until 2999-12-28 09:00\n");
+    assert!(!ran(&project, "asked"));
+  }
+
+  #[test]
+  fn an_entry_holds_back_every_step_it_includes_until_the_later_time() {
+    let project = Project::new();
+    project.write("chapters/round.toml", &saga(&[step("Collect", &until("2998-01-01 08:00"), &leaves("one")), step("Write", "", &leaves("two"))]));
+    project.start("ship", &saga(&[entry("a", "round", &until(FAR))]));
+
+    let outer = go(&project);
+    edited(&project, &until(FAR), &until(PAST));
+    let inner = go(&project);
+
+    has(&outer.text, "Ship: waiting at step 1 of 2\nstop: waits until 2999-12-28 09:00\n");
+    has(&inner.text, "stop: waits until 2998-01-01 08:00\n");
+    assert!(!ran(&project, "one") && !ran(&project, "two"));
+  }
+
+  #[test]
+  fn an_entry_s_time_taken_away_once_it_has_passed_leaves_what_its_steps_ask_in_place() {
+    for (more, held) in [(until(FAR), "Ship: waiting at step 1 of 1\n"), (String::from("when = \"echo >> asked; test -f listed && cat listed\""), "stop: when failed: ")] {
+      for outer in [until(PAST), format!("{}\nwhen = \"echo yes\"", until(PAST))] {
+        let project = Project::new();
+        project.write("chapters/round.toml", &saga(&[step("Collect", &more, &leaves("one"))]));
+        project.start("ship", &saga(&[entry("a", "round", &outer)]));
+
+        let before = go(&project);
+        edited(&project, &outer, "");
+        let after = go(&project);
+
+        has(&before.text, held);
+        has(&after.text, held);
+        assert!(!ran(&project, "one"), "{}", after.text);
+      }
+    }
+  }
+
+  #[test]
+  fn a_time_taken_away_inside_an_entry_asks_nothing_of_it_again() {
+    let project = Project::new();
+    project.write("chapters/round.toml", &saga(&[step("Collect", &until(FAR), &leaves("one"))]));
+    project.start("ship", &saga(&[entry("a", "round", "when = \"echo yes | tee -a outer\"")]));
+
+    let held = go(&project);
+    project.write("chapters/round.toml", &saga(&[step("Collect", "", &leaves("one"))]));
+    let run = go(&project);
+
+    has(&held.text, "Ship: waiting at step 1 of 1\n");
+    assert_eq!((run.code, project.lines("outer")), (0, 1), "{}", run.text);
+    assert!(ran(&project, "one"));
+  }
+
+  #[test]
+  fn an_answered_when_taken_away_leaves_the_time_and_the_when_inside_it_to_come() {
+    let project = Project::new();
+    project.write("chapters/collect.toml", &saga(&[step("Collect", "when = \"touch inner\"", &leaves("one"))]));
+    project.write("chapters/round.toml", &saga(&[entry("b", "collect", &format!("{}\nwhen = \"echo yes | tee middle\"", until(FAR)))]));
+    project.start("ship", &saga(&[entry("a", "round", "when = \"echo yes\"")]));
+
+    let held = go(&project);
+    edited(&project, "when = \"echo yes\"", "");
+    let still = go(&project);
+    project.write("chapters/round.toml", &saga(&[entry("b", "collect", "when = \"echo yes | tee middle\"")]));
+    let asked = ran(&project, "inner");
+    let run = go(&project);
+
+    has(&held.text, "Ship: waiting at step 1 of 1\n");
+    has(&still.text, "Ship: waiting at step 1 of 1\n");
+    assert!(!asked && ran(&project, "middle") && ran(&project, "inner") && !ran(&project, "one"));
+    has(&run.text, "skipped step 1: nothing from: touch inner\n");
+  }
+
+  #[test]
+  fn an_outer_time_moved_one_file_inwards_leaves_the_innermost_one_to_wait_for() {
+    let project = Project::new();
+    project.write("chapters/collect.toml", &saga(&[step("Collect", &until(FAR), &leaves("one"))]));
+    project.write("chapters/round.toml", &saga(&[entry("b", "collect", "when = \"echo yes\"")]));
+    project.start("ship", &saga(&[entry("a", "round", &until(PAST))]));
+
+    let held = go(&project);
+    project.write("chapters/round.toml", &saga(&[entry("b", "collect", &format!("{}\nwhen = \"echo yes\"", until(PAST)))]));
+    edited(&project, &until(PAST), "");
+    let still = go(&project);
+
+    has(&held.text, "Ship: waiting at step 1 of 1\n");
+    has(&still.text, "Ship: waiting at step 1 of 1\n");
+    assert!(!ran(&project, "one"));
+  }
+
+  #[test]
+  fn a_time_and_a_when_still_count_wherever_an_edit_puts_them() {
+    for (more, held) in [(until(FAR), "Ship: waiting at step 1 of 1\n"), (String::from("when = \"test -f listed && cat listed\""), "stop: when failed: ")] {
+      let project = Project::new();
+      project.write("chapters/collect.toml", &saga(&[step("Collect", &more, &leaves("one"))]));
+      project.write("chapters/round.toml", &saga(&[entry("b", "collect", "")]));
+      project.start("ship", &saga(&[entry("a", "round", "when = \"echo yes | tee -a outer\"")]));
+
+      let first = go(&project);
+      edited(&project, "saga = \"round\"", "saga = \"collect\"");
+      let nearer = go(&project);
+      project.write("chapters/collect.toml", &saga(&[step("Collect", "", &leaves("one"))]));
+      project.write("chapters/round.toml", &saga(&[entry("b", "collect", &more)]));
+      edited(&project, "saga = \"collect\"", "saga = \"round\"");
+      let outside = go(&project);
+
+      for run in [first, nearer, outside] {
+        has(&run.text, held);
+      }
+      assert_eq!((ran(&project, "one"), project.lines("outer")), (false, 1));
+    }
+  }
+
+  #[test]
+  fn a_time_before_the_computer_s_first_second_has_passed_too() {
+    let project = started(&[step("First", &until("1960-01-01 00:00"), &leaves("first"))]);
+
+    let run = go(&project);
+
+    assert_eq!(run.code, 0, "{}", run.text);
+    assert!(ran(&project, "first"));
+  }
+
+  #[test]
+  fn a_time_the_clocks_skip_in_spring_is_refused() {
+    let project = Project::new();
+    let zone = "CST6CDT,M3.2.0,M11.1.0";
+    let start = |time: &str| {
+      project.write("sagas/ship.toml", &saga(&[step("First", &until(time), PASS)]));
+      Run::from(project.command(&["start", "ship"]).env("TZ", zone).output().unwrap())
+    };
+
+    let skipped = start("2027-03-14 02:30");
+    let after = start("2027-03-14 03:30");
+
+    assert_eq!((skipped.code, after.code), (2, 0), "{}{}", skipped.text, after.text);
+    has(&skipped.text, "step 1 of sagas/ship.toml: not_before must be a date and time such as 2026-12-28 09:00\n");
+  }
+
+  #[test]
+  fn a_sign_off_is_asked_and_a_review_starts_once_the_time_has_come() {
+    let project = started(&[step("Review it", &until(FAR), REVIEW), step("Show it", &until(FAR), USER)]);
+
+    go(&project);
+    let reviews = project.lines("reviews.txt");
+    edited(&project, &format!("{}\ncheck = {}", until(FAR), REVIEW), &format!("{}\ncheck = {}", until(PAST), REVIEW));
+    let held = go(&project);
+    let asked = project.requests();
+    edited(&project, &until(FAR), &until(PAST));
+    go(&project);
+
+    assert_eq!((reviews, project.lines("reviews.txt")), (0, 1));
+    has(&held.text, "Ship: waiting at step 2 of 2\n");
+    assert_eq!((asked, project.requests(), project.state("ship").as_str()), (0, 1, "user"));
+    let log = fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap();
+    assert_eq!(log.matches("Step 2 waits for the user: sign-off: Show it").count(), 1, "{}", log);
+  }
+
+  #[test]
+  fn a_time_saga_can_t_read_and_a_fix_with_one_are_refused() {
+    let refused = |text: &str| {
+      let project = Project::new();
+      project.write("chapters/fix.toml", &saga(&[step("Fix it", &until(FAR), PASS)]));
+      project.write("sagas/ship.toml", text);
+      let run = project.saga(&["start", "ship"]);
+      assert_eq!(run.code, 2, "{}", run.text);
+      run.text
+    };
+
+    for time in [
+      "",
+      "tomorrow",
+      "2026-12-28",
+      "2026-12-28T09:00",
+      "2026-12-28 9:00",
+      "2026-12-28 09:00:00",
+      "2026-02-30 09:00",
+      "2026-13-01 09:00",
+      "2026-12-28 24:00",
+      "2026-12-28 09:60",
+      "2026-12-2+ 09:00",
+    ] {
+      let said = refused(&saga(&[step("First", "", PASS), step("Second", &until(time), PASS)]));
+      has(&said, "step 2 of sagas/ship.toml: not_before must be a date and time such as 2026-12-28 09:00\n");
+    }
+    let fixing = refused(&saga(&[step("Review it", "on_dirty = \"fix\"", REVIEW)]));
+    has(&fixing, "the fix `Fix it` in chapters/fix.toml holds when or not_before, which a fix does not take\n");
+    let milestone = refused(&format!("{}{}", saga(&[format!("\n[[step]]\nmilestone = \"One\"\n{}\n", until(FAR))]), step("First", "", PASS)));
+    has(&milestone, "a milestone entry holds only its label\n");
   }
 }
 

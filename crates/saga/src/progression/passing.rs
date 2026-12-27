@@ -22,7 +22,7 @@ pub(crate) fn pass_answered(saga: &Saga, state: State) -> Applied {
 pub(crate) fn skip_active(saga: &Saga, mut state: State) -> Applied {
   let index = state.at(saga);
   let (id, inner) = (state.entry().unwrap_or_default(), state.inner().unwrap_or_default());
-  let (steps, run) = progress::pending(saga, &state).map_or((1, ""), |when| (when.steps, when.run.as_str()));
+  let (steps, run) = progress::pending(saga, &state).map_or((1, ""), |when| (when.steps, when.asks.run().unwrap_or_default()));
   let why = format!("nothing from: {}", run.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" "));
   state.skipped.extend((inner..inner + steps).map(|inner| Skip { id: id.clone(), inner, why: why.clone() }));
   let state = progress::past(saga, state, steps);

@@ -23,7 +23,7 @@ pub(crate) enum View {
 
 pub(crate) fn word(decision: &Decision) -> &'static str {
   match decision {
-    Decision::Ready(_) | Decision::InFlight => "running",
+    Decision::Ready(_) | Decision::InFlight | Decision::Stop(Stop::Until(_)) => "running",
     Decision::Stop(Stop::Asks) => "user",
     Decision::Stop(Stop::Held) => "held",
     Decision::Stop(Stop::Paused) => "paused",

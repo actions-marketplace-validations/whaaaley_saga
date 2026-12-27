@@ -243,6 +243,21 @@ rule: never loosen a check, and leave saga accept and saga reject to the user
 
 For example, `no saga is started; run saga start <saga>`, `search waits for the user: sign-off`, `a check of step 7 is running; wait for it to finish`, `a check cannot change a saga`.
 
+### 11. A step waits for its time
+
+A step with a [`not_before`](sagas.md#not_before) that is still ahead stops the run, and nobody answers it:
+
+```text
+Search: waiting at step 7 of 12
+stop: waits until 2026-12-28 09:00
+prompt: Implement saga search
+check: command `scripts/check test` must pass
+
+hint: saga goes on by itself then; to move it, edit not_before in the saga file
+rule: never loosen a check, and leave saga accept and saga reject to the user
+next: stop
+```
+
 ## The stop message
 
 `saga go` prints the block `saga status` prints for where the saga stopped, with the passes since the last answer under its first line:
@@ -356,7 +371,7 @@ Run by the window's `Run again`, never by an agent. It answers the stop of that 
 
 ### `saga go --session <id>`
 
-Run by the harness's Stop hook in the background. It drives the same way but answers no stop and lifts no pause. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `WAIT_TIMEOUT`.
+Run by the harness's Stop hook in the background. It drives the same way but answers no stop and lifts no pause. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `WAIT_TIMEOUT`. While one waits only for its time it prints `waiting until <time>`, and drives it then.
 It also drives the sagas the session owns in other projects. When one of those wakes it, `project: <folder>` comes first, and the agent runs that saga's commands in that folder.
 
 ```text

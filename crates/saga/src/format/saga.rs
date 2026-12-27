@@ -33,6 +33,7 @@ pub(crate) struct ChapterEntry {
   pub(crate) on_dirty: Option<String>,
   pub(crate) needs: Option<Vec<String>>,
   pub(crate) when: Option<String>,
+  pub(crate) not_before: Option<String>,
   #[serde(flatten)]
   pub(crate) texts: Texts,
 }
@@ -61,9 +62,35 @@ pub(crate) struct Chapter {
   pub(crate) whens: Vec<When>,
 }
 
+/// One thing that comes before a step begins, on its own entry or on one that includes it.
 pub(crate) struct When {
-  pub(crate) run: String,
+  pub(crate) asks: Asks,
   pub(crate) steps: usize,
+}
+
+#[derive(Clone)]
+pub(crate) enum Asks {
+  /// The epoch milliseconds to wait for.
+  Until(u64),
+  Run(String),
+}
+
+impl Asks {
+  /// What it asks, which says after an edit whether it was asked already, wherever it stands by then.
+  pub(crate) fn key(&self) -> String {
+    match self {
+      Asks::Until(at) => format!("not_before {}", at),
+      Asks::Run(run) => format!("when {}", run),
+    }
+  }
+
+  pub(crate) fn until(&self) -> Option<u64> {
+    if let Asks::Until(at) = self { Some(*at) } else { None }
+  }
+
+  pub(crate) fn run(&self) -> Option<&str> {
+    if let Asks::Run(run) = self { Some(run) } else { None }
+  }
 }
 
 pub(crate) struct Entry {

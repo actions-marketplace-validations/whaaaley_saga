@@ -168,6 +168,8 @@ stop: when failed: `find scr -newer "$SAGA_STATE"` exited with exit status: 1, e
 A skipped step is marked as skipped wherever saga shows it, with the reason, and never counts as passed.
 [docs/sagas.md](docs/sagas.md#when) says what `$SAGA_STATE` stands for here, and which steps can't take a `when`.
 
+Work that is due at a certain time takes a [`not_before`](docs/sagas.md#not_before), such as `not_before = "2026-12-28 09:00"`. Saga waits until then and goes on by itself.
+
 ### Let saga wake your agent
 
 The program that runs your agent, such as Claude Code, can run a command each time the agent stops, called a stop hook.

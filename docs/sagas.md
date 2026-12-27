@@ -281,10 +281,40 @@ Each of these exits 2, at `start` or at any later command:
 | --- | --- |
 | on an `agent_review` or `user_review` step | `step <n> of <path>: when is not allowed on an agent_review step: put it on the chapter`, naming the gate |
 | with no words | `step <n> of <path>: when must name a command` |
-| in a chapter that `on_dirty` names | ``the fix `<title>` in <path> holds when, which a fix does not take`` |
+| in a chapter that `on_dirty` names | ``the fix `<title>` in <path> holds when or not_before, which a fix does not take`` |
 
 So a review never drops out of a chapter whose work was done. It is skipped with its whole chapter, or not at all.
 No command takes a `when`, so an agent can't skip a step by asking.
+
+## `not_before`
+
+A step, or an entry that includes a saga, may hold `not_before`: a date and a time before which it doesn't begin.
+
+```toml
+[[step]]
+label = "Round 12"
+saga = "round"
+not_before = "2026-12-28 09:00"
+```
+
+The run stops there with `stop: waits until 2026-12-28 09:00`. Nobody answers that stop: once the time has come, the saga goes on by itself when a driver waits, as [`saga go --session`](commands.md#from-a-stop-hook-saga-go---session-id) does, and with the next `saga go` when none does.
+
+- The time is the computer's own local time, written as `date '+%F %H:%M'` prints it.
+- The wait may be of any length. No timeout counts while it lasts.
+- Saga reads the time from the file each time it looks. So a pause, a restart and a computer that slept change nothing: what counts is whether the time has come.
+- To move it, edit the file. An earlier time, or none, lets the saga go on at once.
+- An edit never drops a time that is still ahead, or asks an answered `when` again. Saga knows each by what it says and not by its place, so it may move to another entry or an included file. One that says something new is asked, until the step begins.
+- With a `when` beside it, saga waits first and runs the command after that.
+- On an entry that includes a saga it holds back that whole saga. An included file may hold one too, and the outermost is asked first.
+- A step that has begun never waits again, also when a time is added to it.
+- Unlike `when`, it may stand on an `agent_review` or `user_review` step, since it drops no work.
+
+Each of these exits 2, at `start` or at any later command:
+
+| `not_before` | Refused with |
+| --- | --- |
+| no such time, one the clocks skip in spring among them, or in another form | `step <n> of <path>: not_before must be a date and time such as 2026-12-28 09:00` |
+| in a chapter that `on_dirty` names | ``the fix `<title>` in <path> holds when or not_before, which a fix does not take`` |
 
 ## Including a saga
 

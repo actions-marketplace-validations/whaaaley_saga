@@ -209,6 +209,8 @@ fn everything_in_the_loops_bar_is_centered_top_and_bottom(cx: &mut TestAppContex
 #[gpui::test]
 fn a_loop_says_where_it_stands(cx: &mut TestAppContext) {
   let at = now();
+  let today = Moment::at(at).written();
+  let (day, _) = today.split_once(' ').unwrap();
   let refused = looped("refused", View::Refused(String::from("line 4")), &[]);
   let fresh = standing("fresh", "Fresh", "running step 1 of 2", "running: when\n");
   let reads = vec![
@@ -221,8 +223,11 @@ fn a_loop_says_where_it_stands(cx: &mut TestAppContext) {
     refused,
     running("runs", "Runs", MORNING, at - 4 * MINUTE),
     running("starts", "Starts", MORNING, at),
+    standing("timed", "Timed", "waiting at step 1 of 2", "stop: waits until 2020-12-08 09:05\n"),
+    standing("today", "Today", "waiting at step 1 of 2", &format!("stop: waits until {day} 03:07\n")),
+    standing("tonight", "Tonight", "waiting at step 1 of 2", &format!("stop: waits until {day} 21:52\n")),
   ];
-  let (_, cx) = window_of(2000., reads, cx);
+  let (_, cx) = window_of(3000., reads, cx);
 
   let first_wait = format!("Waits since {}", clock(MORNING));
   let failed_at = format!("Failed at {}", clock(at));
@@ -236,6 +241,9 @@ fn a_loop_says_where_it_stands(cx: &mut TestAppContext) {
     ("Runs", "Running for 4m"),
     ("Saga", "Waits for you"),
     ("Starts", "Running"),
+    ("Timed", "Next at Dec 8, 09:05"),
+    ("Today", "Next at 03:07"),
+    ("Tonight", "Next at 21:52"),
   ];
   for (index, (name, words)) in said.iter().enumerate() {
     drawn(cx, &format!("loop-{index} {name}: {words}"));

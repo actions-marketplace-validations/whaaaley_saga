@@ -13,12 +13,16 @@ pub(crate) enum Ready {
 pub(crate) enum Stop {
   Failed(String),
   Unmet(String),
-  Rejected { by_user: bool },
+  Rejected {
+    by_user: bool,
+  },
   Stuck(String),
   Asks,
   Held,
   Paused,
   Complete,
+  /// The epoch milliseconds a step waits for, which nobody answers.
+  Until(u64),
 }
 
 impl Stop {
@@ -28,6 +32,10 @@ impl Stop {
 
   pub(crate) fn asks(&self) -> bool {
     *self == Stop::Asks
+  }
+
+  pub(crate) fn until(&self) -> Option<u64> {
+    if let Stop::Until(at) = self { Some(*at) } else { None }
   }
 
   /// Whether only the user can move the saga on, by an answer or by letting it go on.
@@ -49,6 +57,7 @@ pub(crate) struct Facts<'a> {
   pub(crate) paused: bool,
   pub(crate) complete: bool,
   pub(crate) unmet: Option<String>,
+  pub(crate) until: Option<u64>,
   pub(crate) stopped: Option<&'a Stopped>,
   pub(crate) ready: Ready,
 }
@@ -62,8 +71,10 @@ fn ready(saga: &Saga, state: &State) -> Ready {
   }
 }
 
-pub(crate) fn facts<'a>(saga: &Saga, state: &'a State) -> Facts<'a> {
+pub(crate) fn facts<'a>(saga: &Saga, state: &'a State, now: u64) -> Facts<'a> {
+  let when = progress::pending(saga, state);
   let stopped = match state.stopped() {
+    _ if when.is_some_and(|when| when.asks.until().is_some()) => None,
     Some(Stopped::SignOff) if progress::stands_in(saga, state) => None,
     None if progress::asks_user(saga, state) => Some(&Stopped::SignOff),
     stopped => stopped,
@@ -74,6 +85,7 @@ pub(crate) fn facts<'a>(saga: &Saga, state: &'a State) -> Facts<'a> {
     paused: state.paused,
     complete: state.complete(),
     unmet: progress::unmet(saga, state),
+    until: when.and_then(|when| when.asks.until()).filter(|at| *at > now),
     stopped,
     ready: ready(saga, state),
   }
@@ -94,6 +106,9 @@ pub(crate) fn decide(facts: Facts) -> Decision {
   }
   if let Some(problem) = facts.unmet {
     return Decision::Stop(Stop::Unmet(problem));
+  }
+  if let Some(at) = facts.until {
+    return Decision::Stop(Stop::Until(at));
   }
   match facts.stopped {
     Some(Stopped::Failed { why }) => Decision::Stop(Stop::Failed(why.clone())),
@@ -197,6 +212,7 @@ mod tests {
       paused: false,
       complete: false,
       unmet: None,
+      until: None,
       stopped: None,
       ready: Ready::Check,
     }
@@ -217,6 +233,7 @@ mod tests {
       held: from < 5,
       paused: from < 6,
       unmet: (from < 7).then(|| String::from("entry b needs a")),
+      until: (from < 8).then_some(9),
       stopped: Some(&failed),
       ready: Ready::Review,
     };
@@ -226,7 +243,8 @@ mod tests {
     assert_eq!(decide(all(4)), Decision::Stop(Stop::Held));
     assert_eq!(decide(all(5)), Decision::Stop(Stop::Paused));
     assert_eq!(decide(all(6)), Decision::Stop(Stop::Unmet(String::from("entry b needs a"))));
-    assert_eq!(decide(all(7)), Decision::Stop(Stop::Failed(String::from("exit 1"))));
+    assert_eq!(decide(all(7)), Decision::Stop(Stop::Until(9)));
+    assert_eq!(decide(all(8)), Decision::Stop(Stop::Failed(String::from("exit 1"))));
   }
 
   #[test]

@@ -116,8 +116,12 @@ impl State {
 pub(crate) struct Active {
   pub(crate) entry: String,
   pub(crate) inner: usize,
+  /// The place of what a step asks before it begins, and nothing once it has begun.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) ask: Option<usize>,
+  /// What the step has asked, the one at `ask` last, so an edit neither drops nor repeats any of it.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) asked: Vec<String>,
   pub(crate) mark: Mark,
   #[serde(default, skip_serializing_if = "crate::progression::types::is_zero")]
   pub(crate) failures: usize,
