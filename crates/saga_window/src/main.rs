@@ -1540,13 +1540,21 @@ impl SagaWindow {
     let scroll = self.tab_scroll.following(shown.and_then(|index| Some((index, self.tabs.tabs.get(index)?))), window.current_view(), window, cx);
     let window = cx.entity();
     let shown_window = window.clone();
-    let on_show: Picked = Rc::new(move |index, _, cx| {
+    let row = self.tab_scroll.clone();
+    let on_show: Picked = Rc::new(move |index, window, cx| {
+      row.click(window);
       shown_window.update(cx, |this, cx| {
         this.show_tabs(SagaTabs { shown: index, ..this.tabs.clone() }, cx);
       })
     });
     let toggled_log = window.clone();
-    let on_close: Picked = Rc::new(move |index, _, cx| window.update(cx, |this, cx| this.close_tab(index, cx)));
+    let (row, show_instead) = (self.tab_scroll.clone(), on_show.clone());
+    let on_close: Picked = Rc::new(move |index, drawn_in, cx| {
+      if row.rests(drawn_in) {
+        return show_instead(index, drawn_in, cx);
+      }
+      window.update(cx, |this, cx| this.close_tab(index, cx));
+    });
     let log = SidebarToggle {
       open: self.on_log,
       on_toggle: Rc::new(move |_, cx| toggled_log.update(cx, |this, cx| this.toggle_log(cx))),

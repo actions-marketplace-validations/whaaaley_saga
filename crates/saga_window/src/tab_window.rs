@@ -354,3 +354,85 @@ fn the_wheel_moves_the_row_both_ways_and_a_row_moved_by_hand_stays(cx: &mut Test
     }
   }
 }
+
+fn x_that_slides_under_a_click_on(clicked: usize, window: &Entity<SagaWindow>, cx: &mut VisualTestContext) -> Option<(Point<Pixels>, usize)> {
+  show(window, 0, cx);
+  pass(cx, 300);
+  let edge = TABS.view(cx).1;
+  let words = drawn(cx, &format!("tab-words-{clicked}"));
+  show(window, clicked, cx);
+  pass(cx, 300);
+  let slid = (0..12).map(|index| (drawn(cx, &format!("close-{index}")).center(), index)).find(|(close, _)| words.contains(close) && close.x < edge);
+  show(window, 0, cx);
+  pass(cx, 300);
+  slid
+}
+
+#[gpui::test]
+fn a_second_click_at_one_place_shows_the_tab_whose_x_slid_there(cx: &mut TestAppContext) {
+  let (mut its_own, mut another) = (0, 0);
+  for width in (0..10).map(|step| 860. + 15. * step as f32) {
+    let row = Row { width, ..TABS };
+    let (window, cx) = row.opened(cx);
+    let last = row.last_whole(cx);
+    for clicked in [last, last + 1] {
+      let Some((at, slid)) = x_that_slides_under_a_click_on(clicked, &window, cx) else { continue };
+      *(if slid == clicked { &mut its_own } else { &mut another }) += 1;
+      cx.simulate_mouse_move(at, None, Modifiers::none());
+      press(cx, at);
+      pass(cx, 300);
+      assert_eq!(shown(&window, cx), NAMES[clicked]);
+      press(cx, at);
+      pass(cx, 300);
+      assert_eq!((shown(&window, cx).as_str(), count(&window, cx)), (NAMES[slid], 12), "{clicked} at {width}");
+    }
+  }
+  assert!(its_own > 0 && another > 0, "{its_own} {another}");
+}
+
+fn names(window: &Entity<SagaWindow>, cx: &mut VisualTestContext) -> Vec<String> {
+  window.read_with(cx, |window, _| window.tabs.tabs.iter().map(|tab| tab.saga.clone()).collect())
+}
+
+#[gpui::test]
+fn an_x_that_slid_under_the_mouse_closes_its_tab_once_the_mouse_has_moved(cx: &mut TestAppContext) {
+  let mut tried = 0;
+  for width in (0..10).map(|step| 860. + 15. * step as f32) {
+    let row = Row { width, ..TABS };
+    let (window, cx) = row.opened(cx);
+    let last = row.last_whole(cx);
+    let Some((clicked, (at, slid))) = [last, last + 1].into_iter().find_map(|clicked| Some((clicked, x_that_slides_under_a_click_on(clicked, &window, cx)?))) else {
+      continue;
+    };
+    tried += 1;
+    press(cx, at);
+    pass(cx, 300);
+    assert_eq!(shown(&window, cx), NAMES[clicked]);
+    let away = [point(px(12.), px(0.)), point(px(0.), px(300.))][tried % 2];
+    for to in [at + away, at] {
+      cx.simulate_mouse_move(to, None, Modifiers::none());
+    }
+    let mut left = names(&window, cx);
+    assert_eq!(left.remove(slid), NAMES[slid]);
+    press(cx, at);
+    pass(cx, 300);
+    assert_eq!(names(&window, cx), left, "{width}");
+  }
+  assert!(tried > 1);
+}
+
+#[gpui::test]
+fn presses_on_one_x_after_another_at_one_place_close_the_tab_under_the_mouse_each(cx: &mut TestAppContext) {
+  for first in [0, 2] {
+    let (window, cx) = TABS.opened(cx);
+    let at = drawn(cx, &format!("close-{first}")).center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    let mut left = names(&window, cx);
+    for _ in 0..3 {
+      left.remove(first);
+      press(cx, at);
+      pass(cx, 300);
+      assert_eq!(names(&window, cx), left, "from {first}");
+    }
+  }
+}

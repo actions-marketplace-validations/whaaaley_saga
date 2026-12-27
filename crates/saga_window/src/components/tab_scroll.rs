@@ -1,8 +1,8 @@
 use crate::animation;
 use crate::components::scroll_fade::FADE_DISTANCE;
 use crate::tabs::SagaTab;
-use gpui::{AnyElement, App, Bounds, Div, EntityId, InteractiveElement, MouseDownEvent, ParentElement, Pixels, Point, ScrollHandle, Window, div, point, px};
-use std::cell::RefCell;
+use gpui::{AnyElement, App, Bounds, DispatchPhase, Div, EntityId, InteractiveElement, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, ScrollHandle, Styled, Window, canvas, div, point, px};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,11 @@ pub struct TabScroll {
   handle: ScrollHandle,
   placed: Rc<RefCell<Option<Placed>>>,
   slide: Rc<RefCell<Option<Slide>>>,
+  clicked: Rc<Cell<Option<Point<Pixels>>>>,
+}
+
+fn at_rest(pointer: Point<Pixels>, since: Point<Pixels>) -> bool {
+  (pointer - since).magnitude() < f64::from(AT_REST)
 }
 
 /// How far a row scrolls so that the stretch from one place to another is in view, moving as little as it can.
@@ -66,13 +71,26 @@ impl TabScroll {
       let Some(pointer) = slide.as_ref().map(|slide| slide.pointer).filter(|_| row.handle.bounds().contains(&event.position)) else {
         return;
       };
-      if (event.position - pointer).magnitude() < f64::from(AT_REST) {
+      if at_rest(event.position, pointer) {
         cx.stop_propagation();
       } else {
         slide.take();
       }
     };
-    div().capture_any_mouse_down(pressed).child(bar)
+    let clicked = self.clicked.clone();
+    let moved = move |event: &MouseMoveEvent, _: DispatchPhase, _: &mut Window, _: &mut App| clicked.set(clicked.get().filter(|at| at_rest(event.position, *at)));
+    let anywhere = canvas(|_, _, _| (), move |_, (), window, _| window.on_mouse_event(moved)).absolute().size_0();
+    div().capture_any_mouse_down(pressed).child(bar).child(anywhere)
+  }
+
+  /// Remembers where a tab was clicked, until the mouse moves on.
+  pub fn click(&self, window: &Window) {
+    self.clicked.set(Some(window.mouse_position()));
+  }
+
+  /// Whether the mouse still rests where a tab was clicked, so that what it points at now has slid there.
+  pub fn rests(&self, window: &Window) -> bool {
+    self.clicked.get().is_some_and(|at| at_rest(window.mouse_position(), at))
   }
 
   fn scrolled(&self) -> f32 {

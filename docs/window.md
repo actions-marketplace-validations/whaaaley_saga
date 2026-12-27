@@ -344,6 +344,7 @@ The saga's tab under its name, its newest line in the log at the right, and the 
 - Once a tab is shown, by a click, a key or the switcher, the bar slides until it and the tabs on both sides of it are whole in view, so click after click reaches the last one. Where both sides don't fit, the one at the nearer edge does. At either end of the row nothing moves further. The bar does the same, at once and without a slide, when the shown tab moves or changes its width, or the bar does.
 - The slide takes `SLIDE`, 180ms, in `crates/saga_window/src/components/tab_scroll.rs`. Where the desktop asks for less motion, which the window reads as it starts, the bar jumps instead.
 - Another tab shown during a slide starts the next one from where the bar is. A press on a moving bar stops it, so a press lands on what stood under the pointer. A press with the pointer where it was as the slide began does nothing until the slide ends, since what slid under it isn't what you pressed.
+- After a click on a tab the X of another one can come to rest under the pointer. Until the mouse moves, a press there shows that tab instead of closing it, so clicks at one place go from tab to tab. Presses on an X close one tab after another as before.
 - The wheel moves the bar, up and down as well as sideways, and ends a slide. A bar you moved stays until another tab is shown, or the shown one or the bar changes its size.
 - The bar keeps 8px on every side of its 32px tabs. In a tab and in `Log`, 6px stand before the icon, as above and below it, and 12px between it and the words.
 
