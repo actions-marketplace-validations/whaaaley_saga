@@ -199,6 +199,7 @@ pub(crate) fn cleared(mut state: State) -> State {
     active.rejected = 0;
     active.fixing = None;
     active.stopped = None;
+    active.failed = None;
     active.findings = Vec::new();
     active.judged = Judged::default();
   }
@@ -333,6 +334,7 @@ pub(crate) fn mark(saga: &Saga, id: &str, inner: usize, fixing: Option<usize>) -
 
 pub(crate) fn on_fix(saga: &Saga, active: &mut Active, fixing: Option<usize>) {
   active.fixing = fixing;
+  active.failed = None;
   active.mark = mark(saga, &active.entry, active.inner, fixing);
 }
 

@@ -38,6 +38,7 @@ pub(crate) struct BuildBrief {
   pub(crate) prompt: String,
   pub(crate) chapter: Option<String>,
   pub(crate) check: String,
+  pub(crate) failed: Option<String>,
   pub(crate) decisions: Option<Vec<String>>,
   pub(crate) fixes: Vec<String>,
 }
@@ -166,7 +167,7 @@ fn block(shown: &Block) -> Vec<String> {
   lines.extend(shown.running.iter().map(|gate| format!("running: {}", gate)));
   lines.extend(shown.stop.iter().map(|stop| format!("stop: {}", stop)));
   if !shown.output.is_empty() {
-    lines.extend(shown.output[shown.output.len().saturating_sub(SHOWN_LINES)..].iter().map(|line| format!("  {}", line)));
+    lines.extend(last_shown(&shown.output).iter().map(|line| format!("  {}", line)));
     lines.extend((!shown.unlogged).then(|| String::from("  (full output in the agent log and the window's sidebar)")));
   }
   lines.extend(shown.id.iter().map(|id| format!("id: {}", id)));
@@ -187,10 +188,20 @@ fn block(shown: &Block) -> Vec<String> {
   lines
 }
 
+fn last_shown(lines: &[String]) -> &[String] {
+  &lines[lines.len().saturating_sub(SHOWN_LINES)..]
+}
+
 fn build_brief(brief: &BuildBrief) -> Vec<String> {
   let mut lines = vec![format!("Build step {} of the saga {}: {}", brief.step, brief.saga, brief.prompt)];
   lines.extend(brief.chapter.iter().map(|label| format!("Its chapter: {}", label)));
   lines.push(format!("It passes once this check holds: {}", brief.check));
+  if let Some(why) = &brief.failed {
+    let (reason, printed) = why.split_once('\n').unwrap_or((why, ""));
+    let printed: Vec<String> = printed.lines().map(String::from).collect();
+    lines.push(format!("Its last build failed: {}", reason));
+    lines.extend_from_slice(last_shown(&printed));
+  }
   if let Some(decisions) = &brief.decisions {
     lines.push(String::from("Settled decisions the work follows:"));
     lines.extend(decisions.iter().cloned());
@@ -358,6 +369,7 @@ mod tests {
       prompt: String::from("Implement search"),
       chapter: Some(String::from("search")),
       check: String::from("command `scripts/check test` must pass"),
+      failed: Some(String::from("builder timed out")),
       decisions: Some(vec![String::from("- Searches match labels")]),
       fixes: vec![String::from("1. src/search.rs:41: empty query")],
     });
@@ -368,12 +380,31 @@ mod tests {
         "Build step 7 of the saga Search: Implement search",
         "Its chapter: search",
         "It passes once this check holds: command `scripts/check test` must pass",
+        "Its last build failed: builder timed out",
         "Settled decisions the work follows:",
         "- Searches match labels",
         "Findings to fix:",
         "1. src/search.rs:41: empty query",
       ])
     );
+  }
+
+  #[test]
+  fn a_build_brief_holds_the_last_lines_of_a_long_failure() {
+    let printed: Vec<String> = (1..=100).map(|number| format!("line {}", number)).collect();
+    let brief = build_brief(&BuildBrief {
+      step: 1,
+      saga: String::from("Search"),
+      prompt: String::from("Implement search"),
+      chapter: None,
+      check: String::from("command `true` must pass"),
+      failed: Some(format!("printed other output\n{}", printed.join("\n"))),
+      decisions: None,
+      fixes: Vec::new(),
+    });
+
+    assert_eq!(brief[2], "Its last build failed: printed other output");
+    assert_eq!(brief[3..], printed[60..]);
   }
 
   #[test]

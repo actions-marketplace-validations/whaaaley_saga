@@ -24,7 +24,7 @@ pub(crate) fn builder_of(path: &Path, read: &std::io::Result<String>) -> anyhow:
   review::hook_of(path, read, crate::config::WRITE)?.ok_or_else(|| anyhow::anyhow!("no write hook set: add saga.hooks.write to {}", path.display()))
 }
 
-pub(crate) fn brief(saga: &Saga, at: usize, working: &Chapter, fixed: &[String]) -> String {
+pub(crate) fn brief(saga: &Saga, at: usize, working: &Chapter, failed: Option<&str>, fixed: &[String]) -> String {
   let entry = saga.entries.iter().find(|entry| entry.first <= at && at < entry.first + entry.count);
   message::text(&Message::BuildBrief(BuildBrief {
     step: at + 1,
@@ -32,6 +32,7 @@ pub(crate) fn brief(saga: &Saga, at: usize, working: &Chapter, fixed: &[String])
     prompt: working.prompt.clone(),
     chapter: entry.and_then(|entry| entry.group.clone()),
     check: router::describe(&working.check, false),
+    failed: failed.map(String::from),
     decisions: std::fs::read_to_string(".saga/decisions.md").ok().map(|decisions| decisions.lines().map(String::from).collect()),
     fixes: fixed.to_vec(),
   }))
@@ -56,7 +57,7 @@ pub(crate) fn prepare(saga: &Saga, state: &State) -> anyhow::Result<Option<Prepa
   let builder = builder_of(&path, &read)?;
   let numbered = state.findings().iter().enumerate().filter(|(_, finding)| state.fixing().is_some() && !finding.answered);
   let fixed: Vec<String> = numbered.map(|(index, finding)| format!("{}. {}", index + 1, finding.text)).collect();
-  let brief = brief(saga, state.at(saga), working, &fixed);
+  let brief = brief(saga, state.at(saga), working, state.failed(), &fixed);
   let prepared = Prepared {
     builder,
     brief,

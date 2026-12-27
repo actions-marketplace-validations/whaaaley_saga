@@ -11315,6 +11315,43 @@ mod agent_log {
   }
 
   #[test]
+  fn a_builder_reads_why_the_last_build_of_its_step_failed_until_the_check_passes() {
+    let step = |prompt: &str, check: &str| format!("[[step]]\nprompt = \"{prompt}\"\ncheck = {{ gate = \"agent_build\", run = \"{check}\" }}\n\n");
+    let steps = [step("Write it", "echo wrong quote $(ls | grep -c '^brief'); test -f brief4.txt"), step("Write more", "test -f brief5.txt")].concat();
+    let project = started(&format!("version = 1\nname = \"Built\"\n\n{steps}"), "built");
+    let keep = "cat > brief$(($(ls | grep -c '^brief') + 1)).txt";
+    project.write_config(&serde_json::json!({ "saga": { "round_cap": 2, "hooks": { "write": keep } } }).to_string());
+
+    let codes = [(); 4].map(|()| project.saga(&["go"]).code);
+    let told = |number: usize| {
+      let brief = project.read(&format!("brief{number}.txt"));
+      let quotes: Vec<String> = brief.lines().filter(|line| line.starts_with("wrong quote")).map(String::from).collect();
+      (brief.contains("Its last build failed: exit status: 1, expected 0\n"), quotes)
+    };
+    let last = |failure: usize| (true, vec![format!("wrong quote {failure}")]);
+
+    assert_eq!(codes, [2, 2, 2, 0]);
+    assert_eq!([1, 2, 3, 4, 5].map(told), [(false, vec![]), last(1), last(2), last(3), (false, vec![])]);
+  }
+
+  #[test]
+  fn a_first_builder_hears_nothing_of_a_failure_that_was_no_build() {
+    let saga = |lines: &str| format!("version = 1\nname = \"Built\"\n\n[[step]]\nid = \"a\"\nprompt = \"Write it\"\n{lines}\n");
+    let build = r#"check = { gate = "agent_build", run = "true" }"#;
+    for before in [r#"check = { gate = "command_succeed", run = "false" }"#, &format!("when = \"exit 3\"\n{build}")] {
+      let project = started(&saga(before), "built");
+      project.write_config(&serde_json::json!({ "saga": { "hooks": { "write": "cat > brief.txt" } } }).to_string());
+      let failed = project.saga(&["go"]);
+      project.write("sagas/built.toml", &saga(build));
+
+      let run = project.saga(&["go"]);
+
+      assert_eq!((failed.code, run.code), (2, 0), "{} {}", failed.text, run.text);
+      assert!(!project.read("brief.txt").contains("last build failed"), "{}", project.read("brief.txt"));
+    }
+  }
+
+  #[test]
   fn a_first_check_after_a_file_gate_keeps_its_log() {
     let project = Project::new();
     project.write("made.txt", "made\n");

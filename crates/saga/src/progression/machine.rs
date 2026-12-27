@@ -164,6 +164,9 @@ fn checked(saga: &Saga, mut state: State, answer: Answer, cap: usize) -> anyhow:
     Settled::Pass => moved(saga, passing::pass_active(saga, state)),
     Settled::Cap | Settled::Fail | Settled::Escalate => {
       let told = told(saga, &state, &why);
+      let working = state.fixing().and_then(|fix| chapter.steps.get(fix)).unwrap_or(chapter);
+      let built = matches!(working.check, Check::Build { .. });
+      state.active.iter_mut().for_each(|active| active.failed = built.then(|| why.clone()));
       not_yet(saga, state, why, &told, count)
     }
   })

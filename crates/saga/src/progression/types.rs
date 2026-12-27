@@ -83,6 +83,10 @@ impl State {
     self.active.as_ref().and_then(|active| active.stopped.as_ref())
   }
 
+  pub(crate) fn failed(&self) -> Option<&str> {
+    self.active.as_ref().and_then(|active| active.failed.as_deref())
+  }
+
   pub(crate) fn left(&self) -> Option<&str> {
     self.active.as_ref().and_then(|active| active.left.as_deref()).filter(|why| !why.is_empty())
   }
@@ -123,6 +127,9 @@ pub(crate) struct Active {
   pub(crate) fixing: Option<usize>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) stopped: Option<Stopped>,
+  /// Why the step's last build failed, kept once the saga goes on, so the next builder hears it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) failed: Option<String>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub(crate) findings: Vec<Finding>,
   #[serde(default, skip_serializing_if = "Judged::is_empty")]

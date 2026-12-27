@@ -642,6 +642,7 @@ unlock id: <id>
 Build step 8 of the saga Search: Implement saga search
 Its chapter: <label>
 It passes once this check holds: command `scripts/check lint && scripts/check test` must pass
+Its last build failed: <the reason, with the lines the check printed>
 Settled decisions the work follows:
 <each line of .saga/decisions.md>
 Findings to fix:
