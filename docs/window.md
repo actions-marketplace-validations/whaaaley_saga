@@ -120,7 +120,7 @@ A picture named `.saga/design/<name>.png` is the design that part was built to.
 
 ### Adding to the window used last
 
-- `saga window -a [<project>...]` sends its projects to the window that had the keyboard focus last, whichever projects that window was opened on. No project named means the current directory. It exits 0 once the window has added them.
+- `saga window -a [<project>...]` sends its projects to the window that had the keyboard focus last, whichever projects that window was opened on. No project named means the current directory. It exits 0 once the window has added them. Sent quickly one after the other, each opens its tab, and the last one sent is shown.
 - The window shows the tab of the first project sent that has one, opening the tab again when you had closed it. When none has a started saga, the view stays as it is, and a tab comes once a saga starts there.
 - The window is not brought to the front: a program on Wayland can't raise another program's window.
 - A project the window already watches is not added twice.

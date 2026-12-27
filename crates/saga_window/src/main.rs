@@ -1504,7 +1504,7 @@ impl SagaWindow {
     for asked in asked {
       self.all |= asked.all;
       if asked.add {
-        self.adding.clone_from(&asked.projects);
+        self.adding.splice(..0, asked.projects.iter().cloned());
         reread.extend(asked.projects.iter().cloned());
       }
       self.projects = socket::with_requested(&self.projects, asked.projects);

@@ -630,6 +630,53 @@ fn a_window_a_project_is_added_to_shows_its_tab_once_it_is_read(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn each_project_sent_quickly_after_another_opens_its_closed_tab_and_the_last_is_shown(cx: &mut TestAppContext) {
+  let (window, cx) = opened(1000., SETTLED, cx);
+  let projects: Vec<PathBuf> = ["/p", "/q", "/r", "/s", "/t", "/u", "/v", "/w"].iter().map(PathBuf::from).collect();
+  let listed = |project: &PathBuf| {
+    let saga = Listed {
+      name: String::from("csv"),
+      lifecycle: Lifecycle::Running,
+      run: 1,
+    };
+    (project.clone(), Ok(vec![(saga, running("CSV export: values that hold a comma"), SignOffs::default())]))
+  };
+  let land = |read: &[PathBuf], cx: &mut VisualTestContext| {
+    let results = read.iter().map(listed).collect();
+    window.update(cx, |window, cx| window.polled((results, Vec::new()), projects.clone(), 0, cx));
+    settle(cx);
+  };
+  let send = |project: &PathBuf| saga_format::launch::asked(&saga_format::launch::add_bytes(std::slice::from_ref(project)));
+  let sent = &projects[1..];
+  window.update(cx, |window, _| {
+    window.projects = projects.clone();
+    window.layout.closed = sent
+      .iter()
+      .map(|project| {
+        (
+          SagaTab {
+            project: project.clone(),
+            saga: String::from("csv"),
+          },
+          1,
+        )
+      })
+      .collect();
+  });
+  land(&projects, cx);
+  assert_eq!(window.read_with(cx, |window, _| window.tabs.tabs.len()), 1);
+
+  window.update(cx, |window, _| window.take_asked(vec![send(&sent[0]), send(&sent[1])]));
+  land(&projects[..1], cx);
+  sent[2..].iter().for_each(|project| drop(window.update(cx, |window, _| window.take_asked(vec![send(project)]))));
+  land(&projects, cx);
+
+  let (tabs, closed) = window.read_with(cx, |window, _| (window.tabs.clone(), window.layout.closed.len()));
+  assert_eq!((tabs.tabs.len(), closed), (8, 0));
+  assert_eq!(tabs.tabs[tabs.shown].project, projects[7]);
+}
+
+#[gpui::test]
 fn a_project_added_to_the_window_that_has_it_is_read_again(cx: &mut TestAppContext) {
   let (window, cx) = opened(1000., SETTLED, cx);
   window.update(cx, |window, _| window.projects = vec![project()]);
