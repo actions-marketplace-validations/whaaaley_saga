@@ -5,6 +5,7 @@ use crate::output::message::{self, Block, Guide, Message};
 use crate::output::print::{self, Shown};
 use crate::output::texts::NO_SAGA;
 use crate::progression::machine::{self, Decision, Stop};
+use crate::progression::point;
 use crate::progression::types::State;
 use crate::requests::question;
 use crate::state::{history, owners, store};
@@ -52,6 +53,29 @@ pub(crate) fn stop(chosen: Option<String>, by_user: bool) -> Outcome {
   };
   let guide: Option<Guide> = block.guide;
   print::print_block(Block { first, guide, ..Block::default() });
+  Ok(0)
+}
+
+/// Sets, moves or takes away the chapter after which the saga pauses by itself.
+pub(crate) fn after(chosen: Option<String>, chapter: &str, by_user: bool) -> Outcome {
+  let name = named(chosen)?;
+  let _lock = store::lock()?;
+  edit::keep(&name)?;
+  let (saga, state) = store::load(&name)?;
+  anyhow::ensure!(!state.complete(), "{} is complete", name);
+  let (state, event, said) = match chapter {
+    "none" => {
+      let (state, event) = point::taken_away(state, by_user)?;
+      (state, event, String::from("no pause point"))
+    }
+    _ => {
+      let (state, point, event) = point::set(&name, &saga, state, chapter, by_user)?;
+      (state, event, format!("pauses after chapter {}, step {}: {}", point.chapter, point.step, point.label))
+    }
+  };
+  history::record(&event.into_iter().collect::<Vec<_>>());
+  store::write_state(&name, &state)?;
+  message::print(&Message::Line(format!("{}: {}", saga.name, said)));
   Ok(0)
 }
 

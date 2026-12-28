@@ -1,4 +1,5 @@
 use crate::components::fade::{self, Fill};
+use crate::components::header::TITLE_LEAST;
 use crate::components::moving;
 use crate::components::scroll::Scroll;
 use crate::components::{chapter_row, section_heading};
@@ -112,7 +113,7 @@ pub fn loop_page(page: LoopPage, list: &RunsList) -> AnyElement {
   let known = format!("loop-last-good {good}");
   let title = div()
     .flex_1()
-    .min_w(px(0.))
+    .min_w(px(TITLE_LEAST))
     .flex()
     .flex_col()
     .child(div().debug_selector(move || said).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color)).child(words))
@@ -133,7 +134,7 @@ pub fn loop_page(page: LoopPage, list: &RunsList) -> AnyElement {
     .pt(px(16.))
     .pb(px(EDGE))
     .child(title)
-    .children(button.map(|button| div().flex_none().child(button)));
+    .children(button.map(|button| div().flex_shrink(1.).min_w(px(0.)).child(button)));
   let fact = div()
     .flex_none()
     .flex()

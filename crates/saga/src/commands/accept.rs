@@ -47,7 +47,8 @@ fn answer(question: &Question, reply: Reply) -> anyhow::Result<()> {
   if let Some(index) = machine::passed_by(&saga, &before, &applied.state) {
     signed::keep(name, &saga, &applied.state, index);
   }
-  history::record(&applied.events);
+  let paused = machine::pause_event(&saga, &applied.state).filter(|_| !before.paused && before.held.is_none());
+  history::record(&applied.events.into_iter().chain(paused).collect::<Vec<_>>());
   store::write_state(name, &applied.state)?;
   if !applied.line.is_empty() {
     message::print(&Message::Line(applied.line));

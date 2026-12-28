@@ -85,6 +85,7 @@ mod progression {
   pub(crate) mod machine;
   mod next;
   mod passing;
+  pub(crate) mod point;
   mod progress;
   pub(crate) mod run;
   pub(crate) mod session;
@@ -107,7 +108,7 @@ const FORMS: [&str; 26] = [
   "go [--saga <name>] [--session <id>]",
   "go --saga <name> --carry-on",
   "go --saga <name> --run <id>",
-  "stop [--saga <name>] [--hold]",
+  "stop [--saga <name>] [--hold] [--after <chapter>|none]",
   "resume [--saga <name>]",
   "accept [--id <id>]",
   "reject [--id <id>] <reason>",
@@ -221,6 +222,8 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     },
     ["stop"] => stop::stop(chosen, false),
     ["stop", "--hold"] => stop::stop(chosen, true),
+    ["stop", "--after", chapter] => stop::after(chosen, chapter, false),
+    ["stop", "--hold", "--after", chapter] => stop::after(chosen, chapter, true),
     ["resume"] => stop::resume(chosen),
     ["accept"] if bare => accept::accept(None),
     ["accept", "--id", id] if bare => accept::accept(Some(id)),

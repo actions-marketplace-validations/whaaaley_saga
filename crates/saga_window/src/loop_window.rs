@@ -12,10 +12,17 @@ use std::time::Duration;
 const MINUTE: u64 = 60_000;
 
 pub(crate) struct Read {
-  saga: &'static str,
-  view: View,
-  sign_offs: SignOffs,
-  events: Vec<(u64, String)>,
+  pub(crate) saga: &'static str,
+  pub(crate) view: View,
+  pub(crate) sign_offs: SignOffs,
+  pub(crate) events: Vec<(u64, String)>,
+}
+
+pub(crate) fn plain(saga: &'static str, steps: &str, current: &str) -> Read {
+  Read {
+    sign_offs: SignOffs::default(),
+    ..looped(saga, view(steps, current), &[])
+  }
 }
 
 fn view(steps: &str, current: &str) -> View {
@@ -469,7 +476,7 @@ fn a_loop_whose_project_can_t_be_read_keeps_its_place(cx: &mut TestAppContext) {
   assert!(!draws(cx, "loops-bar"));
 }
 
-fn wait_for(cx: &mut VisualTestContext, mut met: impl FnMut(&mut VisualTestContext) -> bool) {
+pub(crate) fn wait_for(cx: &mut VisualTestContext, mut met: impl FnMut(&mut VisualTestContext) -> bool) {
   let not_yet = |_: &i32| {
     std::thread::sleep(Duration::from_millis(25));
     settle(cx);
@@ -488,7 +495,7 @@ fn failed_loop<'a>(cx: &'a mut TestAppContext, folder: &str, answer: &str) -> (E
   (window, cx, folder)
 }
 
-fn said(folder: &Path) -> Vec<String> {
+pub(crate) fn said(folder: &Path) -> Vec<String> {
   let said = std::fs::read_to_string(folder.join("said")).unwrap_or_default();
   said.lines().filter(|line| line.starts_with("go ") || line.starts_with("stop ")).map(String::from).collect()
 }

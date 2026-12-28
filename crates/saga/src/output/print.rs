@@ -4,6 +4,7 @@ use crate::gates::{outcome, router};
 use crate::output::message::{self, Block, Guide, Message};
 use crate::output::texts::{ASKED_HINT, COMPLETE_HINT};
 use crate::progression::machine::{self, Decision, Stop};
+use crate::progression::point;
 use crate::progression::types::{Judged, Refused, Reply, State, Stopped};
 use crate::requests::question::{self, Question};
 use crate::state::store;
@@ -191,6 +192,7 @@ impl Shown<'_> {
       id: seen.question.as_ref().map(|question| question.id.clone()),
       detail: seen.question.iter().flat_map(|question| question.detail.lines()).map(String::from).collect(),
       meanwhile: self.meanwhile(),
+      pause_point: self.pause_point(),
       prompt: working.map(|chapter| chapter.prompt.clone()),
       check: working.map(|chapter| router::describe(&chapter.check, chapter.by_user)),
       findings: findings.map(|(index, finding)| (index + 1, finding.text.clone())).collect(),
@@ -198,6 +200,11 @@ impl Shown<'_> {
       guide,
       ..Block::default()
     })
+  }
+
+  fn pause_point(&self) -> Option<String> {
+    let point = point::standing(self.saga, self.state.point.as_ref()?)?;
+    Some(format!("after chapter {}, step {}", point.chapter, point.step))
   }
 
   fn meanwhile(&self) -> Option<String> {

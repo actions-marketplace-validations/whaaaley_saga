@@ -94,6 +94,8 @@ pub(crate) fn events_after(name: &str, state: &State, after: usize) -> anyhow::R
   Ok(found)
 }
 
+pub(crate) const SAGA_COMPLETE: &str = "Saga complete";
+
 pub(crate) fn passed_events(saga: &Saga, index: usize, after: &State) -> Vec<String> {
   let passed = format!("Step {} passed: {}", index + 1, saga.chapter[index].title);
   std::iter::once(passed).chain(ended_events(saga, index, after)).collect()
@@ -116,7 +118,7 @@ fn ended_events(saga: &Saga, index: usize, after: &State) -> Vec<String> {
     events.extend(milestone_passed(saga, place, after));
   }
   if after.complete() {
-    events.push(String::from("Saga complete"));
+    events.push(String::from(SAGA_COMPLETE));
   }
   events
 }

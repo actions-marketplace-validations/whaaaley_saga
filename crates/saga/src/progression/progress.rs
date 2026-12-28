@@ -1,6 +1,6 @@
 use crate::format::saga::{Chapter, Entry, Saga, When};
-use crate::progression::editing;
 use crate::progression::types::{Active, Aside, Attempt, Began, Finding, Gate, Judged, Kept, KeptFix, Mark, Passed, Rounds, State};
+use crate::progression::{editing, point};
 use crate::requests::pin;
 use lib::process::Identity;
 use std::mem::take;
@@ -278,10 +278,11 @@ pub(crate) fn aside(state: &State) -> Option<&Active> {
   state.aside.as_ref().map(|aside| &aside.active)
 }
 
-/// The first chapter after `past` that says itself what it needs, all of it passed. One that says nothing waits for the chapter above it.
+/// The first chapter after `past` and before the pause point that says itself what it needs, all of it passed. One that says nothing waits for the chapter above it.
 fn free(saga: &Saga, state: &State, past: &str) -> Option<usize> {
   let at = saga.entries.iter().position(|entry| entry.id == past)?;
-  let opens = |entry: &Entry| entry.written && !is_worked_past(state, &entry.id) && entry.needs.iter().all(|need| is_worked_past(state, need));
+  let limit = point::limit(saga, state);
+  let opens = |entry: &Entry| entry.first < limit && entry.written && !is_worked_past(state, &entry.id) && entry.needs.iter().all(|need| is_worked_past(state, need));
   saga.entries[at + 1..].iter().position(opens).map(|after| at + 1 + after)
 }
 

@@ -155,7 +155,10 @@ fn saga_header(saga: &Saga) -> AnyElement {
 }
 
 fn held_header(saga: &Saga, label: Option<&str>) -> AnyElement {
-  let hold = label.map(|label| hold_button::hold_button(String::from(label), false, |_, _| {}));
+  let hold = label.and_then(|label| {
+    let pause = hold_button::pause_button(String::from("Pauses after chapter 3"), true, false, |_, _| {});
+    hold_button::buttons([Some(hold_button::hold_button(String::from(label), false, |_, _| {})), Some(pause)])
+  });
   header::header(&saga.status, saga.state, TabState::Running, hold).into_any_element()
 }
 
@@ -202,6 +205,7 @@ fn drawn(rows: &[ListRow], columns: Columns) -> Drawn {
     fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
     opened: HashSet::new(),
     open: unopened(),
+    pauses: None,
   }
 }
 

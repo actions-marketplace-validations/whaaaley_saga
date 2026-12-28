@@ -219,6 +219,7 @@ pub(crate) fn asked_view(chapters: Vec<ChapterLine>) -> View {
     chapters,
     milestones: Vec::new(),
     kinds: Vec::new(),
+    pauses: None,
   });
   View::Saga {
     status,

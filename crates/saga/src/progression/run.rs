@@ -20,7 +20,8 @@ pub(crate) trait Driver {
   fn wait(&mut self);
   fn act(&mut self, ready: Ready) -> anyhow::Result<Acted>;
   fn answer(&mut self) -> anyhow::Result<Option<Acted>>;
-  fn lift(&mut self) -> anyhow::Result<()>;
+  /// Lets a paused saga go on, and answers whether it did.
+  fn lift(&mut self) -> anyhow::Result<bool>;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -64,7 +65,11 @@ impl<'a, D: Driver> Run<'a, D> {
           self.queue(acted);
         }
       }
-      Decision::Stop(Stop::Paused) if first && self.mode == Mode::Named => self.driver.lift()?,
+      Decision::Stop(Stop::Paused) if first && self.mode == Mode::Named => {
+        if !self.driver.lift()? {
+          self.queued.push_back(Step::Stopped(Stop::Paused));
+        }
+      }
       Decision::Stop(stop) if first && stop.asks() && self.mode == Mode::Named => self.queued.push_back(Step::Refused(stop)),
       Decision::Stop(stop) => self.queued.push_back(Step::Stopped(stop)),
       Decision::InFlight => self.driver.wait(),
@@ -133,9 +138,9 @@ mod tests {
       self.acts.push(String::from("answer"));
       Ok(None)
     }
-    fn lift(&mut self) -> anyhow::Result<()> {
+    fn lift(&mut self) -> anyhow::Result<bool> {
       self.acts.push(String::from("lift"));
-      Ok(())
+      Ok(true)
     }
   }
 

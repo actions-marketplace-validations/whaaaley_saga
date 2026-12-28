@@ -8,6 +8,7 @@ pub(crate) use crate::progression::editing::{shared_edit, take, taken};
 use crate::progression::next::{self, Count, Settled, Verdict};
 pub(crate) use crate::progression::next::{Decision, Ready, Stop};
 use crate::progression::passing;
+use crate::progression::point;
 use crate::progression::progress;
 pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, why_skipped, with_attempt, with_phase, without_attempt};
 use crate::progression::types::{Active, Aside, Attempt, Reply, State, Stopped};
@@ -77,8 +78,15 @@ fn silent(state: State) -> Applied {
 }
 
 fn moved(saga: &Saga, passed: Applied) -> Applied {
-  let (state, asks) = asked(saga, passed.state);
-  let events = passed.events.into_iter().chain(asks).collect();
+  let (state, reached) = point::looked_at(saga, passed.state);
+  let mut events = passed.events;
+  let end = if state.complete() { events.len().saturating_sub(1) } else { events.len() };
+  events.splice(end..end, reached);
+  if state.paused || state.held.is_some() {
+    return Applied { state, events, ..passed };
+  }
+  let (state, asks) = asked(saga, state);
+  events.extend(asks);
   Applied { state, events, ..passed }
 }
 
@@ -193,7 +201,9 @@ pub(crate) fn asked(saga: &Saga, state: State) -> (State, Vec<String>) {
 pub(crate) fn past_question(saga: &Saga, state: &State) -> anyhow::Result<Option<Applied>> {
   if let Some(reply) = state.reply.clone() {
     let state = State { reply: None, ..state.clone() };
-    return Progression::new(saga, state).apply(Event::from(reply)).map(Some);
+    let mut applied = Progression::new(saga, state).apply(Event::from(reply))?;
+    applied.events.extend(pause_event(saga, &applied.state));
+    return Ok(Some(applied));
   }
   let asking = state.at(saga) + 1;
   Ok(progress::go_past(saga, state.clone()).map(|state| {

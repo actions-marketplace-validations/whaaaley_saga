@@ -321,7 +321,7 @@ To approve edits to certain files, such as a saga's own TOML, [set up countersig
 | `saga status` | prints the step each saga is at |
 | `saga status --costs` | lists what costs the most time, tokens, CPU and memory, across all your projects |
 | `saga go` | runs every gate it can, until one needs the agent or you |
-| `saga stop` | pauses a saga until `saga go --saga <name>` |
+| `saga stop` | pauses a saga until `saga go --saga <name>`, or with `--after <chapter>` once that chapter is done |
 | `saga lint <saga>` | names checks that could pass without the work being done, and edits that would break a run |
 | `saga end --reason <text> <name>` | finishes a saga for good, keeping its record |
 | `saga restore <name>` | brings an ended saga back |

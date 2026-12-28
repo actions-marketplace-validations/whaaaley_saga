@@ -17,6 +17,8 @@ pub(crate) trait Gates {
   type Guard;
   fn lock(&self) -> anyhow::Result<Self::Guard>;
   fn load(&self, name: &str) -> anyhow::Result<(Saga, State)>;
+  /// Whether the last load itself paused the saga, by an edit it took.
+  fn just_paused(&self) -> bool;
   fn wait(&self, guard: Self::Guard, name: &str);
   fn check(&self, guard: Self::Guard, name: &str, saga: &Saga, state: State, manner: Manner) -> anyhow::Result<(String, Option<usize>)>;
   fn review(&self, guard: Self::Guard, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed>;
@@ -149,10 +151,14 @@ impl<G: Gates> Driver for Live<'_, G> {
     if reviews { self.review(taken).map(Some) } else { self.check(taken, true).map(Some) }
   }
 
-  fn lift(&mut self) -> anyhow::Result<()> {
+  fn lift(&mut self) -> anyhow::Result<bool> {
+    if self.gates.just_paused() {
+      return Ok(false);
+    }
     let (guard, saga, state) = self.taken()?;
     let resumed = format!("Resumed at step {}", state.at(&saga) + 1);
-    self.gates.write(guard, self.name, machine::paused(state, false), vec![resumed])
+    self.gates.write(guard, self.name, machine::paused(state, false), vec![resumed])?;
+    Ok(true)
   }
 }
 
@@ -183,6 +189,7 @@ mod tests {
     next: RefCell<usize>,
     log: RefCell<Vec<String>>,
     passes: bool,
+    just_paused: bool,
   }
 
   fn begun(check: &str) -> State {
@@ -197,6 +204,7 @@ mod tests {
         next: RefCell::new(0),
         log: RefCell::new(Vec::new()),
         passes,
+        just_paused: false,
       }
     }
 
@@ -214,6 +222,10 @@ mod tests {
 
   impl Gates for Fake {
     type Guard = usize;
+
+    fn just_paused(&self) -> bool {
+      self.just_paused
+    }
     fn lock(&self) -> anyhow::Result<usize> {
       let guard = *self.next.borrow() + 1;
       *self.next.borrow_mut() = guard;
@@ -338,13 +350,26 @@ mod tests {
   }
 
   #[test]
+  fn a_pause_the_load_itself_made_stays() {
+    let fake = Fake { just_paused: true, ..Fake::new(CHECK, true) };
+    *fake.state.borrow_mut() = machine::paused(begun(CHECK), true);
+
+    let mut live = Live::new(&fake, "drive");
+    let steps: Vec<Step> = Run::new(&mut live, Mode::Named).collect::<anyhow::Result<_>>().unwrap();
+
+    assert_eq!(steps, [Step::Stopped(Stop::Paused)]);
+    assert!(live.decided.is_some());
+    assert!(fake.state.borrow().paused);
+  }
+
+  #[test]
   fn lifting_a_pause_writes_the_state_without_it() {
     let fake = Fake::new(CHECK, true);
     *fake.state.borrow_mut() = machine::paused(begun(CHECK), true);
     let mut live = Live::new(&fake, "drive");
 
     assert_eq!(live.decide().unwrap(), Decision::Stop(Stop::Paused));
-    live.lift().unwrap();
+    assert!(live.lift().unwrap());
 
     assert!(!fake.state.borrow().paused);
     assert_eq!(fake.log.borrow()[1], "write 1 [\"Resumed at step 1\"]");

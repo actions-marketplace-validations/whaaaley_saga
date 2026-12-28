@@ -147,24 +147,28 @@ pub fn preview_header(status: &Status, eyebrow: String) -> impl IntoElement {
 
 const TITLE_LINE: f32 = 28.;
 
+pub const TITLE_LEAST: f32 = 72.;
+
 fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), going: TabState, hold: Option<AnyElement>) -> impl IntoElement {
   let complete = word == header_state(Lifecycle::Complete).0;
   let state = div().text_color(rgb(color)).child(word);
   let name = chapter_row::clipped(status.name.clone(), rgb(BACKGROUND));
+  let eyebrow = div().debug_selector(|| String::from("eyebrow")).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(MUTED)).child(eyebrow);
   let title = div()
     .flex_1()
-    .min_w(px(0.))
-    .flex()
-    .flex_col()
-    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(MUTED)).child(eyebrow))
+    .min_w(px(TITLE_LEAST))
     .child(div().text_size(px(22.)).line_height(px(TITLE_LINE)).font_weight(FontWeight::SEMIBOLD).debug_selector(|| String::from("title")).child(name));
   let side = div()
     .debug_selector(|| String::from("state"))
-    .flex_none()
+    .flex_shrink(1.)
+    .min_w(px(0.))
     .whitespace_nowrap()
     .flex()
+    .flex_wrap()
+    .justify_end()
     .items_center()
-    .gap_4()
+    .gap_x_4()
+    .gap_y_2()
     .child(state.text_size(px(12.)).font_weight(FontWeight::SEMIBOLD))
     .children(hold);
   div()
@@ -174,7 +178,7 @@ fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), 
     .px(px(EDGE))
     .pt(px(16.))
     .pb(px(20.))
-    .child(div().flex().justify_between().items_end().gap_4().child(title).child(side))
+    .child(div().flex().flex_col().child(eyebrow).child(div().flex().justify_between().items_end().gap_4().child(title).child(side)))
     .child(segments(status, complete, going))
 }
 

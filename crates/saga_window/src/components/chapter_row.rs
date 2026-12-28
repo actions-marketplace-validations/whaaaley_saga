@@ -11,7 +11,7 @@ use crate::components::sign_off::SignOffButtons;
 use crate::components::tabs;
 use crate::components::tabs::TabState;
 use crate::icons;
-use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
+use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, PAUSE_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
 use crate::list_rows::{Header, ListRow, Need, NeedState, Skips};
 use crate::parse;
 use crate::parse::{ChapterLine, Label, Mark, Ran, Step, StepLabel};
@@ -27,6 +27,16 @@ pub type Pick = Rc<dyn Fn(usize, bool, &mut gpui::Window, &mut gpui::App)>;
 pub type Fold = Rc<dyn Fn((usize, usize), &mut gpui::Window, &mut gpui::App)>;
 
 pub type Glide = Rc<dyn Fn(Row, &mut gpui::Window, &mut gpui::App)>;
+
+/// Sets the pause point after the chapter with this number, or takes it away.
+pub type Pause = Rc<dyn Fn(Option<usize>, &mut gpui::Window, &mut gpui::App)>;
+
+#[derive(Clone)]
+pub struct Pauses {
+  pub set: Option<usize>,
+  pub busy: bool,
+  pub press: Pause,
+}
 
 const CHAPTER_INDENT: f32 = 24.;
 
@@ -292,10 +302,11 @@ fn heading_block(text: AnyElement, gap: f32) -> Div {
   div().px(px(EDGE)).pt(px(gap)).pb_1().child(text)
 }
 
-fn header(header: &Header, heading: Heading, glide: &Glide) -> AnyElement {
+fn header(header: &Header, heading: Heading, glide: &Glide, pauses: Option<&Pauses>) -> AnyElement {
   let color = heading_color(heading, &header.state);
   let gap = if heading == Heading::Milestone { HEADING_GAP * 2. } else { HEADING_GAP };
-  heading_block(header_text(header, heading, color, glide), gap).text_color(color).into_any_element()
+  let pause = pauses.filter(|_| heading == Heading::Chapter && !header.state.past()).map(|pauses| pause_icon(header.number, pauses));
+  heading_block(header_text(header, heading, color, glide, pause), gap).text_color(color).into_any_element()
 }
 
 #[derive(Debug, PartialEq)]
@@ -340,13 +351,16 @@ fn need_dot(color: u32, filled: bool) -> Div {
   if filled { dot.bg(rgb(color)) } else { dot }
 }
 
-struct NeedCard(Vec<(String, u32)>);
+struct HoverCard {
+  name: String,
+  lines: Vec<(String, u32)>,
+}
 
-impl gpui::Render for NeedCard {
+impl gpui::Render for HoverCard {
   fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-    let lines = self.0.iter().map(|(line, color)| div().max_w(px(NEED_CARD_WIDTH - 20.)).text_color(rgb(*color)).child(line.clone()));
+    let lines = self.lines.iter().map(|(line, color)| div().max_w(px(NEED_CARD_WIDTH - 20.)).text_color(rgb(*color)).child(line.clone()));
     div()
-      .debug_selector(|| String::from("need-card"))
+      .debug_selector(|| self.name.clone())
       .max_w(px(NEED_CARD_WIDTH))
       .flex()
       .flex_col()
@@ -361,6 +375,31 @@ impl gpui::Render for NeedCard {
       .text_size(px(12.))
       .children(lines)
   }
+}
+
+fn hover_card(name: &str, lines: Vec<(String, u32)>, cx: &mut gpui::App) -> gpui::AnyView {
+  let name = String::from(name);
+  gpui::AppContext::new(cx, |_| HoverCard { name, lines }).into()
+}
+
+const PAUSE_HERE: &str = "Pause after this one";
+
+const PAUSES_HERE: &str = "Pauses after this";
+
+fn pause_icon(chapter: usize, pauses: &Pauses) -> AnyElement {
+  let chosen = pauses.set == Some(chapter);
+  let name = format!("pause-after-{chapter}");
+  let glyph = icons::icon(PAUSE_PATH, SMALL_ICON).text_color(rgb(if chosen { BLUE } else { MUTED }));
+  let mut icon = div().id(SharedString::from(name.clone())).debug_selector(move || name).flex_none().pl_3().child(glyph);
+  if !chosen {
+    icon = icon.tooltip(|_, cx| hover_card(&format!("pause-after-words {PAUSE_HERE}"), vec![(String::from(PAUSE_HERE), TEXT)], cx));
+  }
+  if !pauses.busy {
+    let (press, after) = (pauses.press.clone(), (!chosen).then_some(chapter));
+    icon = icon.cursor_pointer().on_click(move |_, window, cx| press(after, window, cx));
+  }
+  let words = chosen.then(|| div().debug_selector(move || format!("pauses-after-{chapter} {PAUSES_HERE}")).flex_none().pl_3().text_color(rgb(BLUE)).child(PAUSES_HERE));
+  div().flex_none().flex().items_center().children(words).child(icon).into_any_element()
 }
 
 fn need_chip(header: usize, at: usize, need: &Need, glide: &Glide) -> AnyElement {
@@ -383,7 +422,7 @@ fn need_chip(header: usize, at: usize, need: &Need, glide: &Glide) -> AnyElement
     .hover(|style| style.underline())
     .child(need_dot(color, need.state == NeedState::Passed))
     .child(chip_text(need))
-    .tooltip(move |_, cx| gpui::AppContext::new(cx, |_| NeedCard(card.clone())).into());
+    .tooltip(move |_, cx| hover_card("need-card", card.clone(), cx));
   match need.target {
     Some(target) => {
       let glide = glide.clone();
@@ -423,12 +462,12 @@ fn needs_aside(header: &Header, glide: &Glide) -> Option<AnyElement> {
   Some(shown.pl_3().into_any_element())
 }
 
-fn header_text(header: &Header, heading: Heading, color: Rgba, glide: &Glide) -> AnyElement {
+fn header_text(header: &Header, heading: Heading, color: Rgba, glide: &Glide, pause: Option<AnyElement>) -> AnyElement {
   let title = match heading {
     Heading::Chapter => format!("Chapter {}", header.number),
     Heading::Milestone => format!("Milestone {}", header.number),
   };
-  let kicker = section_heading::section_heading(&title, header.kind.as_ref().map(section_heading::Aside::Kind), needs_aside(header, glide), header.began, color, rgb(MUTED));
+  let kicker = section_heading::section_heading(&title, header.kind.as_ref().map(section_heading::Aside::Kind), needs_aside(header, glide), header.began, color, rgb(MUTED)).children(pause);
   let label = div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(header.label.clone());
   div().flex().flex_col().gap_1().child(kicker).child(label).into_any_element()
 }
@@ -445,6 +484,7 @@ pub struct Drawn {
   pub fold: Fold,
   pub opened: HashSet<TextAt>,
   pub open: long_text::Open,
+  pub pauses: Option<Pauses>,
 }
 
 fn skipped_row(skips: &Skips, inset: f32, fold: &Fold) -> AnyElement {
@@ -471,8 +511,8 @@ pub fn list_row(row: &ListRow, drawing: &Drawn, pick: &Pick) -> AnyElement {
   let (buttons, chaptered, columns) = (&drawing.buttons, drawing.chaptered, drawing.columns);
   let indent = step_indent(chaptered, columns);
   let drawn = match row {
-    ListRow::Milestone(milestone) => self::header(milestone, Heading::Milestone, &drawing.glide),
-    ListRow::Header(chapter) => self::header(chapter, Heading::Chapter, &drawing.glide),
+    ListRow::Milestone(milestone) => self::header(milestone, Heading::Milestone, &drawing.glide, None),
+    ListRow::Header(chapter) => self::header(chapter, Heading::Chapter, &drawing.glide, drawing.pauses.as_ref()),
     ListRow::Step(chapter) => {
       let (number, ran, pick) = (chapter.number, ran(chapter), pick.clone());
       let at = TextAt::List(number);
@@ -602,7 +642,7 @@ mod tests {
           };
           let tops = self.0.clone();
           let marker = canvas(move |bounds, _, _| tops.borrow_mut().push(f32::from(bounds.top())), |_, _, _, _| {}).h(px(1.)).w_full();
-          column = column.child(div().h(px(100.)).child(marker)).child(header(&named, heading, &unglided()));
+          column = column.child(div().h(px(100.)).child(marker)).child(header(&named, heading, &unglided(), None));
         }
         column
       }
@@ -687,6 +727,7 @@ mod tests {
           fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
           opened: HashSet::new(),
           open: Rc::new(|_: TextAt, _: &mut gpui::Window, _: &mut gpui::App| {}),
+          pauses: None,
         };
         let pick: Pick = Rc::new(|_, _, _, _| {});
         *self.0.borrow_mut() = rows.len();
@@ -718,6 +759,7 @@ mod tests {
       fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
       opened: HashSet::new(),
       open: Rc::new(|_: TextAt, _: &mut gpui::Window, _: &mut gpui::App| {}),
+      pauses: None,
     };
     let pick: Pick = Rc::new(|_, _, _, _| {});
     let cx = cx.add_empty_window();
@@ -852,7 +894,7 @@ mod tests {
 
   impl gpui::Render for Heading4 {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-      div().size_full().child(header(&self.0, Heading::Chapter, &unglided()))
+      div().size_full().child(header(&self.0, Heading::Chapter, &unglided(), None))
     }
   }
 

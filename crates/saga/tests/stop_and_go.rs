@@ -1635,6 +1635,437 @@ mod stopped_by_the_user {
   }
 }
 
+mod a_pause_point {
+  use super::*;
+
+  const RAN: &str = r#"{ gate = "command_succeed", run = "echo run >> runs.txt" }"#;
+  const TAKEN: &str = "the user set the pause point; only they change it, in the window\n";
+
+  // One entry of the saga file: a label begins a chapter, and an entry without one belongs to the chapter before it.
+  fn entry(id: &str, label: Option<&str>, more: &str, check: &str) -> String {
+    let label = label.map_or(String::new(), |label| format!("label = \"{}\"\n", label));
+    format!("\n[[step]]\nid = \"{}\"\n{}{}prompt = \"Work {}\"\ncheck = {}\n", id, label, more, id, check)
+  }
+
+  fn plain(id: &str, label: &str) -> String {
+    entry(id, Some(label), "", RAN)
+  }
+
+  fn text(entries: &[String]) -> String {
+    format!("version = 1\nname = \"Ship\"\n{}", entries.concat())
+  }
+
+  fn started(entries: &[String]) -> Project {
+    let project = Project::new();
+    project.start("ship", &text(entries));
+    project
+  }
+
+  // Chapter 1 holds steps 1 and 2, chapter 2 step 3 and chapter 3 step 4.
+  fn three() -> Vec<String> {
+    vec![plain("build", "Build"), entry("prove", None, "", RAN), plain("dock", "Dock"), plain("sail", "Sail")]
+  }
+
+  fn after(project: &Project, chapter: &str) -> Run {
+    project.saga(&["stop", "--saga", "ship", "--after", chapter])
+  }
+
+  fn by_user(project: &Project, chapter: &str) -> Run {
+    project.saga(&["stop", "--hold", "--saga", "ship", "--after", chapter])
+  }
+
+  fn edited(project: &Project, entries: &[String]) {
+    project.write("sagas/ship.toml", &text(entries));
+  }
+
+  fn events(project: &Project) -> Vec<String> {
+    let history = fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap_or_default();
+    history.lines().filter_map(|line| line.splitn(4, ' ').nth(3)).map(String::from).collect()
+  }
+
+  fn points(project: &Project) -> Vec<String> {
+    events(project).into_iter().filter(|event| event.starts_with("Pause point ")).collect()
+  }
+
+  fn stands(project: &Project, state: &str, runs: usize) {
+    assert_eq!((project.state("ship").as_str(), project.lines("runs.txt")), (state, runs), "{}", project.status("ship"));
+  }
+
+  #[test]
+  fn the_saga_pauses_behind_the_last_step_of_the_chapter_and_goes_on_when_named() {
+    let project = started(&three());
+
+    let set = after(&project, "1");
+    let status = project.status("ship");
+    let steps = project.saga(&["status", "--steps"]);
+    let go = project.saga(&["go"]);
+
+    assert_eq!((set.code, set.text.as_str()), (0, "Ship: pauses after chapter 1, step 2: Build\n"));
+    has(&status, "pause point: after chapter 1, step 2\nprompt: Work build\n");
+    assert_eq!(steps.text.matches("    pauses\n").count(), 1);
+    has(&steps.text, "    pauses\n  active  1. Work build\n");
+    assert_eq!(go.code, 0, "{}", go.text);
+    has(&go.text, "Ship: paused at step 3 of 4\n");
+    lacks(&go.text, "pause point: ");
+    stands(&project, "paused", 2);
+
+    let bare = project.saga(&["go"]);
+    stands(&project, "paused", 2);
+    let named = project.saga(&["go", "--saga", "ship"]);
+
+    has(&bare.text, "Ship: paused at step 3 of 4\n");
+    has(&named.text, "Ship: complete\n");
+    stands(&project, "complete", 4);
+  }
+
+  #[test]
+  fn it_pauses_one_run_of_the_stop_hook_too() {
+    let project = started(&three());
+    after(&project, "2");
+
+    let session = finished(project.spawn(&["go", "--session", "s1"]));
+
+    assert_eq!(session.code, 0, "{}", session.text);
+    stands(&project, "paused", 3);
+  }
+
+  #[test]
+  fn the_user_s_point_ends_in_their_own_stop_and_no_agent_changes_it() {
+    let project = started(&three());
+
+    let set = by_user(&project, "1");
+    let refused = [after(&project, "2"), after(&project, "none")];
+    let go = project.saga(&["go"]);
+    let agent = project.saga(&["go", "--saga", "ship"]);
+    stands(&project, "held", 2);
+    project.saga(&["resume"]);
+    project.saga(&["go"]);
+
+    assert_eq!((set.code, set.text.as_str()), (0, "Ship: pauses after chapter 1, step 2: Build\n"));
+    for refused in refused {
+      assert_eq!(refused.code, 2, "{}", refused.text);
+      has(&refused.text, TAKEN);
+    }
+    has(&go.text, "Ship: stopped by the user at step 3 of 4\n");
+    has(&agent.text, "Ship: stopped by the user at step 3 of 4\n");
+    stands(&project, "complete", 4);
+  }
+
+  #[test]
+  fn the_user_moves_and_takes_away_a_point_whoever_set_it() {
+    let project = started(&three());
+    after(&project, "1");
+
+    let moved = by_user(&project, "2");
+    let taken = by_user(&project, "none");
+    let again = by_user(&project, "none");
+    project.saga(&["go"]);
+
+    assert_eq!(moved.text, "Ship: pauses after chapter 2, step 3: Dock\n");
+    for none in [taken, again] {
+      assert_eq!((none.code, none.text.as_str()), (0, "Ship: no pause point\n"));
+    }
+    stands(&project, "complete", 4);
+    assert_eq!(points(&project), ["Pause point after chapter 1, step 2: Build", "Pause point after chapter 2, step 3: Dock", "Pause point taken away"]);
+  }
+
+  #[test]
+  fn an_agent_moves_and_takes_away_its_own_point() {
+    let project = started(&three());
+    after(&project, "1");
+
+    let moved = after(&project, "2");
+    let taken = after(&project, "none");
+    let go = project.saga(&["go"]);
+
+    assert_eq!((moved.code, moved.text.as_str()), (0, "Ship: pauses after chapter 2, step 3: Dock\n"));
+    assert_eq!((taken.code, taken.text.as_str()), (0, "Ship: no pause point\n"));
+    has(&go.text, "Ship: complete\n");
+    stands(&project, "complete", 4);
+    assert_eq!(points(&project), ["Pause point after chapter 1, step 2: Build", "Pause point after chapter 2, step 3: Dock", "Pause point taken away"]);
+  }
+
+  #[test]
+  fn the_history_names_the_point_as_it_is_set_and_reached() {
+    let project = started(&three());
+    after(&project, "1");
+    after(&project, "1");
+    project.saga(&["go"]);
+
+    let said: Vec<String> = events(&project).into_iter().filter(|event| !event.starts_with("Run ended")).collect();
+
+    let wanted = [
+      "Pause point after chapter 1, step 2: Build",
+      "Step 1 passed: Work build",
+      "Chapter 1 passed: Build",
+      "Step 2 passed: Work prove",
+      "Pause point reached after chapter 1, step 2: Build",
+      "Paused at step 3",
+    ];
+    assert_eq!(said, wanted);
+
+    let held = started(&three());
+    by_user(&held, "1");
+    held.saga(&["go"]);
+    assert_eq!(events(&held).last().map(String::as_str), Some("Stopped by the user at step 3"));
+  }
+
+  #[test]
+  fn an_accept_that_ends_the_chapter_reaches_the_point() {
+    let project = started(&[entry("show", Some("Show"), "", USER), plain("dock", "Dock")]);
+    project.saga(&["go"]);
+
+    let set = after(&project, "1");
+    project.saga(&["accept"]);
+    let go = project.saga(&["go", "--saga", "ship", "--carry-on"]);
+
+    assert_eq!(set.code, 0, "{}", set.text);
+    has(&go.text, "Ship: paused at step 2 of 2\n");
+    stands(&project, "paused", 0);
+    assert_eq!(points(&project)[1..], ["Pause point reached after chapter 1, step 1: Show"]);
+    assert_eq!(events(&project).iter().filter(|event| *event == "Paused at step 2").count(), 1);
+  }
+
+  #[test]
+  fn a_chapter_that_isn_t_there_or_has_passed_and_a_complete_saga_are_refused() {
+    let project = started(&three());
+    for chapter in ["0", "9", "two"] {
+      let refused = after(&project, chapter);
+      assert_eq!(refused.code, 2, "{}", refused.text);
+      has(&refused.text, &format!("ship holds no chapter {}\n", chapter));
+    }
+    after(&project, "1");
+    project.saga(&["go"]);
+    let passed = after(&project, "1");
+    project.saga(&["go", "--saga", "ship"]);
+    let complete = after(&project, "3");
+
+    assert_eq!((passed.code, complete.code), (2, 2));
+    has(&passed.text, "chapter 1 of ship has passed\n");
+    has(&complete.text, "ship is complete\n");
+    assert_eq!(project.saga(&["stop", "--after"]).code, 2);
+  }
+
+  #[test]
+  fn a_chosen_chapter_that_is_skipped_pauses_in_the_same_place() {
+    let project = started(&[plain("build", "Build"), entry("dock", Some("Dock"), "when = \"true\"\n", RAN), plain("sail", "Sail")]);
+    after(&project, "2");
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: paused at step 3 of 3\n");
+    stands(&project, "paused", 1);
+    has(&events(&project).join("\n"), "Chapter 2 skipped: Dock\nPause point reached after chapter 2, step 2: Dock\nPaused at step 3");
+  }
+
+  #[test]
+  fn a_chosen_chapter_taken_out_pauses_behind_the_last_one_left_before_it() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail"), plain("land", "Land")]);
+    after(&project, "3");
+    edited(&project, &[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("land", "Land")]);
+    project.write("ok", "");
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: paused at step 3 of 3\n");
+    stands(&project, "paused", 1);
+    assert_eq!(points(&project)[..2], ["Pause point after chapter 3, step 3: Sail", "Pause point after chapter 2, step 2: Dock"]);
+  }
+
+  #[test]
+  fn it_pauses_before_what_comes_next_when_the_running_chapter_goes_too() {
+    let project = started(&[plain("first", "First"), entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail")]);
+    project.saga(&["go"]);
+    after(&project, "3");
+    edited(&project, &[plain("first", "First"), plain("sail", "Sail")]);
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: paused at step 2 of 2\n");
+    stands(&project, "paused", 1);
+  }
+
+  #[test]
+  fn it_pauses_before_what_comes_next_when_no_chapter_up_to_the_point_is_left() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail")]);
+    project.saga(&["go"]);
+    after(&project, "2");
+    edited(&project, &[plain("sail", "Sail")]);
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: paused at step 1 of 1\n");
+    stands(&project, "paused", 0);
+    assert_eq!(points(&project).last().map(String::as_str), Some("Pause point reached after chapter 2, step 2: Dock"));
+  }
+
+  #[test]
+  fn a_named_go_that_takes_such_an_edit_pauses_first_and_goes_on_the_next_time() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail")]);
+    project.saga(&["go"]);
+    after(&project, "2");
+    edited(&project, &[plain("sail", "Sail")]);
+
+    let first = project.saga(&["go", "--saga", "ship"]);
+    has(&first.text, "Ship: paused at step 1 of 1\n");
+    stands(&project, "paused", 0);
+
+    has(&project.saga(&["go", "--saga", "ship"]).text, "Ship: complete\n");
+    stands(&project, "complete", 1);
+  }
+
+  #[test]
+  fn a_session_that_takes_the_saga_over_with_such_an_edit_pauses_first() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail")]);
+    project.saga(&["go"]);
+    after(&project, "2");
+    edited(&project, &[plain("sail", "Sail")]);
+
+    let first = finished(project.spawn(&["go", "--saga", "ship", "--session", "s2"]));
+
+    has(&first.text, "Ship: paused at step 1 of 1\n");
+    stands(&project, "paused", 0);
+  }
+
+  #[test]
+  fn an_edit_that_reaches_the_point_and_ends_the_saga_says_both() {
+    let project = started(&[plain("first", "First"), entry("build", Some("Build"), "", NEEDS_OK)]);
+    project.saga(&["go"]);
+    after(&project, "2");
+    edited(&project, &[plain("first", "First")]);
+
+    project.saga(&["go"]);
+
+    stands(&project, "complete", 1);
+    has(&events(&project).join("\n"), "Pause point reached after chapter 1, step 1: First\nSaga complete");
+  }
+
+  #[test]
+  fn an_edit_that_leaves_a_question_behind_the_point_never_offers_it() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), entry("show", Some("Show"), "", USER), plain("sail", "Sail")]);
+    project.saga(&["go"]);
+    by_user(&project, "2");
+    edited(&project, &[entry("show", Some("Show"), "", USER), plain("sail", "Sail")]);
+
+    let status = project.status("ship");
+    let accept = project.saga(&["accept"]);
+
+    has(&status, "Ship: stopped by the user at step 1 of 2\n");
+    assert_eq!(accept.code, 2);
+    has(&accept.text, "saga: nothing waits for the user\n");
+    stands(&project, "held", 0);
+  }
+
+  #[test]
+  fn a_point_an_edit_reaches_in_a_paused_saga_names_the_stop_that_follows() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail")]);
+    project.saga(&["go"]);
+    project.saga(&["stop"]);
+    by_user(&project, "2");
+    edited(&project, &[plain("sail", "Sail")]);
+
+    project.saga(&["go"]);
+
+    stands(&project, "held", 0);
+    has(&events(&project).join("\n"), "Pause point reached after chapter 2, step 2: Dock\nStopped by the user at step 1");
+  }
+
+  #[test]
+  fn an_edit_moves_the_point_with_its_chapter() {
+    let project = started(&three());
+    by_user(&project, "2");
+    let mut entries = three();
+    entries.insert(2, plain("paint", "Paint"));
+    entries.insert(4, entry("moor", None, "", RAN));
+    edited(&project, &entries);
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: stopped by the user at step 6 of 6\n");
+    stands(&project, "held", 5);
+    let wanted = ["Pause point after chapter 2, step 3: Dock", "Pause point after chapter 3, step 5: Dock", "Pause point reached after chapter 3, step 5: Dock"];
+    assert_eq!(points(&project), wanted);
+  }
+
+  #[test]
+  fn a_chosen_chapter_an_edit_moves_to_the_end_ends_with_the_saga() {
+    let project = started(&[entry("build", Some("Build"), "", NEEDS_OK), plain("dock", "Dock"), plain("sail", "Sail")]);
+    after(&project, "2");
+    edited(&project, &[entry("build", Some("Build"), "", NEEDS_OK), plain("sail", "Sail"), plain("dock", "Dock")]);
+    project.write("ok", "");
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: complete\n");
+    stands(&project, "complete", 2);
+  }
+
+  #[test]
+  fn a_point_on_the_last_chapter_ends_with_the_saga() {
+    let project = started(&three());
+    after(&project, "3");
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: complete\n");
+    stands(&project, "complete", 4);
+    assert_eq!(events(&project).last().map(String::as_str), Some("Saga complete"));
+    assert_eq!(points(&project)[1..], ["Pause point reached after chapter 3, step 4: Sail"]);
+  }
+
+  #[test]
+  fn a_saga_that_goes_on_past_a_question_waits_at_it_once_the_point_is_reached() {
+    let entries = [entry("show", Some("Show"), "", USER), entry("docs", Some("Docs"), "needs = []\n", RAN), entry("more", Some("More"), "needs = []\n", RAN)];
+    let project = started(&entries);
+    after(&project, "2");
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: stopped at step 1 of 3, for the user\n");
+    has(&go.text, "pause point: after chapter 2, step 2\n");
+    stands(&project, "user", 1);
+
+    project.saga(&["accept"]);
+    let on = project.saga(&["go"]);
+
+    has(&on.text, "Ship: paused at step 3 of 3\n");
+    stands(&project, "paused", 1);
+  }
+
+  #[test]
+  fn a_question_with_the_point_behind_it_is_not_gone_on_past() {
+    let project = started(&[entry("show", Some("Show"), "", USER), entry("docs", Some("Docs"), "needs = []\n", RAN)]);
+    by_user(&project, "1");
+
+    let go = project.saga(&["go"]);
+
+    has(&go.text, "Ship: stopped at step 1 of 2, for the user\n");
+    stands(&project, "user", 0);
+  }
+
+  #[test]
+  fn a_point_set_while_a_gate_runs_or_the_saga_is_paused_holds() {
+    let project = started(&[entry("review", Some("Review"), "", REVIEW), plain("dock", "Dock")]);
+    project.write("slow", "");
+    let child = project.spawn(&["go"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    let during = finished(project.spawn(&["stop", "--after", "1"]));
+    project.remove("slow");
+    let go = finished(child);
+
+    assert_eq!((during.code, during.text.as_str()), (0, "Ship: pauses after chapter 1, step 1: Review\n"));
+    has(&go.text, "Ship: paused at step 2 of 2\n");
+    stands(&project, "paused", 0);
+
+    let paused = started(&three());
+    paused.saga(&["stop"]);
+    after(&paused, "2");
+    stands(&paused, "paused", 0);
+    paused.saga(&["go", "--saga", "ship"]);
+    stands(&paused, "paused", 3);
+  }
+}
+
 mod past_a_question {
   use super::*;
 

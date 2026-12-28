@@ -1,8 +1,9 @@
 use crate::format::saga::Saga;
 use crate::format::{ids, include};
-use crate::progression::progress;
 use crate::progression::types::{Active, Began, Mark, State, Stopped};
+use crate::progression::{machine, point, progress};
 use crate::requests::pin;
+use crate::state::history::SAGA_COMPLETE;
 use lib::counts::counted;
 
 fn count_of(saga: &Saga, id: &str) -> Option<usize> {
@@ -85,18 +86,24 @@ fn trimmed(saga: &Saga, stored: State) -> State {
 }
 
 pub(crate) fn taken(saga: &Saga, stored: State) -> anyhow::Result<State> {
+  settled(saga, stored).map(|(state, _)| state)
+}
+
+fn settled(saga: &Saga, stored: State) -> anyhow::Result<(State, Vec<String>)> {
   progress::refuse(shared_edit(&stored)?.or_else(|| disturbed(saga, &stored).into_iter().next()))?;
   let settled = progress::settle(saga, trimmed(saga, stored))?;
-  Ok(State {
+  let state = State {
     hash: pin::saga_hash(saga),
     ..recorded(saga, settled)
-  })
+  };
+  Ok(point::looked_at(saga, state))
 }
 
 pub(crate) struct Taken {
   pub(crate) state: State,
   pub(crate) file: Option<String>,
   pub(crate) changes: Vec<String>,
+  pub(crate) events: Vec<String>,
 }
 
 pub(crate) fn take(edited: &Saga, stored: State) -> anyhow::Result<Taken> {
@@ -105,8 +112,11 @@ pub(crate) fn take(edited: &Saga, stored: State) -> anyhow::Result<Taken> {
   let known: Vec<String> = stored.began.iter().map(|began| began.id.clone()).collect();
   let file = ids::stamp(&stored.saga, &known)?;
   let stamped = file.as_ref().map(|text| include::saga_from(&stored.saga, text)).transpose()?;
-  let state = taken(stamped.as_ref().unwrap_or(edited), stored)?;
-  Ok(Taken { state, file, changes })
+  let saga = stamped.as_ref().unwrap_or(edited);
+  let (state, mut events) = settled(saga, stored.clone())?;
+  events.extend(machine::pause_event(saga, &state).filter(|_| point::reached(&stored, &state)));
+  events.extend((state.complete() && !stored.complete()).then(|| String::from(SAGA_COMPLETE)));
+  Ok(Taken { state, file, changes, events })
 }
 
 fn recorded(saga: &Saga, mut state: State) -> State {

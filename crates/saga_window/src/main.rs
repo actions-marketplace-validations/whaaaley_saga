@@ -61,6 +61,9 @@ mod now;
 #[cfg(test)]
 mod now_window;
 mod parse;
+mod pause_point;
+#[cfg(test)]
+mod pause_window;
 mod picture;
 #[cfg(test)]
 mod preview;
@@ -986,14 +989,46 @@ impl SagaWindow {
     if let hold::Hold::Again(run) = hold {
       return self.run_again(tab, run, cx);
     }
+    let command = hold.command(&tab.saga);
+    self.run_button(tab, hold.label(), command, hold.carries_on(), cx);
+  }
+
+  fn pause_point(&self) -> Option<(SagaTab, pause_point::PausePoint)> {
+    let tab = self.shown_tab()?.clone();
+    let point = pause_point::of(self.states.get(&tab)?.view.as_ref())?;
+    Some((tab, point))
+  }
+
+  fn pause_presses(&self, cx: &Context<Self>) -> Option<chapter_row::Pauses> {
+    let (tab, point) = self.pause_point()?;
+    let (window, busy) = (cx.entity().downgrade(), self.busy.contains_key(&tab));
+    let press: chapter_row::Pause = Rc::new(move |after, _, cx| {
+      let _ = window.update(cx, |this, cx| {
+        let command = pause_point::command(&tab.saga, after);
+        this.run_button(tab.clone(), String::from("Pause point"), command, false, cx);
+      });
+    });
+    Some(chapter_row::Pauses { set: point.set, busy, press })
+  }
+
+  fn pause_button(&self, narrow: bool, cx: &Context<Self>) -> Option<AnyElement> {
+    let offer = self.pause_point()?.1.offer(narrow)?;
+    let chapter_row::Pauses { set, busy, press } = self.pause_presses(cx)?;
+    Some(components::hold_button::pause_button(offer.label, set.is_some(), busy, move |window, cx| press(offer.after, window, cx)))
+  }
+
+  fn header_buttons(&self, narrow: bool, cx: &Context<Self>) -> Option<AnyElement> {
+    components::hold_button::buttons([self.hold_button(cx), self.pause_button(narrow, cx)])
+  }
+
+  /// Runs what a button of the header or the list stands for, once until saga has answered.
+  fn run_button(&mut self, tab: SagaTab, label: String, command: Vec<String>, carries_on: bool, cx: &mut Context<Self>) {
     let run_id = self.runs.get(&tab).copied().unwrap_or_default();
     if self.busy.contains_key(&tab) {
       return;
     }
     self.busy.insert(tab.clone(), sign_off::Pressing { run: run_id, exited_at: None });
     let (sagas, project, saga) = (self.sagas.clone(), tab.project.clone(), tab.saga.clone());
-    let carries_on = hold.carries_on();
-    let command = hold.command(&saga);
     cx.spawn(async move |this, cx| {
       let run = async move {
         let result = parse::run_with_input(&sagas, &project, &command, None);
@@ -1007,7 +1042,7 @@ impl SagaWindow {
         let (busy, failure) = sign_off::completed(&window.busy, &tab, window.runs.get(&tab).copied(), window.polls_started, &result);
         window.busy = busy;
         if let Some(failure) = &failure {
-          window.failed(&hold.label(), "saga", &tab.project, failure);
+          window.failed(&label, "saga", &tab.project, failure);
         }
         if hold::nobody_listens(&result) {
           window.toasts.push(toasts::resumed_toast(&tab, hold::NOBODY_LISTENS), std::time::Instant::now());
@@ -1627,7 +1662,10 @@ impl SagaWindow {
       words: glance.text,
       color,
       name: self.saga_name(tab),
-      button: asked.map(|buttons| components::sign_off::band_buttons(&buttons)).or_else(|| self.hold_button(cx)),
+      button: components::hold_button::buttons([
+        asked.map(|buttons| components::sign_off::band_buttons(&buttons)).or_else(|| self.hold_button(cx)),
+        self.pause_point().filter(|(_, point)| point.set.is_some()).and_then(|_| self.pause_button(narrow, cx)),
+      ]),
       runs: loops::of(view, self.events_of(tab), epoch_millis())?.runs(),
       narrow,
     };
@@ -2066,7 +2104,9 @@ impl SagaWindow {
       fold,
       opened: lazy.texts.clone(),
       open: open.clone(),
+      pauses: self.pause_presses(cx),
     };
+    let narrow = window_width < columns::NARROW_WINDOW;
     let list = list_rows::rows_list(&lazy.state, lazy.rows.clone(), move |row| chapter_row::list_row(row, &drawn, &pick)).pb_2();
     let mut area = scroll_fade::scroll_fade(lazy.scroll.list_area(list), lazy.scroll.scrolled(), rgb(BACKGROUND), scroll_fade::fade_height(f32::from(lazy.scroll.view().size.height))).flex_1();
     if let Some(pill) = self.go_to(&status.chapters, &lazy, cx) {
@@ -2096,10 +2136,10 @@ impl SagaWindow {
       let kept = self.shown_tab().map(|tab| self.past_shown(tab, &status.chapters, parse::active_number(&status, complete))).unwrap_or_default();
       let past: Vec<std::sync::Arc<agent_output::AgentRun>> = kept.iter().map(|kept| kept.run.clone()).collect();
       let raw = raw_view::raw_view(said, &past, run, &mut self.raw_pane.borrow_mut());
-      let header = header::header(&status, state, going, self.hold_button(cx));
+      let header = header::header(&status, state, going, self.header_buttons(narrow, cx));
       return saga_view::saga_view(header, strip.take(), raw, div(), toasts.take());
     }
-    saga_view::saga_view(header::header(&status, state, going, self.hold_button(cx)), strip.take(), area, band, toasts.take())
+    saga_view::saga_view(header::header(&status, state, going, self.header_buttons(narrow, cx)), strip.take(), area, band, toasts.take())
   }
 
   fn list_width(&self, window_width: f32) -> f32 {

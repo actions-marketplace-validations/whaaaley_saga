@@ -1091,6 +1091,7 @@ pub(crate) mod tests {
       chapters: (1..=200).map(|number| chapter(number, Label::Locked, 0)).collect(),
       milestones: Vec::new(),
       kinds: Vec::new(),
+      pauses: None,
     });
     let mut lazy = LazyList::new(true);
     struct Shown(ListState, Rc<Vec<ListRow>>);
@@ -1118,6 +1119,7 @@ pub(crate) mod tests {
         chapters: vec![line],
         milestones: Vec::new(),
         kinds: Vec::new(),
+        pauses: None,
       })
     };
     let (first, second) = (held("Sign off"), held("Sign off again"));
@@ -1222,6 +1224,7 @@ pub(crate) mod tests {
         chapters: skipping(),
         milestones: Vec::new(),
         kinds: Vec::new(),
+        pauses: None,
       })
     };
     let mut lazy = LazyList::new(true);

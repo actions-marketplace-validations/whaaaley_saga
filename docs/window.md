@@ -240,6 +240,9 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Findings answered on step <n>` | the `saga go` that closes the open findings of step `<n>`'s live round |
 | `Paused at step <n>` | `saga stop`, once the pause takes hold |
 | `Stopped by the user at step <n>` | `saga stop --hold`, once the stop takes hold |
+| `Pause point after chapter <k>, step <n>: <label>` | `saga stop --after`, for a new [pause point](commands.md#a-pause-point-saga-stop---after-chapter) and a moved one alike, and the command that takes an edit which changes one of the numbers, the label or the chapter. `<n>` is the chapter's last step |
+| `Pause point taken away` | `saga stop --after none`, when there was one |
+| `Pause point reached after chapter <k>, step <n>: <label>` | the command that takes the saga past the end of that chapter. `Paused at step` or `Stopped by the user at step` follows it, or `Saga complete` |
 | `Resumed at step <n>` | the `saga go` that lifts the pause, or a `saga resume` |
 | `Went on to step <m> while step <n> waits for the user` | a run [going on past a question](sagas.md#going-on-past-a-question) |
 | `Answered by the user: accepted step <n>` or `rejected step <n>: <reason>` | an answer to such a question, kept until the entry that went on has ended |
@@ -431,7 +434,7 @@ The header shows the saga's name, `<passed> OF <total> PASSED`, a bar, and the s
 | `STOPPED BY YOU`, in the muted color | `held` |
 | `COMPLETE`, in green | `complete` |
 
-Beside the state stands one button, which stops the saga or lets it go on:
+Beside the state stands a button which stops the saga or lets it go on:
 
 | Button | When | A press |
 | --- | --- | --- |
@@ -445,6 +448,20 @@ Beside the state stands one button, which stops the saga or lets it go on:
 - An agent's `saga go` never lifts your stop. An agent in the middle of a step finishes its turn first, since nothing reaches it before.
 - When no agent waits to be woken, a toast says so: `No agent is waiting to go on. Tell yours to run saga go.`
 - A press that fails is told as a failed Accept is.
+
+Beside that button stands a second one, for the [pause point](commands.md#a-pause-point-saga-stop---after-chapter), after which the saga pauses by itself:
+
+| Button | When | A press |
+| --- | --- | --- |
+| `Pause after this chapter` | no point is set | sets it after the running chapter |
+| `Pauses after chapter <k>`, with an X | a point is set, by you or by an agent | takes it away |
+
+- The heading of every chapter that is not done has a small pause icon at its right end, always there. Under the pointer it says `Pause after this one`, and a press sets the point there, or moves it there.
+- The chosen chapter's icon is blue, with `Pauses after this` beside it at all times. A press on it takes the point away.
+- A press runs `saga stop --hold --after <chapter>` or `--after none`. A second press does nothing until saga has answered the first, and one that fails is told as a failed Accept is.
+- A saga that waits for you or that is stopped has both too. A complete saga and a preview have neither, and a saga without labeled chapters or before its first one has no `Pause after this chapter`.
+- A [loop's page](#loops) has the header's button only while a point is set, to show it and take it away.
+- In a window under 720 pixels wide the header's button reads `Pause after chapter`, and `After chapter <k>` with an X.
 
 The bar itself:
 

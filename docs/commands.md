@@ -19,7 +19,7 @@ saga end --reason "done" greeting
 | [`saga start`](#saga-start) | starts a saga at its first step | you or the agent |
 | [`saga go`](#saga-go) | runs every gate it can, until one needs someone | the agent, and its stop hook |
 | [`saga status`](#saga-status) | says where each saga stands | anyone |
-| [`saga stop`](#saga-stop) | pauses a saga | you or the agent |
+| [`saga stop`](#saga-stop) | pauses a saga, now or after a chapter | you or the agent |
 | [`saga end`, `saga restore`](#saga-end) | finishes a saga for good, or brings one back | you or the agent |
 | [`saga accept`, `saga reject`](#saga-accept-and-saga-reject) | answer a sign-off | you, through the window's buttons |
 | [`saga lint`](#saga-lint) | names weak checks and edits that break a run | anyone |
@@ -509,6 +509,22 @@ The window's Stop button runs `saga stop --hold --saga <name>`. It finishes a ru
 - `saga go` on such a saga answers nothing, starts nothing, prints its block and exits 0. An agent in the middle of a step is told by the next saga command it runs, `saga status` included, and is not sent back to work when its turn ends.
 - A saga both paused and stopped by the user reads as stopped by the user.
 
+#### A pause point: `saga stop --after <chapter>`
+
+`saga stop [--saga <name>] --after <chapter>` lets the saga work up to the end of a chapter and pauses it there. The first step of the chapter after it is never begun. `<chapter>` is the number `saga status --steps` prints, and the running chapter can be chosen too.
+
+- A chapter is its labeled entry and every entry without a label after it, up to the next label. The point is behind the last of them.
+- It prints `<Name>: pauses after chapter <k>, step <n>: <label>` and exits 0. `<n>` is the chapter's last step.
+- A saga has one point. Another `--after` moves it, and `--after none` takes it away and prints `<Name>: no pause point`, also when there was none.
+- With `--hold`, as the window's button runs it, the point is the user's. The saga then ends in [the user's own stop](#the-users-own-stop-saga-stop---hold), which only the user lifts. Without it the saga is paused, and `saga go --saga <name>` goes on.
+- An agent never moves or takes away the user's point: without `--hold`, both exit 2 with `the user set the pause point; only they change it, in the window`.
+- Reaching the point takes it away, so the saga goes on past it once it is let go on.
+- A chosen chapter whose steps are all skipped pauses the saga in the same place.
+- An edit of the saga file keeps the point: it stays on its chapter, whatever number that has now. When the chapter is taken out, the point goes to the last chapter before it that was there when it was set. When none of those is left, the saga pauses before the step that comes next.
+- A saga [goes on past a question](sagas.md#going-on-past-a-question) only as far as the point. Beyond it, it waits at the question.
+- A point on the last chapter ends with the saga, which completes and is not paused.
+- A complete saga exits 2 with `<name> is complete`, a number that isn't there with `<name> holds no chapter <chapter>`, and a chapter that is done with `chapter <k> of <name> has passed`.
+
 ### `saga resume`
 
 `saga resume [--saga <name>]` lets a saga go on that the user stopped, or that `saga stop` paused. The window's Resume button runs it. It is for the user: like `saga accept`, block your agent from running it, as [setup.md](setup.md) shows.
@@ -552,6 +568,7 @@ A block holds these lines, each only when it applies:
 | `stop: <what>` | why it stopped, as below |
 | `id: <id>` | the sign-off's id, on a stop for the user, then each line of its `detail` indented two spaces: `left to the user: <reason>` on a step the reviewer left to them, and none on any other |
 | `meanwhile: step <k> waits for the user: <title> (<id>)` | a question the run [went on past](sagas.md#going-on-past-a-question), or how it was answered |
+| `pause point: after chapter <k>, step <n>` | where a [pause point](#a-pause-point-saga-stop---after-chapter) stands, `<n>` the last step of that chapter |
 | `prompt:` and `check:` | those of the active step or fix |
 | `finding: <k>. <text>` | one for each open finding, then the `skipped: ` line [Skipped findings](#skipped-findings) states |
 
@@ -661,6 +678,7 @@ The numbers come from the system as the command ends, so measuring slows nothing
 | `chapter <k>: <label>` | heads each labeled chapter, `<k>` its chapter number |
 | `    began <epoch ms>` | right after the `chapter` line, when the chapter's first step became active, kept by the chapter's entry id so an edit elsewhere never moves it |
 | `    needs <m>, <j>` | after a `chapter` line, when its entry writes a nonempty `needs` |
+| `    pauses` | after a `chapter` line and its `needs` line, when the [pause point](#a-pause-point-saga-stop---after-chapter) stands behind that chapter |
 | `milestone <k>: <label>` | comes before each milestone's chapters, `<k>` its number among the saga's milestones |
 
 - An agent step's line ends ` (round <k>)` while it is active past its first round, and ` (<k> rounds)` once passed after more than one. A rejected `user_review` step's does too.

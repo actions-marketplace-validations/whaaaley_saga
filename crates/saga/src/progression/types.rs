@@ -50,6 +50,8 @@ pub(crate) struct State {
   /// When the user stopped the saga, in milliseconds since 1970. Only the user lifts it.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) held: Option<u64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) point: Option<Point>,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub(crate) unshown: bool,
   #[serde(default, skip_serializing_if = "crate::progression::types::is_zero")]
@@ -58,6 +60,18 @@ pub(crate) struct State {
   pub(crate) refused: Option<Refused>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub(crate) events: Vec<Event>,
+}
+
+/// Where the saga pauses by itself: after the last step of a chapter, given with the numbers and the label it was last known by.
+#[derive(Serialize, Deserialize, PartialEq, Clone, Default)]
+pub(crate) struct Point {
+  /// The labeled chapters up to and with the chosen one, so that the one before it takes over once it is gone.
+  pub(crate) through: Vec<String>,
+  pub(crate) chapter: usize,
+  pub(crate) step: usize,
+  pub(crate) label: String,
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) by_user: bool,
 }
 
 static NOT_RUNNING: Option<Attempt> = None;

@@ -19,6 +19,7 @@ use anyhow::Context;
 use lib::folders::{self, Folders};
 use lib::process;
 use saga_format::stream::{EventLog, Press};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -76,7 +77,10 @@ pub(crate) fn carry_on(name: &str) -> Outcome {
 /// Answers the stop of the run a button showed, and leaves it to the saga's own driver to tell its agent.
 pub(crate) fn again(name: &str, run: &str) -> Outcome {
   store::check_started(name)?;
-  let gates = Real { session: None, run: Some(String::from(run)) };
+  let gates = Real {
+    run: Some(String::from(run)),
+    ..Real::default()
+  };
   report(&drive(&gates, name, Mode::Named, false)?)
 }
 
@@ -188,13 +192,14 @@ fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<
 struct Real {
   session: Option<String>,
   run: Option<String>,
+  paused_by_edit: Cell<bool>,
 }
 
 impl Real {
   fn of(session: &str) -> Real {
     Real {
       session: Some(String::from(session)),
-      run: None,
+      ..Real::default()
     }
   }
 }
@@ -209,8 +214,12 @@ impl Gates for Real {
   fn load(&self, name: &str) -> anyhow::Result<(Saga, State)> {
     check::check_run(name, self.run.as_deref())?;
     owners::guard(self.session.as_ref().and_then(|_| owners::owner(name)).as_deref(), self.session.as_deref())?;
-    edit::keep(name)?;
+    self.paused_by_edit.set(edit::keep(name)?);
     store::load(name)
+  }
+
+  fn just_paused(&self) -> bool {
+    self.paused_by_edit.get()
   }
 
   fn wait(&self, guard: fs::File, name: &str) {

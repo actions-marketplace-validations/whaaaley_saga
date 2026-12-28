@@ -276,6 +276,7 @@ stop: <what>
 id: <id>
   <each line of the question's detail>
 meanwhile: step <k> waits for the user: <title> (<id>)
+pause point: after chapter <k>, step <n>
 prompt: <prompt>
 check: <check>
 finding: <k>. <text>
@@ -292,6 +293,7 @@ next: <the stop's answer>
 - A step's [`when`](sagas.md#when) that fails stops the run before the step begins. The stop is `when failed: <why>` with the lines it printed, its hint `the step has not begun: saga asks its when again when you go`, and its `next:` line `fix what failed, then run saga go`.
 - A failing check shows its last 40 lines. The full output stays in the agent log and the window's sidebar.
 - `meanwhile:` names a question the run [went on past](sagas.md#going-on-past-a-question). Once the user has answered it reads `step <k> was accepted, taken up once this chapter ends`, or `was rejected`. The agent has nothing to do about it until the run comes back to that step.
+- `pause point:` names the last step the saga works on before it [pauses](commands.md#a-pause-point-saga-stop---after-chapter). The agent has nothing to do about it.
 - `id:` and the detail belong to a sign-off, and `finding:` and `skipped:` to a stop for the agent.
   The agent has nothing to do about the last two.
 
@@ -378,7 +380,7 @@ It also drives the sagas the session owns in other projects. When one of those w
 waiting for the user
 ```
 
-### `saga stop [--saga <name>] [--hold]`
+### `saga stop [--saga <name>] [--hold] [--after <chapter>|none]`
 
 Pauses a saga and returns at once. Exit 0, or 2 on a complete saga, one waiting for the user, or several started with no `--saga`.
 
@@ -396,6 +398,16 @@ With `--hold`, which the window alone runs, the stop is the user's:
 
 ```text
 Search: stopped by the user at step 7 of 12
+```
+
+With `--after`, the saga works to the end of that chapter and pauses there, and `--after none` takes that back. Exit 2 also on a chapter that isn't there or is done, and on a point the user set:
+
+```text
+Search: pauses after chapter 3, step 9: Build the page
+```
+
+```text
+Search: no pause point
 ```
 
 ### `saga resume [--saga <name>]`

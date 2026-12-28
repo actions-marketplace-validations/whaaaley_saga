@@ -5,6 +5,7 @@ use crate::output::message::{self, Message};
 use crate::output::print::{self, Seen, Shown};
 use crate::output::texts::NO_SAGA;
 use crate::progression::machine::{self, Decision, Stop};
+use crate::progression::point;
 use crate::progression::types::{Finding, Judged, State};
 use crate::requests::question;
 use crate::state::agents::Spent;
@@ -304,6 +305,7 @@ pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
       Some(*seen)
     })
     .collect();
+  let pauses = state.point.as_ref().and_then(|point| point::standing(saga, point));
   for entry in &saga.entries {
     let active = state.active.as_ref().filter(|active| active.entry == entry.id);
     let aside = state.aside.as_ref().filter(|aside| aside.active.entry == entry.id && aside.reply.is_none());
@@ -330,6 +332,9 @@ pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
           })
           .collect();
         println!("    needs {}", named.join(", "));
+      }
+      if pauses.as_ref().and_then(|point| point.through.last()) == Some(&entry.id) {
+        println!("    pauses");
       }
     }
     for (index, chapter) in saga.chapter.iter().enumerate().skip(entry.first).take(entry.count) {
