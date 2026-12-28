@@ -13,6 +13,8 @@ pub(crate) struct Guide {
   pub(crate) named: Option<String>,
 }
 
+pub(crate) const TOOK_EDIT: &str = "Took the edited saga";
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Block {
   pub(crate) first: String,
@@ -83,8 +85,8 @@ pub(crate) enum Said {
 impl Said {
   pub(crate) fn event(&self) -> String {
     match self {
-      Said::TookEdit(changes) if !changes.is_empty() => format!("Took the edited saga: {}", changes.join("; ")),
-      _ => String::from("Took the edited saga"),
+      Said::TookEdit(changes) if !changes.is_empty() => format!("{}: {}", TOOK_EDIT, changes.join("; ")),
+      _ => String::from(TOOK_EDIT),
     }
   }
 }

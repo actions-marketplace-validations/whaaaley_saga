@@ -326,6 +326,7 @@ To approve edits to certain files, such as a saga's own TOML, [set up countersig
 | `saga end --reason <text> <name>` | finishes a saga for good, keeping its record |
 | `saga restore <name>` | brings an ended saga back |
 | `saga issues` | prints the open issues from your issue tracker, which the window lists; you set the command that fetches them |
+| `saga remind` | runs a command of yours when a saga hasn't moved for an hour, which the window asks for by itself |
 | `saga window` | opens the window |
 | `saga accept`, `saga reject` | answer a sign-off, as the window's buttons do |
 | `saga resume` | let a saga go on that you stopped in the window |

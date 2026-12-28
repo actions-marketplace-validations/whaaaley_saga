@@ -1,4 +1,4 @@
-use crate::commands::{accept, costs, go, init, issues, registry, scores, start, status, stop, watch, window, worked};
+use crate::commands::{accept, costs, go, init, issues, registry, remind, scores, start, status, stop, watch, window, worked};
 use crate::format::lint;
 use crate::gates::{end, restore};
 use crate::output::texts::{IN_CHECK, REFUSED_HINT};
@@ -28,9 +28,11 @@ mod commands {
   pub(crate) mod costs;
   pub(crate) mod edit;
   pub(crate) mod go;
+  pub(crate) mod hook;
   pub(crate) mod init;
   pub(crate) mod issues;
   pub(crate) mod registry;
+  pub(crate) mod remind;
   pub(crate) mod scores;
   pub(crate) mod start;
   pub(crate) mod status;
@@ -97,7 +99,7 @@ mod state {
   pub(crate) mod store;
 }
 
-const FORMS: [&str; 25] = [
+const FORMS: [&str; 26] = [
   "--version",
   "init",
   "lint <saga>",
@@ -122,6 +124,7 @@ const FORMS: [&str; 25] = [
   "end [--run <id>] --reason <text> <name>",
   "restore [--run <id>] <name>",
   "issues",
+  "remind",
   "window [<project>...]",
 ];
 
@@ -241,6 +244,7 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["status", "--agent-output", "--step", step] => status::agent_output(chosen, Some(step)),
     ["status", "--screens", step] => status::screens(chosen, step),
     ["issues"] if bare => issues::issues(),
+    ["remind"] if bare => remind::remind(),
     ["restore", name] if bare => restore::restore(name, None),
     ["restore", "--run", run, name] if bare => restore::restore(name, Some(run)),
     ["end", flags @ ..] => end::end_flags(chosen, flags).map_or_else(|| Err(anyhow::Error::msg(usage())), end::end_saga),

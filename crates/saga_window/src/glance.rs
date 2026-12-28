@@ -18,6 +18,8 @@ pub(crate) const WORKED_STEP: std::time::Duration = std::time::Duration::from_se
 
 pub(crate) const WORKED_COMMAND: [&str; 2] = ["status", "--worked"];
 
+pub(crate) const REMIND_COMMAND: &str = "remind";
+
 pub(crate) fn worked_lines(text: &str) -> Vec<(String, Worked)> {
   let line = |line: &str| {
     let (head, until) = line.rsplit_once(" until ")?;

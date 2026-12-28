@@ -122,7 +122,7 @@ When no reviewer can be named, a run reaching the step stops before issuing any 
 | no config file sets `hooks.read`, or it holds only whitespace | `no read hook set: run saga init or add saga.hooks.read to <path>` |
 | a config file cannot be read for any other reason, or is not valid TOML | `cannot read <path>: <reason>` |
 | it holds a `saga` that is not a table | `cannot read <path>: <reason>` |
-| `saga` holds a key other than `hooks`, `round_cap`, `features`, `kinds` and `approve_for_me`. `agents`, `agent_review`, `agent_build` and `issues` directly in it are refused too | the same, named as `saga.<key> is not a saga setting` |
+| `saga` holds a key other than `hooks`, `round_cap`, `remind_after`, `features`, `kinds` and `approve_for_me`. `agents`, `agent_review`, `agent_build` and `issues` directly in it are refused too | the same, named as `saga.<key> is not a saga setting` |
 | `hooks.read` is not a string, a list included | the same, named as `saga.hooks.read is not a command` |
 
 ### One reviewer
@@ -141,16 +141,16 @@ hooks.read = "via claude --read-only --add-dir {review_dir}"
 ```
 
 - Each placeholder is the lowercased name of a `SAGA_*` variable the command's run is given, in braces.
-  `hooks.read` takes `{review_dir}`, `hooks.write` takes `{build_dir}`, and `hooks.issues` takes none.
+  `hooks.read` takes `{review_dir}`, `hooks.write` takes `{build_dir}`, and `hooks.issues` and `hooks.remind` take none.
 - Saga expands a placeholder only as a run starts, to that run's own value: `review/<saga>/` or `.saga/build/<saga>/`. The value is written single-quoted as one word, then the command runs through `sh -c`.
 - Every other command reading the saga config, `saga init` and `saga issues` included, reads each configured command as written, since the values differ by saga.
 
 Each mistake exits 2 at any command reading the saga config.
-`<key>` is `hooks.read`, `hooks.write` or `hooks.issues`:
+`<key>` is `hooks.read`, `hooks.write`, `hooks.issues` or `hooks.remind`:
 
 | Mistake | It prints |
 | --- | --- |
-| any other `{<name>}` | `cannot read <path>: saga.<key> uses {<name>}, which is not <names>`, `<names>` being the names that key takes joined by ` or `, as `review_dir`, or `nothing` for `hooks.issues` |
+| any other `{<name>}` | `cannot read <path>: saga.<key> uses {<name>}, which is not <names>`, `<names>` being the names that key takes joined by ` or `, as `review_dir`, or `nothing` for `hooks.issues` and `hooks.remind` |
 | one that is not a whole word of its own outside every quote, as `"{review_dir}"` or `--dir={build_dir}` | `cannot read <path>: saga.<key> uses {<name>} inside quotes or a larger word, which saga writes only as a whole word` |
 
 ### The brief

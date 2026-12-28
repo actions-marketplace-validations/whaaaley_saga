@@ -1,7 +1,7 @@
 mod left;
 
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -3314,5 +3314,313 @@ mod moved_sessions {
     has(&here.text, &format!("\n\n{}There: ", place(&project, "there")));
     lacks(&here.text, "Done");
     has(&outside.text, &format!("{}Here: running", place(&project, "here")));
+  }
+}
+
+mod a_reminder {
+  use super::*;
+  use std::os::unix::fs::OpenOptionsExt;
+  use std::time::SystemTime;
+
+  const HOOK: &str = r#"hooks.remind = "{ echo \"$SAGA_NAME for $SAGA_SESSION\"; cat; } >> told""#;
+  const LASTS: &str = "touch began; while [ ! -f a.txt ]; do sleep 0.05; done; echo yes";
+  const WAITS: &str = r#"{ gate = "file_exists", path = "a.txt" }"#;
+
+  fn configure(project: &Project, lines: &str) {
+    project.write(".saga/config.toml", &format!("[saga]\nhooks.read = \"sh reviewer.sh\"\n{}\n", lines));
+  }
+
+  // Dates the saga's start this many minutes back.
+  fn began(project: &Project, minutes: u128) {
+    let path = ".saga/state/ship.toml";
+    let text = fs::read_to_string(project.root.join(path)).unwrap();
+    let run = text.lines().find(|line| line.starts_with("run = ")).unwrap();
+    project.write(path, &text.replace(run, &format!("run = {}", (now() - minutes * 60_000) * 1_000_000)));
+  }
+
+  // Dates all of the saga's history this many minutes back, or its start while it has none.
+  fn moved(project: &Project, minutes: u64) {
+    let path = ".saga/history/ship.log";
+    if !project.root.join(path).exists() {
+      return began(project, u128::from(minutes));
+    }
+    let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() - u128::from(minutes) * 60_000;
+    let text = fs::read_to_string(project.root.join(path)).unwrap();
+    let dated = |line: &str| {
+      let fields: Vec<&str> = line.splitn(4, ' ').collect();
+      format!("{} {} {} {}\n", fields[0], fields[1], at, fields[3])
+    };
+    project.write(path, &text.lines().map(dated).collect::<String>());
+  }
+
+  // A saga of session s1 that waits for its agent and last moved this many minutes ago.
+  fn standing(steps: &str, minutes: u64) -> Project {
+    let project = Project::new();
+    configure(&project, HOOK);
+    project.write("sagas/ship.toml", &format!("version = 1\nname = \"Ship\"\n{}", steps));
+    assert_eq!(project.saga(&["start", "--session", "s1", "ship"]).code, 0);
+    project.saga(&["go", "--saga", "ship"]);
+    moved(&project, minutes);
+    project
+  }
+
+  fn step(more: &str) -> String {
+    format!("\n[[step]]\nprompt = \"Write it\"\n{}\n", more)
+  }
+
+  fn writing() -> String {
+    step(&format!("check = {}", WAITS))
+  }
+
+  fn remind(project: &Project) -> (i32, String) {
+    let run = project.saga(&["remind"]);
+    (run.code, run.text)
+  }
+
+  fn told(project: &Project) -> String {
+    fs::read_to_string(project.root.join("told")).unwrap_or_default()
+  }
+
+  // Dates the last reminder this many minutes back.
+  fn last_sent(project: &Project, minutes: u64) {
+    let at = SystemTime::now() - Duration::from_secs(minutes * 60);
+    fs::File::options().write(true).open(kept(project, "reminded/ship")).unwrap().set_modified(at).unwrap();
+  }
+
+  // A file in the folder where saga keeps what belongs to this project.
+  fn kept(project: &Project, name: &str) -> PathBuf {
+    let root = fs::canonicalize(&project.root).unwrap();
+    project.root.join("state-home/saga").join(root.strip_prefix("/").unwrap()).join(name)
+  }
+
+  fn reminders(project: &Project) -> usize {
+    told(project).matches("ship for s1\n").count()
+  }
+
+  fn nothing() -> (i32, String) {
+    (0, String::new())
+  }
+
+  fn sent() -> (i32, String) {
+    (0, String::from("reminded: ship\n"))
+  }
+
+  #[test]
+  fn a_saga_that_stood_still_for_an_hour_runs_the_hook_with_what_it_waits_for() {
+    let project = standing(&writing(), 61);
+
+    let run = remind(&project);
+
+    let status = project.saga(&["status", "--saga", "ship"]).text;
+    assert_eq!(run, sent());
+    assert_eq!(told(&project), format!("ship for s1\nShip has not moved for 61 minutes\n\n{}", status));
+    has(&status, "Ship: stopped at step 1 of 1, for the agent\n");
+  }
+
+  #[test]
+  fn a_saga_that_never_moved_counts_from_its_start() {
+    let project = Project::new();
+    configure(&project, HOOK);
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{}", writing()));
+    let just_started = remind(&project);
+
+    began(&project, 61);
+
+    assert_eq!((just_started, remind(&project)), (nothing(), sent()));
+  }
+
+  #[test]
+  fn before_the_hour_is_over_nothing_runs() {
+    let project = standing(&writing(), 58);
+
+    assert_eq!((remind(&project), told(&project).as_str()), (nothing(), ""));
+  }
+
+  #[test]
+  fn the_next_reminder_comes_after_another_hour_without_movement() {
+    let project = standing(&writing(), 200);
+
+    let runs = [remind(&project), remind(&project)];
+    last_sent(&project, 61);
+    let later = remind(&project);
+
+    assert_eq!((runs, later, reminders(&project)), ([sent(), nothing()], sent(), 2));
+  }
+
+  #[test]
+  fn the_time_is_a_setting() {
+    let project = standing(&writing(), 6);
+    let before = remind(&project);
+
+    configure(&project, &format!("remind_after = 5\n{}", HOOK));
+
+    assert_eq!((before, remind(&project)), (nothing(), sent()));
+    for wrong in ["0", "\"1h\"", "1.5"] {
+      configure(&project, &format!("remind_after = {}\n{}", wrong, HOOK));
+      let (code, text) = remind(&project);
+      assert_eq!(code, 2, "{}", text);
+      has(&text, "saga.remind_after is not a whole number of at least 1");
+    }
+  }
+
+  #[test]
+  fn an_edited_saga_is_no_movement_and_an_ended_check_is() {
+    let project = standing(&writing(), 90);
+    let text = history(&project);
+    let last: Vec<&str> = text.lines().last().unwrap().split(' ').collect();
+    let next = last[1].parse::<usize>().unwrap() + 1;
+    project.write(".saga/history/ship.log", &format!("{}{} {} {} Took the edited saga: step 1 changed\n", text, last[0], next, now()));
+    let after_an_edit = remind(&project);
+
+    project.write(".saga/history/ship.log", &text);
+    fs::remove_dir_all(project.root.join("state-home/saga")).unwrap();
+    project.saga(&["go", "--saga", "ship"]);
+
+    assert_eq!((after_an_edit, remind(&project)), (sent(), nothing()));
+  }
+
+  fn history(project: &Project) -> String {
+    fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap()
+  }
+
+  fn now() -> u128 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis()
+  }
+
+  // A saga whose step runs a command that lasts until a.txt is there, begun this many minutes ago.
+  fn running_for(steps: &str, minutes: u64) -> (Project, Running) {
+    let project = Project::new();
+    configure(&project, HOOK);
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{}", steps));
+    let running = project.spawn(&["go", "--saga", "ship"]);
+    let path = ".saga/state/ship.toml";
+    let recorded = || fs::read_to_string(project.root.join(path)).is_ok_and(|text| text.contains("\nstarted = "));
+    assert!(eventually(|| project.root.join("began").exists() && recorded()));
+    moved(&project, 90);
+    let text = fs::read_to_string(project.root.join(path)).unwrap();
+    let began = now() - u128::from(minutes) * 60_000;
+    let dated: String = text.lines().map(|line| if line.starts_with("started = ") { format!("started = {}\n", began) } else { format!("{}\n", line) }).collect();
+    assert!(dated.contains(&format!("started = {}\n", began)), "{}", text);
+    project.write(path, &dated);
+    (project, running)
+  }
+
+  #[test]
+  fn a_check_that_just_started_is_movement_and_one_that_hangs_is_not() {
+    let steps = step(&format!("check = {{ gate = \"command_succeed\", run = \"{}\" }}", LASTS));
+
+    let runs = [58, 61].map(|minutes| {
+      let (project, running) = running_for(&steps, minutes);
+      let run = remind(&project);
+      project.write("a.txt", "");
+      finished(running);
+      run
+    });
+
+    assert_eq!(runs, [nothing(), sent()]);
+  }
+
+  #[test]
+  fn a_when_that_still_runs_gets_none_and_a_failed_one_does() {
+    let (project, running) = running_for(&step(&format!("when = \"{}\"\ncheck = {}", LASTS, WAITS)), 90);
+    let run = remind(&project);
+    project.write("a.txt", "");
+    finished(running);
+    let failed = standing(&step(&format!("when = \"exit 1\"\ncheck = {}", WAITS)), 90);
+
+    assert_eq!((run, remind(&failed)), (nothing(), sent()));
+  }
+
+  #[test]
+  fn two_windows_never_send_the_same_reminder() {
+    let project = standing(&writing(), 90);
+    configure(&project, "hooks.remind = \"echo sent >> told; while [ ! -f done ]; do sleep 0.05; done\"");
+    let first = project.spawn(&["remind"]);
+    assert!(eventually(|| project.root.join("told").exists()));
+
+    let second = remind(&project);
+    project.write("done", "");
+
+    assert_eq!(finished(first).code, 0);
+    assert_eq!((second, project.lines("told")), (nothing(), 1));
+  }
+
+  // The owner's file is a pipe here, so saga stands still at the moment it reads whose saga it is.
+  #[test]
+  fn no_other_session_can_take_the_saga_between_its_status_and_its_owner() {
+    let project = standing(&writing(), 90);
+    let owner = kept(&project, "owners/ship");
+    fs::remove_file(&owner).unwrap();
+    assert!(Command::new("mkfifo").arg(&owner).status().unwrap().success());
+    let running = project.spawn(&["remind"]);
+
+    // Opened this way a pipe that nobody reads yet is an error, and no wait without end.
+    let mut opened = None;
+    let asked = eventually(|| {
+      opened = fs::File::options().write(true).custom_flags(libc::O_NONBLOCK).open(&owner).ok();
+      opened.is_some()
+    });
+    assert!(asked, "saga never read whose saga it is");
+    let mut answer = opened.unwrap();
+    let held = fs::File::open(project.root.join(".saga/lock")).unwrap().try_lock().is_err();
+    answer.write_all(b"s1").unwrap();
+    drop(answer);
+
+    let run = finished(running);
+    assert_eq!((held, run.code, reminders(&project)), (true, 0, 1), "{}", run.text);
+  }
+
+  #[test]
+  fn what_the_hook_prints_is_never_read() {
+    let project = standing(&writing(), 90);
+    configure(&project, "hooks.remind = \"printf '\\\\377'\"");
+
+    assert_eq!(remind(&project), sent());
+  }
+
+  #[test]
+  fn a_saga_that_waits_on_purpose_gets_none() {
+    let asks = step("check = { gate = \"user_review\" }");
+    let date = step(&format!("not_before = \"2999-01-01 00:00\"\ncheck = {}", WAITS));
+    let mut waiting = vec![standing(&asks, 90), standing(&date, 90)];
+    for stop in [vec!["stop", "--saga", "ship"], vec!["stop", "--saga", "ship", "--hold"]] {
+      let project = standing(&writing(), 90);
+      assert_eq!(project.saga(&stop).code, 0);
+      moved(&project, 90);
+      waiting.push(project);
+    }
+    let complete = standing(&writing(), 90);
+    complete.write("a.txt", "");
+    complete.saga(&["go", "--saga", "ship"]);
+    moved(&complete, 90);
+    waiting.push(complete);
+
+    let runs: Vec<(i32, String)> = waiting.iter().map(remind).collect();
+
+    assert_eq!(runs, vec![nothing(); 5]);
+    assert!(waiting.iter().all(|project| told(project).is_empty()));
+  }
+
+  #[test]
+  fn without_the_hook_nothing_runs() {
+    let project = standing(&writing(), 90);
+    configure(&project, "");
+
+    assert_eq!(remind(&project), nothing());
+  }
+
+  #[test]
+  fn a_hook_that_fails_is_named_and_tried_again_an_hour_later() {
+    let project = standing(&writing(), 90);
+    configure(&project, "hooks.remind = \"echo no such session >&2; exit 3\"");
+
+    let failed = remind(&project);
+    let at_once = remind(&project);
+    last_sent(&project, 61);
+    let later = remind(&project);
+
+    assert_eq!((failed.0, at_once), (2, nothing()), "{}", failed.1);
+    has(&failed.1, "saga.hooks.remind failed for ship: exited 3: no such session");
+    assert_eq!(later, failed);
   }
 }

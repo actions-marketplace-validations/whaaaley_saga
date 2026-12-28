@@ -147,8 +147,9 @@ A picture named `.saga/design/<name>.png` is the design that part was built to.
 
 ### When it reads a project
 
-- It reads a project when the project joins and whenever a file it watches for that project changes; with nothing changing it runs no command at all, apart from the one below.
+- It reads a project when the project joins and whenever a file it watches for that project changes; with nothing changing it runs no command at all, apart from the two below.
 - While a saga stands at `agent` or `held`, the window runs `saga status --worked` in its project as the saga gets there and once each `WORKED_STEP`, in `crates/saga_window/src/glance.rs`, since an agent's edits change no file the window watches.
+- While a saga stands at `running` or `agent`, it runs [`saga remind`](commands.md#saga-remind) in its project once each `WORKED_STEP` too. It draws nothing of it.
 - A read runs `saga status --list` in the project, then `saga status --steps --saga <name>` and `saga status --saga <name>` for each saga listed. It runs off the window's own thread, and the window draws what they print.
 - Several projects are each read on a thread of their own at once. Each project's tabs are drawn as soon as its own read ends, so a slow project never holds back another's.
 

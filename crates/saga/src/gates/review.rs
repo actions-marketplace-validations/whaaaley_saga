@@ -214,15 +214,17 @@ fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   gates::attempt::present(guard, &job.id, answer)
 }
 
-const SAGA_KEYS: [&str; 9] = [
+const SAGA_KEYS: [&str; 11] = [
   features::APPROVE_FOR_ME,
   crate::config::READ,
   crate::config::READ_NAME,
   crate::config::WRITE,
   crate::config::WRITE_NAME,
   "round_cap",
+  "remind_after",
   "features",
   crate::config::ISSUES,
+  crate::config::REMIND,
   "kinds",
 ];
 
@@ -242,7 +244,7 @@ pub(crate) fn tools_config_of(path: &Path, read: &std::io::Result<String>) -> an
   if let Some(unknown) = tools.keys().find(|key| !SAGA_KEYS.contains(&key.as_str())) {
     return Err(anyhow::Error::msg(unreadable(&format!("saga.{} is not a saga setting", unknown))));
   }
-  for (key, allowed) in [(crate::config::READ, &["review_dir"][..]), (crate::config::WRITE, &["build_dir"]), (crate::config::ISSUES, &[])] {
+  for (key, allowed) in [(crate::config::READ, &["review_dir"][..]), (crate::config::WRITE, &["build_dir"]), (crate::config::ISSUES, &[]), (crate::config::REMIND, &[])] {
     let refused = match tools.get(key) {
       None => None,
       Some(serde_json::Value::String(command)) => placeholders::refused(command, key, allowed),
@@ -377,11 +379,12 @@ pub(crate) fn reviewer_of(path: &Path, read: &std::io::Result<String>) -> anyhow
 pub(crate) fn round_cap() -> anyhow::Result<usize> {
   let (path, read) = crate::config::load();
   let Some(tools) = tools_config_of(&path, &read)? else { return Ok(DEFAULT_ROUND_CAP) };
-  let Some(cap) = tools.get("round_cap") else { return Ok(DEFAULT_ROUND_CAP) };
-  match cap.as_u64() {
-    Some(cap) if cap >= 1 => Ok(cap as usize),
-    _ => Err(anyhow::anyhow!("cannot read {}: saga.round_cap is not a whole number of at least 1", path.display())),
-  }
+  Ok(whole_number(&path, &tools, "round_cap")?.map_or(DEFAULT_ROUND_CAP, |cap| cap as usize))
+}
+
+pub(crate) fn whole_number(path: &Path, tools: &serde_json::Map<String, serde_json::Value>, key: &str) -> anyhow::Result<Option<u64>> {
+  let refusal = || format!("cannot read {}: saga.{} is not a whole number of at least 1", path.display(), key);
+  tools.get(key).map(|set| set.as_u64().filter(|number| *number >= 1).with_context(refusal)).transpose()
 }
 
 const DECISIONS: &str = ".saga/decisions.md";

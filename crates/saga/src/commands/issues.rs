@@ -1,19 +1,11 @@
-use crate::gates::check::OUTPUT_GRACE;
+use crate::commands::hook;
 use crate::gates::review;
-use crate::state::agents::Log;
 use crate::state::store;
 use anyhow::Context;
-use lib::spawn;
 use serde_json::{Map, Value};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-pub(crate) const ISSUES_TIMEOUT: Duration = Duration::from_secs(30);
 
 const KEYS: [&str; 7] = ["id", "title", "status", "priority", "labels", "deps", "link"];
-
-const TIMED_OUT: &str = "saga.hooks.issues timed out";
 
 pub(crate) fn issues() -> anyhow::Result<i32> {
   let (path, read) = crate::config::load();
@@ -29,7 +21,7 @@ pub(crate) fn issues() -> anyhow::Result<i32> {
     println!("issues off");
     return Ok(0);
   }
-  let printed = run(command)?;
+  let printed = hook::run(command, None, &[], Stdio::piped()).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
   let issues = printed
     .lines()
     .enumerate()
@@ -40,32 +32,6 @@ pub(crate) fn issues() -> anyhow::Result<i32> {
     println!("{}", issue);
   }
   Ok(0)
-}
-
-fn run(issues: &str) -> anyhow::Result<String> {
-  let mut command = spawn::command(issues, spawn::Start::Now, &[], None);
-  command.stdout(Stdio::piped()).stderr(Stdio::piped());
-  let mut child = command.spawn().with_context(|| "could not start saga.hooks.issues")?;
-  let (out, err) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
-  let log = Log::none();
-  let readers: Vec<_> = [
-    child.stdout.take().map(|stream| log.follow(stream, Some(Arc::clone(&out)))),
-    child.stderr.take().map(|stream| log.follow(stream, Some(Arc::clone(&err)))),
-  ]
-  .into_iter()
-  .flatten()
-  .collect();
-  let waited = spawn::wait_for(&mut child, &readers, ISSUES_TIMEOUT, Duration::from_millis(20)).with_context(|| "saga.hooks.issues could not be waited on")?;
-  let whole = spawn::drain(readers, OUTPUT_GRACE);
-  let Some(status) = waited.exit.filter(|_| whole) else { return Err(anyhow::Error::msg(TIMED_OUT)) };
-  let (out, err) = (take(&out), take(&err));
-  let err = String::from_utf8_lossy(&err);
-  let out = String::from_utf8(out).map_err(|_| String::from("saga.hooks.issues printed text that is not UTF-8")).map_err(anyhow::Error::msg)?;
-  if !status.success() {
-    let code = status.code().map_or_else(|| String::from("by a signal"), |code| code.to_string());
-    return Err(anyhow::anyhow!("saga.hooks.issues exited {}: {}", code, err.lines().next().unwrap_or_default()));
-  }
-  Ok(out)
 }
 
 fn issue(line: &str) -> anyhow::Result<String> {
@@ -110,8 +76,4 @@ fn text(object: &Map<String, Value>, key: &str) -> anyhow::Result<Option<String>
 
 fn clean(value: &str) -> bool {
   !value.is_empty() && !value.chars().any(char::is_control)
-}
-
-fn take(held: &Arc<Mutex<Vec<u8>>>) -> Vec<u8> {
-  held.lock().map(|mut bytes| std::mem::take(&mut *bytes)).unwrap_or_default()
 }

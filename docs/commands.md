@@ -25,6 +25,7 @@ saga end --reason "done" greeting
 | [`saga lint`](#saga-lint) | names weak checks and edits that break a run | anyone |
 | [`saga init`](#saga-init) | sets your reviewer, and shows the stop hook | you |
 | [`saga issues`](#saga-issues) | prints the project's backlog | the window |
+| [`saga remind`](#saga-remind) | runs your reminder for a saga nothing has moved for an hour | the window |
 | [`saga window`](#saga-window) | opens the window | you |
 | [`saga watch`](#saga-watch) | tells the window on Windows what changed inside WSL | that window |
 | [`saga --version`](#saga---version) | prints the version | anyone |
@@ -735,7 +736,34 @@ Each failure exits 2 and prints no issue, so the window keeps the backlog it las
 | the command exits non-zero | `saga.hooks.issues exited <code>: <first line of its stderr>` |
 | its output is not UTF-8 | `saga.hooks.issues printed text that is not UTF-8` |
 | a line is not such an object, `<n>` counting from 1 | `saga.hooks.issues line <n> is not an issue: <reason>` |
-| it still runs after `ISSUES_TIMEOUT`, in `crates/saga/src/commands/issues.rs`, and is stopped with its process group | `saga.hooks.issues timed out` |
+| it still runs after `HOOK_TIMEOUT`, in `crates/saga/src/commands/hook.rs`, and is stopped with its process group | `saga.hooks.issues timed out` |
+
+### `saga remind`
+
+`saga remind` runs a command of yours, `saga.hooks.remind`, for each saga of the project that has stood still for too long. What the command does is yours: a message to the agent's session, a notice on the desktop, a line in a log.
+
+```toml
+[saga]
+remind_after = 60
+
+[saga.hooks]
+remind = "sh scripts/remind.sh"
+```
+
+The open window runs it once a minute, so an agent that stopped, sits in a long command or is gone gets a reminder all the same. Without a window, any timer can run it.
+
+- `remind_after` is the time without movement in whole minutes, at least 1, and `60` unless set. Anything else exits 2 with `cannot read <path>: saga.remind_after is not a whole number of at least 1`.
+- Movement is the saga's start and anything saga records in its history, such as a passed step, an answer, a resume, or a check or review that ends. A check or review that starts is movement too.
+- An edited saga is no movement, and neither are edited files.
+- There is no reminder for a saga that is complete, paused, stopped by the user, or waits for the user or its [`not_before`](sagas.md#not_before), nor while a [`when`](sagas.md#when) runs. A `when` that failed stops for the agent, so it gets one.
+- Another reminder follows after each further `remind_after` without movement. Saga keeps the time of the last one in `reminded/<saga>`, in its state folder for the project, so two windows never send two.
+
+The hook runs through `sh -c` in the project folder, and is stopped after `HOOK_TIMEOUT`, in `crates/saga/src/commands/hook.rs`:
+
+- Its standard input is the line `<Name> has not moved for <n> minutes`, an empty line, and what `saga status --saga <name>` prints.
+- `SAGA_NAME` holds the saga's name, and `SAGA_SESSION` the id of [the session that owns it](#session-owned-sagas), empty when none does.
+
+`saga remind` prints `reminded: <saga>` for each reminder and exits 0. With no hook set, or nothing standing still, it prints nothing. A hook that fails or runs out of time makes it exit 2 with `saga.hooks.remind failed for <saga>: <why>`, once the other sagas had their turn, and is tried again after the next `remind_after`.
 
 ### `saga end`
 

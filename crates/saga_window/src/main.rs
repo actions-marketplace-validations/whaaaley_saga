@@ -1514,6 +1514,14 @@ impl SagaWindow {
     }
   }
 
+  fn remind(&self, cx: &mut Context<Self>) {
+    let standing = self.listing.iter().filter(|(_, lifecycle)| matches!(lifecycle, Lifecycle::Running | Lifecycle::Agent));
+    for project in standing.map(|(tab, _)| tab.project.clone()).collect::<HashSet<PathBuf>>() {
+      let sagas = self.sagas.clone();
+      cx.background_executor().spawn(async move { parse::run(&sagas, &project, &[String::from(glance::REMIND_COMMAND)]) }).detach();
+    }
+  }
+
   fn tick_tabs(&self, cx: &mut Context<Self>) {
     let glances: Vec<Option<String>> = self.every_saga().map(|tab| self.glance_line(tab)).collect();
     if let Some(parts) = self.parts.as_ref().filter(|_| glances != self.glances) {
@@ -1717,6 +1725,7 @@ impl SagaWindow {
     if self.worked_read.elapsed() >= glance::WORKED_STEP {
       self.worked_read = std::time::Instant::now();
       self.read_worked(self.at_agents.iter().map(|tab| tab.project.clone()).collect(), cx);
+      self.remind(cx);
     }
     self.polls_started += 1;
     self.trouble = trouble;
