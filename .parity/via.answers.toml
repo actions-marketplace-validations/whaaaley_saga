@@ -257,6 +257,11 @@ why = "saga is Rust: its page names the rust topic and its README a Release and 
 verdict = "project"
 behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
 
+[[files."scripts/check".cfa75a1cf7fb]]
+why = "saga is Rust: its page names the rust topic and its README a Release and License badge block, with no Go Reference badge for a crate that is no Go module"
+verdict = "project"
+behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
+
 [[files."scripts/check".e3ea32210608]]
 why = "saga is Rust: cargo fmt and clippy check it in place of gofmt, go vet and exhaustive"
 verdict = "project"

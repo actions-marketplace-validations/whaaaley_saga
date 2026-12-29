@@ -81,3 +81,6 @@ github() {
 
 declare -F "${1:-}" >/dev/null || { echo "usage: scripts/check lint|test|cov|decisions|github" >&2; exit 2; }
 "$@"
+
+# The build stands, so the older builds it replaces go, where this computer has the command for it.
+if command -v keep-latest > /dev/null; then keep-latest; fi
