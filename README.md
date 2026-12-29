@@ -16,7 +16,7 @@
 You build a saga: a list of steps, each with a check your agent must pass.
 Your agent works on one step at a time, and moves on only when that step's check passes.
 Saga runs the checks itself, and hands the work to a reviewer, which is a second agent that looks for what is wrong with it.
-It stops for you only where you asked it to.
+It asks you only where you said so.
 
 ![The saga window: five sagas in the tab bar, one of them waiting for you, and a CSV export saga in its second review with the first round's findings answered](assets/window.png)
 
@@ -40,7 +40,7 @@ stop: check failed: printed other output
 
 ![The log of the saga window: lines of five sagas in five projects, newest first, with an amber line for the one that waits for you](assets/window-log.png)
 
-**Your issues beside the work.** The list comes from the tracker you already use, and a lock marks an issue that waits for another.
+**Your issues beside the work.** The list comes from the tracker you use, and a lock marks each issue that has to wait until another one is closed.
 
 ![The saga window with the issues open at its left: one in progress and six to come, beside the steps of the CSV export saga](assets/window-issues.png)
 
@@ -57,8 +57,7 @@ saga --version
 
 If the second line says `command not found`, open a new terminal, or log out and in once.
 
-On a Mac with an Apple processor, run this.
-It asks for your password, since the folder belongs to the system:
+On a Mac with an Apple processor, run this. It asks for your password, as the folder is the system's:
 
 ```sh
 sudo mkdir -p /usr/local/bin && curl -fsSL https://github.com/whaaaley/saga/releases/latest/download/saga-macos-aarch64.tar.gz | sudo tar -xz -C /usr/local/bin saga saga-window
@@ -100,7 +99,7 @@ The first step passes when the script really prints `hello`. The second passes w
 
 **2. Start it.** In that folder, run `saga start greeting`, then `saga window`.
 
-**3. Tell your agent:** "Run `saga status`, do the step it prints, then run `saga go`. Repeat until the saga is complete."
+**3. Tell your agent:** "Run `saga status`, do the step it prints, then run `saga go`. Repeat until it is complete."
 
 **4. Click the amber line** the window shows once a step waits for you, and press Accept. That finishes the saga. It keeps its place and its tab, so your agent adds your next piece of work at its end and carries on.
 
@@ -109,14 +108,14 @@ The first step passes when the script really prints `hello`. The second passes w
 To build saga from source, such as when your system's glibc is older than 2.36 or your Mac has an Intel processor, you need Rust with Cargo:
 
 1. Run `cargo install --path crates/saga` from a clone's root for the CLI alone.
-2. Run `cargo install --path crates/saga_window` as well to add `saga-window`, which on Linux links the same four libraries.
+2. Run `cargo install --path crates/saga_window` too for `saga-window`. On Linux it links the four libraries.
 
 ### Windows with WSL
 
 `saga` runs on Linux and on a Mac, and on Windows it runs inside WSL. The window can run on Windows itself and use the `saga` inside WSL:
 
 1. Install `saga` inside WSL, as above.
-2. Download [saga-window-windows-x86_64.zip](https://github.com/whaaaley/saga/releases/latest/download/saga-window-windows-x86_64.zip), unpack `saga-window.exe` on Windows and double-click it.
+2. Download [saga-window-windows-x86_64.zip](https://github.com/whaaaley/saga/releases/latest/download/saga-window-windows-x86_64.zip), unpack `saga-window.exe` and double-click it.
 
 The window opens showing every saga you have started in WSL. If WSL or `saga` is missing, it says so and what to do.
 [docs/windows.md](docs/windows.md) holds the rest: its options, each message, and how it reaches WSL.
@@ -124,18 +123,18 @@ The window opens showing every saga you have started in WSL. If WSL or `saga` is
 ## Background
 
 A to-do list trusts whoever works it to decide when an item is done.
-An agent working a list checks off its own items, so a test that never ran, a review that never happened, or a step skipped to finish sooner all look like finished work.
+An agent working a list checks off its own items, so a test that never ran, a review that never happened or a skipped step looks like finished work.
 
 Saga changes who decides:
 
 - **A check decides, not the agent.** A step passes only when a command succeeds, a file holds what it must, a reviewer approves, or you press Accept.
-- **The agent sees one step.** It cannot reorder the work, skip ahead to an easier item, or build before the tests exist.
+- **The agent sees one step.** It cannot reorder the work, skip to an easier item, or build before the tests.
 - **Reviews loop until clean.** Every finding quotes the lines it means, and says how much harm the problem would do.
   It comes back to the agent as its next work, the worst first.
   Saga checks that the lines are in the file, and skips what the reviewer itself doubts.
-- **Saga moves itself.** It goes on through every check that passes, and wakes the agent only when there is something to fix.
+- **Saga moves itself.** It goes on through every check that passes, and wakes the agent only for a fix.
 - **It waits as long as you need.** A question is kept in a file, so you can close your agent, answer tomorrow, and go on from the same step.
-- **It stands alone.** One small command, and a window to watch it from: no server, no runtime to install, no account and [no telemetry](#no-telemetry).
+- **It stands alone.** One small command and a window: no server, no runtime, no account and [no telemetry](#no-telemetry).
 
 Saga builds itself: its own to-do list is a saga, and its own changes go through the same checks and reviews.
 [docs/sagas.md](docs/sagas.md#how-is-this-different-from-a-to-do-list) compares a saga with a to-do list in full.
@@ -149,7 +148,7 @@ passed step 1
 Greeting: stopped at step 2 of 2, for the user
 ```
 
-### Run a step only when it is needed
+### Run a step only when needed
 
 Some work is worth doing only when something changed, such as slow benchmarks after a round of review. Give the step, or a whole chapter, a `when`: a command that lists what there is to do.
 
@@ -181,7 +180,7 @@ Work that is due at a certain time takes a [`not_before`](docs/sagas.md#not_befo
 ### Let saga wake your agent
 
 The program that runs your agent, such as Claude Code, can run a command each time the agent stops, called a stop hook.
-Set the stop hook to run this command in the background, and you never have to tell the agent to go on:
+Set it to run this command in the background, and you never have to say "go on":
 
 ```sh
 saga go --session <id>
@@ -189,7 +188,7 @@ saga go --session <id>
 
 `<id>` is the session id that program passes to the hook.
 Saga then runs every check it can, waits while a question needs your answer, and wakes the agent only when there is something for it to fix.
-[docs/harness.md](docs/harness.md) has the hooks for Claude Code ready to paste, and says what to run from any other program.
+[docs/harness.md](docs/harness.md) has the hooks for Claude Code ready to paste, and what any other program runs.
 
 ### Keep the buttons yours
 
@@ -259,41 +258,42 @@ saga = "feature"
 
 ### Run a saga in GitHub Actions
 
-The action [Run a saga](https://github.com/marketplace/actions/run-a-saga), on the GitHub Marketplace, runs a saga as a step of a workflow, and [docs/ci.md](docs/ci.md#github-actions) shows how.
+The action [Run a saga](https://github.com/marketplace/actions/run-a-saga), on the GitHub Marketplace, runs a saga as a workflow step. [docs/ci.md](docs/ci.md#github-actions) shows how.
 
 ## What it does
 
 A saga is a list of steps, and a step can include a chapter, which adds that chapter's steps in its place.
 Each step has a prompt, which holds the instructions for whoever does it, and a check, which names the gate that decides when it is done. A `label` gives it a short title.
-The agent moves to the next step only once the gate opens.
+The agent moves on only once the gate opens.
 
 ### Gates
 
-A gate opens only when its condition holds. A check that fails or cannot run leaves it shut, and the agent has no way to open one by itself:
+A gate opens only when its condition holds. A check that fails or cannot run leaves the gate shut, and the agent has no way to open any of them by itself:
 
-| Gate | Opens when |
-| --- | --- |
-| `command_succeed` | a command exits 0, and prints the `output` the step names when it names one |
-| `file_exists` | a file is there |
-| `file_updated` | a file was written since the step began |
-| `file_sections` | a file holds each heading the step lists |
-| `agent_review` | the reviewer you set up approves |
-| `agent_build` | a builder, a second agent you set up to do the step's work, has run and the command the step names then succeeds |
-| `user_review` | you press Accept, or your reviewer approves for you |
+```
+command_succeed  a command exits 0, and prints the output the step names when it names one
+file_exists      a file is there
+file_updated     a file was written since the step began
+file_sections    a file holds each heading the step lists
+agent_review     the reviewer you set up approves
+agent_build      a builder has done the work, and the command the step names then succeeds
+user_review      you press Accept, or your reviewer approves for you
+```
 
 To approve a step's work yourself before the agent goes on, put a `user_review` step right after that step.
 
-[docs/gates.md](docs/gates.md) says how each one opens, and what a reviewer is sent and must answer.
+A builder is a second agent you set up to do a step's work.
+[docs/gates.md](docs/gates.md) says how each gate opens, and what a reviewer is sent and must answer.
 
 ### Going and stopping
 
 A run only goes or stops, and each stop names who answers it:
 
 - **A stop for the agent** is a failed check, a rejected review or your own Reject. The agent fixes what the stop names and runs `saga go`.
-- **A stop for you** is one question with two buttons. Accept goes on, and Reject hands the stop to the agent.
-- **A step that keeps failing**, or that a reviewer cannot decide, is stuck: the agent stops and asks you in the chat, so it never loops.
+- **A stop for you** is one question with two buttons. Accept goes on, and Reject hands it to the agent.
+- **A step that keeps failing**, or that a reviewer cannot decide, is stuck: the agent stops and asks you in the chat what to do, so that it never loops.
 
-While you are away, `approve_for_me = true` in your global config sends each question to your reviewer first. It approves for you, sends the work back with findings, or leaves the question to you, as [Approve for me](docs/gates.md#approve-for-me) states.
+While you are away, `approve_for_me = true` in your global config sends each question to your reviewer first. It approves for you, sends the work back with findings, or leaves it to you, as [Approve for me](docs/gates.md#approve-for-me) states.
 
 ### Reusing work
 
@@ -322,22 +322,28 @@ To approve edits to certain files, such as a saga's own TOML, [set up countersig
 
 ### Commands
 
-| Command | What it does |
-| --- | --- |
-| `saga init` | asks for your reviewer command, saves it for every project, and shows the stop hook to set |
-| `saga start <saga>` | starts the project's saga at its first step, and refuses a second one |
-| `saga status` | prints the step each saga is at |
-| `saga status --costs` | lists what costs the most time, tokens, CPU and memory, across all your projects |
-| `saga go` | runs every gate it can, until one needs the agent or you |
-| `saga stop` | pauses a saga until `saga go --saga <name>`, or with `--after <chapter>` once that chapter is done |
-| `saga lint <saga>` | names checks that could pass without the work being done, and edits that would break a run |
-| `saga end --reason <text> <name>` | finishes a saga for good, keeping its record |
-| `saga restore <name>` | brings an ended saga back |
-| `saga issues` | prints the open issues from your issue tracker, which the window lists; you set the command that fetches them |
-| `saga remind` | runs a command of yours when a saga hasn't moved for an hour, which the window asks for by itself |
-| `saga window` | opens the window |
-| `saga accept`, `saga reject` | answer a sign-off, as the window's buttons do |
-| `saga resume` | let a saga go on that you stopped in the window |
+```
+saga init                        asks for your reviewer command, saves it for every project,
+                                 and shows the stop hook to set
+saga start <saga>                starts the project's saga at step 1, and refuses a second one
+saga status                      prints the step each saga is at
+saga status --costs              lists what costs the most time, tokens, CPU and memory,
+                                 across all your projects
+saga go                          runs every gate it can, until one needs the agent or you
+saga stop                        pauses a saga until saga go --saga <name>
+saga stop --after <chapter>      pauses it once that chapter is done
+saga lint <saga>                 names checks that could pass without the work being done,
+                                 and edits that would break a run
+saga end --reason <text> <name>  finishes a saga for good, keeping its record
+saga restore <name>              brings an ended saga back
+saga issues                      prints the open issues from your issue tracker,
+                                 fetched by a command you set, as the window lists them
+saga remind                      runs a command of yours when a saga hasn't moved for an hour,
+                                 which the window asks for by itself
+saga window                      opens the window
+saga accept, saga reject         answer a sign-off, as the window's buttons do
+saga resume                      lets a saga go on that you stopped in the window
+```
 
 [docs/commands.md](docs/commands.md) holds every flag, printed line and exit code.
 
@@ -347,10 +353,10 @@ To approve edits to certain files, such as a saga's own TOML, [set up countersig
 `saga window -a <project>` adds a project to the window you used last.
 
 - It opens on the log, newest first. Click a line to go to that step.
-- Each saga has a tab, where every step is listed under its chapter with its gate, and with each round of findings a review gave.
+- Each saga has a tab, where every step stands under its chapter with its gate and each round of findings.
 - A question opens one dialog with two buttons, Accept and Reject. From the log, click its amber line or press Ctrl+Enter. After a Reject, you tell your agent in the chat what to change.
 - The sidebar shows what the reviewer, the builder and each check print, as they print it. Its foot names the model that reviews, once the reviewer has said which one it is.
-- The issues at the left come from a command you name, as [`saga issues`](docs/commands.md#saga-issues) states. Ctrl+B hides or shows them.
+- The issues at the left come from a command you name, as [`saga issues`](docs/commands.md#saga-issues) states. Ctrl+B hides them.
 - When a step produces designs or screenshots, they open next to its Accept and Reject buttons, so you judge the picture rather than a description.
 - Ctrl+? lists the keyboard shortcuts.
 
@@ -390,18 +396,21 @@ They start the agents themselves, one for each step that needs one. Saga leads t
 
 Conductor, the closest of the three, runs a team of agents. Saga keeps your own agent honest.
 
-| | Saga | Conductor | Archon | Fabro |
-| --- | --- | --- | --- | --- |
-| Stops when a command step fails | yes | yes | yes | only when the workflow routes around it |
-| Takes up again at the step that failed | yes | yes | yes | not in its local sandbox |
-| Waits for your approval with nothing left running | yes | no | yes | no |
-| Runs command steps side by side | no | no | yes | yes |
-| Picks the next step by the last one's result | yes, a step's `when` command can skip it | yes | yes | yes |
+```
+                                              Saga  Conductor  Archon  Fabro
+Stops when a command step fails               yes   yes        yes     not always
+Takes up again at the step that failed        yes   yes        yes     not in its local sandbox
+Waits for approval with nothing left running  yes   no         yes     no
+Runs command steps side by side               no    no         yes     yes
+Picks the next step by the last one's result  yes   yes        yes     yes
+```
 
+A step's `when` command is how saga picks the next one: it can skip a step.
 Saga needs nothing running to keep a question open. With [the stop hook](#let-saga-wake-your-agent), `saga go` waits beside your agent so that it can wake it when you answer.
 Conductor runs agent steps side by side, but refuses command steps there.
+Fabro stops at a failed command step only when the workflow routes around it.
 Fabro's server holds its questions: stop it, and the waiting run fails until you resume it.
-Choose one of the others when your work needs branches, or many agents at once.
+Choose one of them for branches, or for many agents at once.
 
 `cargo bench -p saga --bench compare -- table <folder>` tries every row on all four, with Conductor v0.1.57, Archon v0.20.2 and Fabro v0.254.0.
 
@@ -410,11 +419,12 @@ Choose one of the others when your work needs branches, or many agents at once.
 [Goose](https://github.com/aaif-goose/goose) is an agent itself, and saga holds an agent to its steps, so the two can work together.
 A Goose recipe is the nearest thing it has to a saga:
 
-| | Saga | Goose recipe |
-| --- | --- | --- |
-| Holds | many steps, each with a check | one session with an agent |
-| Runs the agent for you | no, you bring your own | yes |
-| When a check fails | the step stays shut until the work passes | starts the session again, up to a limit you set, then fails |
+```
+                        Saga                                 Goose recipe
+Holds                   many steps, each with a check        one session with an agent
+Runs the agent for you  no, you bring your own               yes
+When a check fails      the step stays shut until it passes  restarts up to your limit, then fails
+```
 
 Choose a recipe to share one task that Goose does from start to finish.
 `cargo bench -p saga --bench compare -- table <folder>` tries the last row on both, with Goose v1.64.0.
@@ -422,7 +432,7 @@ Choose a recipe to share one task that Goose does from start to finish.
 ### No telemetry
 
 Saga collects nothing about you or your work. It has no usage reports, no install id and no account, and there is no setting to turn off because there is nothing to turn off.
-Your sagas, logs and answers stay in files on your computer.
+Your sagas, logs and answers stay on your computer, in plain files that you can read.
 
 The agents and scripts you choose are your own: a reviewer such as Claude Code sends what it reads to its maker, as it does without saga.
 
@@ -432,30 +442,24 @@ Archon reports usage to its makers unless you opt out: workflow outcomes, models
 
 **Use saga**
 
-| Read | For |
-| --- | --- |
-| [docs/sagas.md](docs/sagas.md) | writing a saga and its checks, making one chapter wait for another, and editing a saga that is running |
-| [docs/gates.md](docs/gates.md) | how each gate opens, and what a reviewer or builder is sent and must answer |
-| [docs/config.md](docs/config.md) | a config to start from, the settings, and choosing the reviewer and the builder |
-| [docs/commands.md](docs/commands.md) | every command with its output and exit codes, and how stops, reviews and findings work |
-| [docs/window.md](docs/window.md) | the window, its dialogs, keys and notices |
+- [docs/sagas.md](docs/sagas.md): writing a saga and its checks, letting chapters wait, and editing a running one
+- [docs/gates.md](docs/gates.md): how each gate opens, and what a reviewer or builder is sent and must answer
+- [docs/config.md](docs/config.md): a config to start from, the settings, and choosing the reviewer and the builder
+- [docs/commands.md](docs/commands.md): every command, its output and exit codes, and how stops and reviews work
+- [docs/window.md](docs/window.md): the window, its dialogs, keys and notices
 
 **Set it up somewhere**
 
-| Read | For |
-| --- | --- |
-| [docs/setup.md](docs/setup.md) | the setup we run on Linux, and what each tool in it does and does not stop an agent from doing |
-| [docs/windows.md](docs/windows.md) | the window on Windows, with saga inside WSL |
-| [docs/harness.md](docs/harness.md) | the hooks that drive saga from Claude Code or another program that runs an agent, called a harness |
-| [docs/ci.md](docs/ci.md) | running a saga in GitHub Actions or Azure DevOps |
+- [docs/setup.md](docs/setup.md): our setup on Linux, and what each tool in it does and does not stop an agent from
+- [docs/windows.md](docs/windows.md): the window on Windows, with saga inside WSL
+- [docs/harness.md](docs/harness.md): the hooks that drive saga from Claude Code or another program that runs agents
+- [docs/ci.md](docs/ci.md): running a saga in GitHub Actions or Azure DevOps
 
 **Work on saga itself**
 
-| Read | For |
-| --- | --- |
-| [docs/development.md](docs/development.md) | what each file holds, building, testing, code style and releases |
-| [docs/architecture.md](docs/architecture.md) | how the crates fit together |
-| [docs/agent-interface.md](docs/agent-interface.md) | every block of text saga prints for an agent, byte for byte |
+- [docs/development.md](docs/development.md): what each file holds, building, testing, code style and releases
+- [docs/architecture.md](docs/architecture.md): how the crates fit together
+- [docs/agent-interface.md](docs/agent-interface.md): every block of text saga prints for an agent, byte for byte
 
 Agents working on this repository start at [AGENTS.md](AGENTS.md).
 
@@ -463,45 +467,46 @@ Agents working on this repository start at [AGENTS.md](AGENTS.md).
 
 ```
 crates/
-  saga/                       the CLI: src/ holds its commands, gates and state, and tests/ runs the built program
-  saga_window/                the window: src/components/ holds its pieces, and src/preview/ draws each one by itself
-  saga_format/                what the CLI and the window both read from disk
-  lib/                        parts that know nothing of saga, such as running a command within a time limit
-docs/                         the documentation, which the code and the tests must match
-library/                      the starter set
-  chapters/                   feature, tdd, bugfix and the chapters they include
-  scripts/                    the check template to fill in
-  via.toml                    how via starts each agent
-assets/                       the logo, and the fonts and icons the window bundles
+  saga/                 the CLI in src/, and tests/ runs the built program
+  saga_window/          the window, with its pieces in src/components/
+  saga_format/          what the CLI and the window both read from disk
+  lib/                  parts that know nothing of saga, such as a command with a time limit
+docs/                   the documentation, which the code and the tests must match
+library/                the starter set
+  chapters/             feature, tdd, bugfix and the chapters they include
+  scripts/              the check template to fill in
+  via.toml              how via starts each agent
+assets/                 the logo, and the fonts and icons the window bundles
 scripts/
-  check                       runs the format, lint, test and coverage checks
-  screens                     builds the window and takes pictures of it
-  loc.sh                      draws results-size.svg
-  ci/                         builds the release archives
-  dev/                        previews the window's components, takes the pictures above, and makes its sounds
-SKILL.md                      the agent skill for working a saga
-AGENTS.md, CLAUDE.md          where a coding agent working on saga starts
-.canon/                       saga's rules, checked by canon, a separate tool that tests a repository against written rules
-.canon-shared/                the canon rules shared word for word with the sibling projects
-.hooks/                       the maintainer's Git hooks
-.parity/                      which files match our other projects, checked by parity, a separate tool that compares them
-countersign.toml              the checks and hooks only the maintainer may approve changes to
-.github/workflows/            check.yaml runs the checks, and release.yaml releases main once they pass
-action.yaml                   the action a GitHub workflow runs a saga with
-Cargo.toml, Cargo.lock        the workspace and its dependencies
-rustfmt.toml                  the format settings
-tools.config.json             the target length of a file
-results-size.svg              the lines-of-code chart, written by scripts/loc.sh
-results.json                  the times and memory the comparison measured
-results-time.svg, results-memory.svg
-                              their charts
+  check                 runs the format, lint, test and coverage checks
+  screens               builds the window and takes pictures of it
+  loc.sh                draws results-size.svg
+  ci/                   builds the release archives
+  dev/                  previews the components, takes the pictures above, and makes the sounds
+SKILL.md                the agent skill for working a saga
+AGENTS.md, CLAUDE.md    where a coding agent working on saga starts
+.canon/                 saga's rules, which canon tests the repository against
+.canon-shared/          the canon rules shared word for word with the sibling projects
+.hooks/                 the maintainer's Git hooks
+.parity/                the files kept in step with our other projects, which parity compares
+countersign.toml        the checks and hooks only the maintainer may approve changes to
+.github/workflows/      the checks, and the release of main once they pass
+action.yaml             the action a GitHub workflow runs a saga with
+Cargo.toml, Cargo.lock  the workspace and its dependencies
+rustfmt.toml            the format settings
+tools.config.json       the target length of a file
+results-size.svg        the lines-of-code chart, written by scripts/loc.sh
+results.json            the times and memory the comparison measured
+results-*.svg           their charts
 ```
 
 ## Testing instructions
 
-- `scripts/check lint` checks the format, the lints and the size chart.
-- `scripts/check test` checks that the CLI builds without the window, then runs every test with `cargo test`.
-- `scripts/check cov` fails when a changed line has no test.
+```sh
+scripts/check lint  # the format, the lints and the size chart
+scripts/check test  # that the CLI builds without the window, then every test
+scripts/check cov   # that a test runs every changed line
+```
 
 ## Releases
 
@@ -529,4 +534,4 @@ The window bundles these fonts and icons, each under its own license, which ever
 
 - [Inter](https://github.com/rsms/inter) copyright 2016 The Inter Project Authors ([OFL-1.1](assets/fonts/OFL.txt)): the window's text
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) copyright 2020 The JetBrains Mono Project Authors ([OFL-1.1](assets/fonts/JetBrainsMono-OFL.txt)): code and output
-- [Phosphor](https://github.com/phosphor-icons/core) copyright 2023 Phosphor Icons ([MIT](assets/icons/LICENSE)): the icons, some moved by a fraction of a pixel to draw sharp
+- [Phosphor](https://github.com/phosphor-icons/core) copyright 2023 Phosphor Icons ([MIT](assets/icons/LICENSE)): the icons, some moved a little to draw sharp
