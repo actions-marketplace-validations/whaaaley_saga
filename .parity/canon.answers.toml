@@ -1,4 +1,10 @@
 [files]
+[files.".canon-shared/docs-lengths.toml"]
+
+[[files.".canon-shared/docs-lengths.toml".file]]
+why = "Canon has the rule on the lengths of docs first. saga takes it in its own turn, together with shortening its docs."
+verdict = "project"
+behavior = "None: canon would refuse commits for docs that are not shortened yet."
 [files.".canon-shared/edge-go.toml"]
 
 [[files.".canon-shared/edge-go.toml".file]]
@@ -118,10 +124,10 @@ verdict = "project"
 behavior = "aligning would point the install command at a release with no program yet"
 [files.".gitignore"]
 
-[[files.".gitignore".c6a60e0f4fed]]
-why = "saga is Rust and builds into /target, with no go.work, proposals, prototypes, poc or node_modules"
+[[files.".gitignore".787148e4aa3e]]
+why = "saga is Rust and builds into /target, with no go.work, notes, proposals, prototypes, poc or node_modules"
 verdict = "project"
-behavior = "aligning would ignore Go and prototype folders saga never has and stop ignoring its build output"
+behavior = "Cargo's build output would show up in every git status."
 [files."AGENTS.md"]
 
 [[files."AGENTS.md".2a674ce11439]]
@@ -134,6 +140,12 @@ behavior = "aligning would leave an agent to guess which of the docs files state
 why = "CLAUDE.md links to AGENTS.md, saga's index for agents, as the README no longer holds the contract"
 verdict = "project"
 behavior = "aligning would load the introduction for Claude in place of the index of the contract"
+[files."docs/about-speed.md"]
+
+[[files."docs/about-speed.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
+verdict = "project"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
 [files."docs/agent-interface.md"]
 
 [[files."docs/agent-interface.md".file]]
@@ -146,12 +158,24 @@ behavior = "aligning would drop the output contract saga's renderer is tested ag
 why = "saga's two crates, the CLI and the window, need a map of how they fit"
 verdict = "project"
 behavior = "aligning would drop the map of saga's crates"
-[files."docs/benchmarks.md"]
+[files."docs/check-files.md"]
 
-[[files."docs/benchmarks.md".file]]
-why = "saga has no benchmark suite to report"
+[[files."docs/check-files.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
 verdict = "project"
-behavior = "aligning would publish benchmarks saga has not measured"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
+[files."docs/check-settings.md"]
+
+[[files."docs/check-settings.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
+verdict = "project"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
+[files."docs/check-text.md"]
+
+[[files."docs/check-text.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
+verdict = "project"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
 [files."docs/ci.md"]
 
 [[files."docs/ci.md".file]]
@@ -176,6 +200,12 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's contract is too long for a README someone new reads, so docs/development.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
+[files."docs/fix-a-clash.md"]
+
+[[files."docs/fix-a-clash.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
+verdict = "project"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
 [files."docs/gates.md"]
 
 [[files."docs/gates.md".file]]
@@ -188,12 +218,12 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's contract is too long for a README someone new reads, so docs/harness.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
-[files."docs/performance.md"]
+[files."docs/organize-rules.md"]
 
-[[files."docs/performance.md".file]]
-why = "saga has no performance write-up yet; a later chapter weighs writing one as the Go tools do"
+[[files."docs/organize-rules.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
 verdict = "project"
-behavior = "aligning would add a document with nothing measured behind it"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
 [files."docs/reference.md"]
 
 [[files."docs/reference.md".file]]
@@ -201,6 +231,12 @@ why = "saga's README is its whole contract, which agents read through CLAUDE.md,
 verdict = "project"
 behavior = "aligning would move saga's contract out of the README agents read"
 notes = "splitting the README into a short one and docs/reference.md is a chapter of the work saga for the user to decide"
+[files."docs/run-the-benchmarks.md"]
+
+[[files."docs/run-the-benchmarks.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
+verdict = "project"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
 [files."docs/sagas.md"]
 
 [[files."docs/sagas.md".file]]
@@ -213,6 +249,12 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's setup lists the via targets and reviewer scripts a saga config runs"
 verdict = "project"
 behavior = "aligning would drop the reviewer setup saga needs"
+[files."docs/start.md"]
+
+[[files."docs/start.md".file]]
+why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
+verdict = "project"
+behavior = "A reader of saga's docs would find a page about a program saga is not."
 [files."docs/window.md"]
 
 [[files."docs/window.md".file]]
