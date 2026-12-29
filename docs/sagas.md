@@ -162,7 +162,7 @@ Each step's `check` names one of seven gates in `gate`. [Gates](gates.md) says h
 | `file_exists` | a regular file exists at `path`, never a folder | `path`, and optionally `cwd` |
 | `file_updated` | `path` was written since the step's work began, and is not empty | `path`, and optionally `cwd` |
 | `file_sections` | the file at `path` holds each heading `sections` lists | `path` and `sections`, and optionally `cwd` |
-| `agent_review` | your reviewer approves | none |
+| `agent_review` | your reviewer approves, and has answered each point `answers` lists | optionally `answers` |
 | `agent_build` | `run` exits 0 after your builder has worked the step | `run`, and optionally `output` and `cwd` |
 | `user_review` | you press Accept, or your reviewer approves for you, as [Approve for me](gates.md#approve-for-me) states | optionally `user_only` |
 
@@ -173,6 +173,16 @@ Paths and commands resolve from the directory saga runs in, never from the saga 
 
 - A step that wants a failure, such as tests that fail first, writes `!` in `run`, as `! cargo test`.
 - A step that needs one exit code says so in `run`, as `grep -q TODO src; test $? -eq 1`.
+
+### `answers`
+
+```toml
+check = { gate = "agent_review", answers = ["Correctness", "Security"] }
+```
+
+- Each point is one line of text the review must answer with what the reviewer checked and what it found. [Points a review must answer](gates.md#points-a-review-must-answer) states what a complete answer is and when saga asks again.
+- Say in `prompt` what each point means. The list holds their names.
+- An empty list exits 2 with `answers in <path> must name at least one point`, a blank point or one of several lines with `answers in <path> must hold points of one line each`, and a point named twice with `answers in <path> names <point> twice`.
 
 ### `output`
 

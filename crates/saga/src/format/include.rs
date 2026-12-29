@@ -1,6 +1,7 @@
 use crate::features;
 use crate::format::saga::{Asks, Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, Texts, When, WrittenCheck};
 use crate::format::version::SAGA_VERSION;
+use crate::gates::points;
 use anyhow::Context;
 use lib::local_time::Moment;
 use std::borrow::Cow;
@@ -207,13 +208,19 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
       Some(WrittenCheck::UserReview { user_only }) => (true, user_only.unwrap_or(false)),
       _ => (false, false),
     };
+    if let Some(WrittenCheck::AgentReview { answers: Some(answers) }) = &entry.check {
+      check_points(answers, path)?;
+    }
     let check = entry.check.map(|written| match written {
       WrittenCheck::CommandSucceed { run, output, cwd } => Check::Command { run, output, cwd },
       WrittenCheck::FileExists { path, cwd } => Check::Exists { path, cwd },
       WrittenCheck::FileUpdated { path, cwd } => Check::Updated { path, cwd },
       WrittenCheck::FileSections { path, sections, cwd } => Check::Sections { path, sections, cwd },
       WrittenCheck::AgentBuild { run, output, cwd } => Check::Build { run, output, cwd },
-      WrittenCheck::AgentReview {} | WrittenCheck::UserReview { .. } => Check::Verdict {},
+      WrittenCheck::AgentReview { answers } => Check::Verdict {
+        answers: answers.unwrap_or_default().iter().map(|point| String::from(point.trim())).collect(),
+      },
+      WrittenCheck::UserReview { .. } => Check::Verdict { answers: Vec::new() },
     });
     if let Some(Check::Sections { sections, .. }) = &check {
       check_sections(sections, path)?;
@@ -237,7 +244,7 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
         entries.push((entry.id, entry.label, entry.kind, milestone.take(), entry.needs, chapters));
       }
       (None, Some(prompt), Some(check)) => {
-        let is_agent = matches!(check, Check::Verdict {}) && !by_user;
+        let is_agent = matches!(check, Check::Verdict { .. }) && !by_user;
         let review_text = entry.texts.next_dirty.is_some();
         let allowed = !is_agent || entry.texts.next.is_none();
         anyhow::ensure!(allowed, "step {} of {} holds next, which an agent step takes as next_dirty", number, path);
@@ -317,7 +324,7 @@ pub(crate) fn fix_steps(gate: &str, inside: Vec<PathBuf>) -> anyhow::Result<Vec<
   let (source, steps) = read_chapters(gate, inside)?;
   for step in &steps {
     anyhow::ensure!(
-      !matches!(step.check, Check::Verdict {}),
+      !matches!(step.check, Check::Verdict { .. }),
       "the fix `{}` in {} is an agent or user check; a fix is a command or file check",
       step.title,
       source.display()
@@ -327,9 +334,21 @@ pub(crate) fn fix_steps(gate: &str, inside: Vec<PathBuf>) -> anyhow::Result<Vec<
   Ok(steps)
 }
 
+fn check_points(points: &[String], path: &str) -> anyhow::Result<()> {
+  anyhow::ensure!(!points.is_empty(), "answers in {} must name at least one point", path);
+  let mut names = Vec::new();
+  for point in points {
+    let name = points::name_of(point);
+    anyhow::ensure!(!name.is_empty() && !name.contains(['\r', '\n']), "answers in {} must hold points of one line each", path);
+    anyhow::ensure!(!names.contains(&name), "answers in {} names {} twice", path, point.trim());
+    names.push(name);
+  }
+  Ok(())
+}
+
 fn check_when(when: Option<&str>, check: Option<&Check>, by_user: bool, number: usize, path: &str) -> anyhow::Result<()> {
   let Some(when) = when else { return Ok(()) };
-  if matches!(check, Some(Check::Verdict {})) {
+  if matches!(check, Some(Check::Verdict { .. })) {
     let gate = if by_user { "a user_review" } else { "an agent_review" };
     return Err(anyhow::anyhow!("step {} of {}: when is not allowed on {} step: put it on the chapter", number, path, gate));
   }
@@ -392,6 +411,6 @@ fn check_sections(sections: &[String], path: &str) -> anyhow::Result<()> {
 pub(crate) fn folder_of(check: &Check) -> Option<&String> {
   match check {
     Check::Command { cwd, .. } | Check::Build { cwd, .. } | Check::Exists { cwd, .. } | Check::Updated { cwd, .. } | Check::Sections { cwd, .. } => cwd.as_ref(),
-    Check::Verdict {} => None,
+    Check::Verdict { .. } => None,
   }
 }

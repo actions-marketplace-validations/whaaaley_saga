@@ -58,6 +58,10 @@ pub(crate) fn attempt(saga: &Saga, state: &State, gate: Gate, id: &str) -> anyho
     answer: None,
     judged: Judged::default(),
     counted: false,
+    points: Vec::new(),
+    held: None,
+    unquoted: None,
+    asked_for_quotes: false,
   })
 }
 

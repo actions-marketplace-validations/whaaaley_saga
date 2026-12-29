@@ -95,6 +95,10 @@ fn working(state: State, counted: bool) -> State {
     driver: None,
     answer: None,
     judged: Judged::default(),
+    points: Vec::new(),
+    held: None,
+    unquoted: None,
+    asked_for_quotes: false,
     counted,
   };
   machine::started(state, attempt)

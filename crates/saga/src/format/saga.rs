@@ -111,7 +111,7 @@ pub(crate) enum WrittenCheck {
   FileExists { path: String, cwd: Option<String> },
   FileUpdated { path: String, cwd: Option<String> },
   FileSections { path: String, sections: Vec<String>, cwd: Option<String> },
-  AgentReview {},
+  AgentReview { answers: Option<Vec<String>> },
   AgentBuild { run: String, output: Option<String>, cwd: Option<String> },
   UserReview { user_only: Option<bool> },
 }
@@ -123,7 +123,7 @@ pub(crate) enum Check {
   Updated { path: String, cwd: Option<String> },
   Sections { path: String, sections: Vec<String>, cwd: Option<String> },
   Build { run: String, output: Option<String>, cwd: Option<String> },
-  Verdict {},
+  Verdict { answers: Vec<String> },
 }
 
 pub(crate) fn milestone_of(saga: &Saga, place: usize) -> Option<(usize, &str, std::ops::Range<usize>)> {

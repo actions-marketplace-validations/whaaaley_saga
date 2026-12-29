@@ -151,7 +151,7 @@ Only a `user_review` step stops for the user, and with `approve_for_me` set only
 
 ### Stuck steps
 
-A step is stuck when its reviewer escalates or gives no answer, or when it reaches [the round cap](#the-round-cap). It stops for the agent with `stop: stuck: <why>`, and the agent tells the user in the chat.
+A step is stuck when its reviewer escalates, gives no answer or keeps leaving out [points it must answer](gates.md#points-a-review-must-answer), or when it reaches [the round cap](#the-round-cap). It stops for the agent with `stop: stuck: <why>`, and the agent tells the user in the chat.
 
 - `saga go` tries the step again, with its count of failures started over. It never passes a check that fails, so a gate still opens only when its condition holds.
 - A stop hook's `saga go --session` reports a stuck step once and never tries it again by itself, so an agent does not loop on it.
@@ -214,6 +214,7 @@ The next command that takes saga's lock after that run has gone takes the review
 - While a reviewer still runs it leaves the review in flight, so a run meeting it waits on it as on any running gate.
 - Once the reviewer has exited it reads the verdict line from the output file and applies it as if the reviewer had answered the run that started it.
 - A rejection applied this way has been shown to nobody, so the next `saga go` shows its findings and stops, whichever command applied it. The `saga go` after that answers it. A round rejected with `review interrupted` has no findings to show, so it is reviewed again at once.
+- A review that must [answer points](gates.md#points-a-review-must-answer) has nobody left to ask for the missing ones. The answers of all its replies count together. A rejection counts with every finding heard so far, also when its reviewer ran out of time or still owed saga a quote. A reply to a request for quotes takes the place of the one before it, as in a review that is watched, and a rejection none of whose quotes saga found reads as `review timed out` when none comes. An approval without all its answers reads as `review interrupted`.
 - A reviewer gone with no verdict line, and no answer recorded before, has the round rejected with `review interrupted`, counting one failure.
 - It never stops a process group it found in saga's state. It reads only leases and files.
 

@@ -135,7 +135,7 @@ id: 91b7c2d0e8a4f635
   left to the user: only the user can say whether the page may go public
 ```
 
-Only a `user_review` step asks the user. A step that is stuck stops for the agent instead, who asks in the chat. A step is stuck when its reviewer escalates or gives no answer, or when it has failed as often as the round cap allows:
+Only a `user_review` step asks the user. A step that is stuck stops for the agent instead, who asks in the chat. A step is stuck when its reviewer escalates, gives no answer or keeps leaving out [points it must answer](gates.md#points-a-review-must-answer), or when it has failed as often as the round cap allows:
 
 ```text
 Search: stopped at step 6 of 12, for the agent

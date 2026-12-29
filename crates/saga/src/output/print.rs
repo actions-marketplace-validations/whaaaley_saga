@@ -136,7 +136,7 @@ impl Shown<'_> {
       Decision::Stop(_) if fixing => "going runs this fix's check; the review runs again once every fix passes",
       Decision::Stop(stop) => match gate {
         Some((_, true)) if *stop != (Stop::Rejected { by_user: false }) => "going asks the user again",
-        Some((Check::Verdict {}, _)) => "going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix",
+        Some((Check::Verdict { .. }, _)) => "going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix",
         _ => "saga runs this check again when you go",
       },
     })
@@ -162,7 +162,7 @@ impl Shown<'_> {
     let chapter = self.chapter()?;
     let own = self.working()?.texts.next.clone();
     let dirty = chapter.texts.next_dirty.clone();
-    let reviews = matches!(chapter.check, Check::Verdict {}) && !chapter.by_user;
+    let reviews = matches!(chapter.check, Check::Verdict { .. }) && !chapter.by_user;
     match (reviews, self.state.fixing()) {
       (true, None) => dirty,
       (true, Some(_)) => own.or(dirty.filter(|_| rejected)),

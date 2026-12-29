@@ -243,6 +243,18 @@ pub(crate) struct Attempt {
   pub(crate) judged: Judged,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub(crate) counted: bool,
+  /// The points its reviewer still has to answer.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) points: Vec<String>,
+  /// What a reviewer sent back for its points said before.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) held: Option<Vote>,
+  /// A rejection sent back for a quote, which counts only until its reviewer replies.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) unquoted: Option<Vote>,
+  /// Its reviewer was asked for quotes once, so a finding whose quote saga still can't find is skipped.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) asked_for_quotes: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Debug)]

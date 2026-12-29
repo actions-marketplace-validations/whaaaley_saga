@@ -92,6 +92,14 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 
 `scripts/check test` ends with `scripts/dev/starter`, which copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
 
+One test calls real models, so no check runs it. Run it after a change to the reviewer's brief or to how saga asks again. It names each read hook to try on a line of its own, best with less capable models, and says how often the first answer was complete, and how often asking again completed one that wasn't:
+
+```sh
+SAGA_REAL_REVIEWERS='<read hook>' cargo test -p saga --test real_reviewers -- --ignored --nocapture
+```
+
+`SAGA_REAL_RUNS` sets how often it asks each reviewer, 5 when unset.
+
 ### In CI
 
 - CI keeps the dependencies' build between runs, and runs every test each time, since Cargo keeps builds but no test results.

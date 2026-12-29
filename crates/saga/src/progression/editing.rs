@@ -135,7 +135,7 @@ fn recorded(saga: &Saga, mut state: State) -> State {
 
 fn still_stopped(saga: &Saga, active: &Active) -> Option<Stopped> {
   let chapter = progress::chapter_of(saga, active)?;
-  let reviews = matches!(chapter.check, crate::format::saga::Check::Verdict {}) && !chapter.by_user;
+  let reviews = matches!(chapter.check, crate::format::saga::Check::Verdict { .. }) && !chapter.by_user;
   match active.stopped.clone() {
     Some(Stopped::Rejected { by_user }) => Some(Stopped::Rejected { by_user }),
     Some(Stopped::SignOff) => chapter.by_user.then_some(Stopped::SignOff),

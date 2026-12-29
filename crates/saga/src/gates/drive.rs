@@ -146,7 +146,7 @@ impl<G: Gates> Driver for Live<'_, G> {
       return Ok(None);
     }
     self.gates.note(closed.into_iter().collect());
-    let reviews = state.fixing().is_none() && machine::pending(&saga, &state).is_none() && matches!(saga.chapter[state.at(&saga)].check, Check::Verdict {});
+    let reviews = state.fixing().is_none() && machine::pending(&saga, &state).is_none() && matches!(saga.chapter[state.at(&saga)].check, Check::Verdict { .. });
     let taken = (guard, saga, state);
     if reviews { self.review(taken).map(Some) } else { self.check(taken, true).map(Some) }
   }

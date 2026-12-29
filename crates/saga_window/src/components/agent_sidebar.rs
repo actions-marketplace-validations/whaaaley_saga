@@ -191,11 +191,32 @@ fn result(round: &Round, said: Vec<String>) -> AnyElement {
   let said: Vec<String> = agent_output::reviewed_by(round).into_iter().chain(said).collect();
   let lines = (!said.is_empty()).then(|| {
     div().flex().flex_col().px(px(EDGE)).py_2().children(said.into_iter().map(|line| match finding::split(&line) {
-      (_, Some(_)) if line.starts_with("skipped: ") => finding::finding(&line).whitespace_normal().text_color(rgb(MUTED)).into_any_element(),
+      _ if line.starts_with("answer: ") => answer_view(&line["answer: ".len()..]),
+      (_, Some(_)) if ["skipped: ", "kept: "].iter().any(|word| line.starts_with(word)) => finding::finding(&line).whitespace_normal().text_color(rgb(MUTED)).into_any_element(),
       _ => printed_line(line, MUTED),
     }))
   });
   div().bg(rgb(BAND)).child(bar).children(lines).children(round.verdict.as_ref().and_then(verdict_view)).into_any_element()
+}
+
+/// The point an answer is about, which stands in quotes before it, and what was said.
+fn named(answer: &str) -> (String, &str) {
+  let mut names = serde_json::Deserializer::from_str(answer).into_iter::<String>();
+  match names.next() {
+    Some(Ok(point)) => (point, answer[names.byte_offset()..].trim_start_matches(':').trim_start()),
+    _ => (String::from(answer), ""),
+  }
+}
+
+fn answer_view(answer: &str) -> AnyElement {
+  let (point, text) = named(answer);
+  let part = |part: &str| {
+    let selector = format!("answer-{}-{}", part, point);
+    div().debug_selector(move || selector).whitespace_normal()
+  };
+  let name = part("point").text_color(rgb(TEXT)).child(point.clone());
+  let text = part("text").text_color(rgb(MUTED)).child(String::from(text));
+  div().flex().flex_col().pb_2().child(name).child(text).into_any_element()
 }
 
 fn verdict_view(verdict: &Verdict) -> Option<AnyElement> {
@@ -859,13 +880,42 @@ mod tests {
       marks: finding::split("high harm, certain: wrong").1,
     }]));
     let skipped = vec![String::from("skipped: low harm, likely: a.rs:4: odd (rule: it works): the quoted lines are not in a.rs")];
-    for (round, said) in [(rejected, Vec::new()), (round(2, Some("reviewer")), skipped)] {
+    let kept = vec![String::from("kept: low harm, likely: a.rs:4: odd (rule: it works)")];
+    for (round, said) in [(rejected, Vec::new()), (round(2, Some("reviewer")), skipped), (round(3, Some("reviewer")), kept)] {
       let mut ended = round;
       ended.ended = Some((1_000, String::from("rejected")));
       cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| result(&ended, said));
 
       assert!(cx.debug_bounds("finding-harm").is_some());
     }
+  }
+
+  #[gpui::test]
+  fn a_result_draws_the_answer_to_each_point_under_its_name(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    let mut approved = round(1, Some("reviewer"));
+    approved.verdict = Some(Verdict::Approve);
+    approved.ended = Some((1_000, String::from("approved")));
+    let said = [r#"answer: "Correctness": opened a.rs; nothing"#, r#"answer: "Security": ran it; nothing"#].map(String::from).to_vec();
+
+    cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| result(&approved, said));
+
+    let [first, text, second] = ["answer-point-Correctness", "answer-text-Correctness", "answer-point-Security"].map(|part| cx.debug_bounds(part).unwrap());
+    assert_eq!((first.left(), text.left(), second.left()), (px(EDGE), px(EDGE), px(EDGE)));
+    assert!(first.bottom() <= text.top() && text.bottom() < second.top(), "{:?} {:?} {:?}", first, text, second);
+  }
+
+  #[gpui::test]
+  fn a_point_whose_name_holds_a_colon_is_drawn_whole(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    let mut approved = round(1, Some("reviewer"));
+    approved.verdict = Some(Verdict::Approve);
+    let said = [r#"answer: "Security: permissions": ran it: nothing"#, r#"answer: "Security: \"secrets\"": read it; nothing"#].map(String::from).to_vec();
+
+    cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| result(&approved, said));
+
+    let drawn = ["answer-point-Security: permissions", "answer-text-Security: permissions", "answer-point-Security: \"secrets\""].map(|part| cx.debug_bounds(part).is_some());
+    assert_eq!(drawn, [true; 3]);
   }
 
   #[gpui::test]

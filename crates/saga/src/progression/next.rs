@@ -63,7 +63,7 @@ pub(crate) struct Facts<'a> {
 }
 
 fn ready(saga: &Saga, state: &State) -> Ready {
-  let reviews = state.fixing().is_none() && saga.chapter.get(state.at(saga)).is_some_and(|chapter| matches!(chapter.check, Check::Verdict {}));
+  let reviews = state.fixing().is_none() && saga.chapter.get(state.at(saga)).is_some_and(|chapter| matches!(chapter.check, Check::Verdict { .. }));
   match progress::pending(saga, state) {
     Some(_) => Ready::When,
     None if reviews => Ready::Review,

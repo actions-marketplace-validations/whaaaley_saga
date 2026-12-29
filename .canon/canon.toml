@@ -78,8 +78,8 @@ hits = ["serde_json::from_str(&text)\n"]
 misses = ["toml::from_str(&text)\n"]
 
 [patterns.checks-an-observer-can-see-in-a-named-fo]
-regex = '(?s)pub\(crate\) enum Check \{\s*Command \{ run: String, output: Option<String>, cwd: Option<String> \},\s*Exists \{ path: String, cwd: Option<String> \},\s*Updated \{ path: String, cwd: Option<String> \},\s*Sections \{ path: String, sections: Vec<String>, cwd: Option<String> \},\s*Build \{ run: String, output: Option<String>, cwd: Option<String> \},\s*Verdict \{\},\s*\}'
-hits = ["pub(crate) enum Check {\n  Command { run: String, output: Option<String>, cwd: Option<String> },\n  Exists { path: String, cwd: Option<String> },\n  Updated { path: String, cwd: Option<String> },\n  Sections { path: String, sections: Vec<String>, cwd: Option<String> },\n  Build { run: String, output: Option<String>, cwd: Option<String> },\n  Verdict {},\n}\n"]
+regex = '(?s)pub\(crate\) enum Check \{\s*Command \{ run: String, output: Option<String>, cwd: Option<String> \},\s*Exists \{ path: String, cwd: Option<String> \},\s*Updated \{ path: String, cwd: Option<String> \},\s*Sections \{ path: String, sections: Vec<String>, cwd: Option<String> \},\s*Build \{ run: String, output: Option<String>, cwd: Option<String> \},\s*Verdict \{ answers: Vec<String> \},\s*\}'
+hits = ["pub(crate) enum Check {\n  Command { run: String, output: Option<String>, cwd: Option<String> },\n  Exists { path: String, cwd: Option<String> },\n  Updated { path: String, cwd: Option<String> },\n  Sections { path: String, sections: Vec<String>, cwd: Option<String> },\n  Build { run: String, output: Option<String>, cwd: Option<String> },\n  Verdict { answers: Vec<String> },\n}\n"]
 misses = ["pub(crate) enum Check {\n  Command { run: String, output: Option<String>, cwd: Option<String> },\n  Exists { path: String, cwd: Option<String> },\n  Updated { path: String, cwd: Option<String> },\n  Sections { path: String, sections: Vec<String>, cwd: Option<String> },\n  Build { run: String, output: Option<String>, cwd: Option<String> },\n}\n"]
 
 [patterns.a-check-gate-settles-its-attempt-through]

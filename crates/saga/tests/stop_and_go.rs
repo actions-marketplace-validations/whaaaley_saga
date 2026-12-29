@@ -4055,3 +4055,292 @@ mod a_reminder {
     assert_eq!(later, failed);
   }
 }
+
+mod points {
+  use super::*;
+
+  const POINTS: &str = r#"{ gate = "agent_review", answers = ["Correctness", "Security", "Tests"] }"#;
+
+  // Keeps each brief in heard/<n> and gives replies/<n>, or the last reply there is.
+  const ANSWERING: &str = r#"mkdir -p heard
+n=$(($(ls heard | wc -l) + 1))
+cat > heard/$n
+id=$(tail -n 1 heard/$n | sed -n 's/^unlock id: //p')
+[ -f replies/$n ] || n=$(ls replies | sort -n | tail -n 1)
+sed "s/ID/$id/" replies/$n
+"#;
+
+  fn answers(points: &[&str]) -> String {
+    let each: Vec<String> = points.iter().map(|point| format!(r#"{{"point": "{}", "checked": "opened a.rs", "found": "nothing on {}"}}"#, point, point)).collect();
+    format!(r#""answers": [{}]"#, each.join(", "))
+  }
+
+  fn approve(points: &[&str]) -> String {
+    format!("{{\"verdict\": \"approve\", \"id\": \"ID\", {}}}\n", answers(points))
+  }
+
+  fn finding(problem: &str, lines: &str) -> String {
+    format!(r#"{{"rule": "it works", "at": "quoted.txt:1", "lines": "{}", "problem": "{}", "level": "certain", "harm": "high"}}"#, lines, problem)
+  }
+
+  fn reject(problem: &str, points: &[&str]) -> String {
+    let found = finding(problem, "a quoted line");
+    format!("{{\"verdict\": \"reject\", \"id\": \"ID\", \"findings\": [{}], {}}}\n", found, answers(points))
+  }
+
+  fn replying(replies: &[String]) -> Project {
+    let project = shipping(&[("Review it", POINTS), ("After", NEEDS_OK)]);
+    project.write("reviewer.sh", ANSWERING);
+    for (index, reply) in replies.iter().enumerate() {
+      project.write(&format!("replies/{}", index + 1), reply);
+    }
+    project
+  }
+
+  fn go(project: &Project) -> String {
+    project.saga(&["go", "--saga", "ship"]).text
+  }
+
+  fn heard(project: &Project, number: usize) -> String {
+    fs::read_to_string(project.root.join(format!("heard/{}", number))).unwrap_or_default()
+  }
+
+  fn asked(project: &Project) -> usize {
+    fs::read_dir(project.root.join("heard")).map_or(0, |briefs| briefs.count())
+  }
+
+  fn log(project: &Project) -> String {
+    project.saga(&["status", "--saga", "ship", "--agent-output", "--step", "1"]).text
+  }
+
+  #[test]
+  fn a_complete_first_answer_passes_and_is_asked_nothing_more() {
+    let project = replying(&[approve(&["Correctness", "Security", "Tests"])]);
+
+    let run = go(&project);
+
+    has(&run, "  reviewed 1. Review it (approved)\n");
+    assert_eq!(asked(&project), 1);
+    has(&heard(&project, 1), "\n- Correctness\n- Security\n- Tests\n");
+    has(&heard(&project, 1), r#""answers": [{"point": "Correctness", "checked": "#);
+    has(
+      &log(&project),
+      "\nsaga: answer: \"Correctness\": opened a.rs; nothing on Correctness\nsaga: answer: \"Security\": opened a.rs; nothing on Security\nsaga: answer: \"Tests\": opened a.rs; nothing on Tests\n",
+    );
+  }
+
+  #[test]
+  fn an_approval_without_answers_is_sent_back_and_passes_once_they_are_complete() {
+    let project = replying(&[approve(&["Correctness"]), approve(&["Security", "Tests"])]);
+
+    let run = go(&project);
+
+    has(&run, "  reviewed 1. Review it (approved)\n");
+    assert_eq!(asked(&project), 2);
+    let sent = heard(&project, 2);
+    has(&sent, "\nno answer: Security\nno answer: Tests\nThe brief again:\n\nReview step 1");
+    has(&sent, "\n- Security\n- Tests\n");
+    lacks(&sent, "Correctness");
+    has(&log(&project), " sent back\n");
+    has(&log(&project), "\nsaga: answer: \"Correctness\": opened a.rs; nothing on Correctness\nsaga: answer: \"Security\": ");
+  }
+
+  #[test]
+  fn five_follow_ups_each_name_what_is_still_missing_and_count_as_one_round() {
+    let bare = String::from("{\"verdict\": \"approve\", \"id\": \"ID\"}\n");
+    let replies = [bare.clone(), approve(&["Tests"]), String::from("thinking\n"), approve(&["Security"]), bare, approve(&["Correctness"])];
+    let project = replying(&replies);
+    project.cap(1);
+
+    let run = go(&project);
+
+    has(&run, "  reviewed 1. Review it (approved)\n");
+    assert_eq!(asked(&project), 6);
+    has(&heard(&project, 2), "\nno answer: Correctness\nno answer: Security\nno answer: Tests\n");
+    for number in [3, 4] {
+      has(&heard(&project, number), "\nno answer: Correctness\nno answer: Security\nThe brief");
+    }
+    for number in [5, 6] {
+      has(&heard(&project, number), "\nno answer: Correctness\nThe brief");
+    }
+  }
+
+  #[test]
+  fn a_review_that_never_answers_every_point_goes_to_the_user_and_never_passes() {
+    let project = replying(&[approve(&["Correctness"])]);
+
+    let run = go(&project);
+
+    assert_eq!(asked(&project), 6);
+    has(&run, "Ship: stopped at step 1 of 2, for the agent\nstop: stuck: no answer to Security, Tests\n");
+    has(&run, "\nnext: tell the user why it is stuck, then stop; ");
+    lacks(&run, "passed step 1");
+    has(&go(&project), "stop: stuck: no answer to Security, Tests\n");
+    assert_eq!(asked(&project), 12);
+  }
+
+  #[test]
+  fn a_rejection_with_missing_points_is_sent_back_and_keeps_its_findings() {
+    let project = replying(&[reject("one", &["Correctness"]), approve(&["Security"]), reject("two", &["Tests"])]);
+
+    let run = go(&project);
+
+    has(&run, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\nfinding: 2. high harm, certain: quoted.txt:1: two (rule: it works)\n");
+    assert_eq!(asked(&project), 3);
+    let log = log(&project);
+    has(&log, "\nsaga: kept: high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    lacks(&log, "saga: kept: high harm, certain: quoted.txt:1: two");
+  }
+
+  #[test]
+  fn a_finding_told_twice_counts_once() {
+    let project = replying(&[reject("one", &["Correctness"]), reject("one", &["Security", "Tests"])]);
+
+    let run = go(&project);
+
+    has(&run, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    lacks(&run, "finding: 2.");
+  }
+
+  #[test]
+  fn a_rejection_that_never_answers_every_point_goes_to_the_user_with_its_findings() {
+    let project = replying(&[reject("one", &["Correctness", "Tests"])]);
+
+    let run = go(&project);
+
+    assert_eq!(asked(&project), 6);
+    has(&run, "stop: stuck: no answer to Security; found high harm, certain: quoted.txt:1: one (rule: it works)\n");
+  }
+
+  #[test]
+  fn a_quote_goes_back_before_the_points_do() {
+    let unquoted = reject("one", &["Correctness"]).replace("a quoted line", "never there");
+    let project = replying(&[unquoted, reject("two", &["Security"]), approve(&["Tests"])]);
+
+    let run = go(&project);
+
+    assert_eq!(asked(&project), 3);
+    has(&heard(&project, 2), "\nnot found: high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&heard(&project, 3), "\nno answer: Tests\nThe brief");
+    has(&run, "finding: 1. high harm, certain: quoted.txt:1: two (rule: it works)\n");
+    lacks(&run, "finding: 2.");
+  }
+
+  #[test]
+  fn an_escalation_needs_no_answers() {
+    let project = replying(&[String::from("{\"verdict\": \"escalate\", \"id\": \"ID\", \"reason\": \"a matter of taste\"}\n")]);
+
+    let run = go(&project);
+
+    assert_eq!(asked(&project), 1);
+    has(&run, "a matter of taste");
+  }
+
+  #[test]
+  fn an_answer_counts_only_with_both_parts_filled_whatever_its_case() {
+    let halves = r#""answers": [{"point": " correctness ", "checked": "opened a.rs", "found": "nothing"}, {"point": "Security", "checked": "opened a.rs"}, {"point": "Tests", "checked": " ", "found": "nothing"}, {"point": "Style", "checked": "a", "found": "b"}]"#;
+    let project = replying(&[format!("{{\"verdict\": \"approve\", \"id\": \"ID\", {}}}\n", halves), approve(&["Security", "Tests"])]);
+
+    let run = go(&project);
+
+    has(&run, "  reviewed 1. Review it (approved)\n");
+    has(&heard(&project, 2), "\nno answer: Security\nno answer: Tests\nThe brief");
+    lacks(&log(&project), r#"saga: answer: "Style""#);
+  }
+
+  #[test]
+  fn a_step_without_points_passes_over_answers() {
+    let project = shipping(&[("Review it", REVIEW), ("After", NEEDS_OK)]);
+    project.answer(approve(&["Correctness"]).trim());
+
+    has(&go(&project), "  reviewed 1. Review it (approved)\n");
+
+    lacks(&log(&project), "saga: answer: ");
+    lacks(&fs::read_to_string(project.root.join("brief.txt")).unwrap(), "answers");
+  }
+
+  fn left_alone(replies: &[String], asked_before: usize) -> Project {
+    let project = replying(replies);
+    let held = ANSWERING.replace("[ -f replies", &format!("if [ $n = {} ]; then touch reviewing; while [ -f slow ]; do sleep 0.05; done; fi\n[ -f replies", asked_before));
+    project.write("reviewer.sh", &held);
+    project.write("slow", "");
+    let mut run = project.spawn(&["go", "--saga", "ship"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    run.child.kill().unwrap();
+    run.child.wait().unwrap();
+    project.remove("slow");
+    project
+  }
+
+  #[test]
+  fn an_incomplete_approval_nobody_watched_never_passes_and_is_reviewed_again() {
+    let project = left_alone(&[approve(&["Correctness"]), approve(&["Correctness", "Security", "Tests"])], 1);
+
+    assert!(eventually(|| go(&project).contains("reviewed 1. Review it (approved, 2 rounds)")), "{}", go(&project));
+
+    assert_eq!(asked(&project), 2);
+  }
+
+  #[test]
+  fn a_follow_up_nobody_watched_completes_the_answers_heard_before_it() {
+    let project = left_alone(&[approve(&["Correctness"]), approve(&["Security", "Tests"])], 2);
+
+    let mut run = String::new();
+    eventually(|| {
+      run = go(&project);
+      run.contains("stopped at step 2") || asked(&project) > 2
+    });
+
+    has(&run, "stopped at step 2 of 2");
+    assert_eq!(asked(&project), 2);
+    lacks(&fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap(), "interrupted");
+  }
+
+  #[test]
+  fn a_follow_up_nobody_watched_keeps_the_findings_heard_before_it() {
+    let project = left_alone(&[reject("one", &["Correctness"]), approve(&["Correctness", "Security", "Tests"])], 2);
+    let mut run = String::new();
+
+    let shown = eventually(|| {
+      run = go(&project);
+      run.contains("finding: ")
+    });
+
+    assert!(shown, "{}", run);
+    has(&run, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    assert_eq!(asked(&project), 2);
+  }
+
+  #[test]
+  fn points_that_say_nothing_are_refused() {
+    let project = Project::new();
+    for (listed, refusal) in [
+      ("[]", "answers in sagas/odd.toml must name at least one point"),
+      (r#"["Security", " "]"#, "answers in sagas/odd.toml must hold points of one line each"),
+      (r#"["Security\nTests"]"#, "answers in sagas/odd.toml must hold points of one line each"),
+      (r#"["Security", "security "]"#, "answers in sagas/odd.toml names security twice"),
+    ] {
+      project.write("sagas/odd.toml", &saga_of("Odd", &[("Review it", &format!("{{ gate = \"agent_review\", answers = {} }}", listed))]));
+
+      let odd = project.saga(&["start", "odd"]);
+
+      assert_eq!(odd.code, 2, "{}", odd.text);
+      has(&odd.text, refusal);
+    }
+  }
+
+  #[test]
+  fn points_changed_while_the_reviewer_works_cancel_its_review() {
+    let project = replying(&[approve(&["Correctness", "Security", "Tests"])]);
+    project.write("reviewer.sh", &format!("{}while [ -f slow ]; do sleep 0.05; done\n", ANSWERING.replace("sed \"s/ID", "touch reviewing\nsed \"s/ID")));
+    project.write("slow", "");
+    let running = project.spawn(&["go", "--saga", "ship"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("Review it", REVIEW), ("After", NEEDS_OK)]));
+    project.remove("slow");
+
+    let run = finished(running);
+
+    has(&run.text, "changed during the review");
+  }
+}

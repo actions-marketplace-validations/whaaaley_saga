@@ -55,6 +55,7 @@ pub(crate) struct ReviewBrief {
   pub(crate) prompt: String,
   pub(crate) changes: Vec<String>,
   pub(crate) settled: Vec<String>,
+  pub(crate) points: Vec<String>,
   pub(crate) id: String,
 }
 
@@ -65,6 +66,7 @@ pub(crate) enum Message {
   BuildBrief(BuildBrief),
   ReviewBrief(ReviewBrief),
   Unquoted { missing: Vec<String> },
+  Unanswered { missing: Vec<String> },
   FollowUp,
   Hint(Guide),
   Woke(Press),
@@ -109,6 +111,7 @@ pub(crate) fn render(message: &Message) -> Vec<String> {
     Message::BuildBrief(brief) => build_brief(brief),
     Message::ReviewBrief(brief) => review_brief(brief),
     Message::Unquoted { missing } => unquoted(missing),
+    Message::Unanswered { missing } => unanswered(missing),
     Message::Hint(guide) => guided(guide),
     Message::Woke(press) => vec![said(press)],
     Message::Rejected { step: number, reason } => vec![format!("the user rejected step {}: {}", number, reason)],
@@ -116,7 +119,9 @@ pub(crate) fn render(message: &Message) -> Vec<String> {
     Message::Sleeping(Some(at)) => vec![format!("waiting until {}", Moment::at(*at).written())],
     Message::Project(folder) => vec![format!("project: {}", folder.display())],
     Message::Said(line) => vec![acknowledged(line)],
-    Message::FollowUp => vec![String::from("Your reply did not end with a JSON line saga could read, so resend your review. The brief again:")],
+    Message::FollowUp => vec![String::from(
+      "Your reply did not end with a JSON line saga could read, so resend your review. The JSON line comes last, and a code fence after it hides it. The brief again:",
+    )],
   }
 }
 
@@ -231,6 +236,16 @@ fn unquoted(missing: &[String]) -> Vec<String> {
   lines
 }
 
+fn unanswered(missing: &[String]) -> Vec<String> {
+  let opening = "Your reply left points without an answer, or without what you checked and what you found for them. Answer the ones below. Your other answers and every finding so far are kept, so reject only when you find something new.";
+  let mut lines = vec![String::from(opening)];
+  lines.extend(missing.iter().map(|point| format!("no answer: {}", point)));
+  lines.push(String::from("The brief again:"));
+  lines
+}
+
+const ANSWERS: &str = "Answer each of these points in answers, with what you opened or ran for it and what you found, also when you found nothing:";
+
 fn review_brief(brief: &ReviewBrief) -> Vec<String> {
   let mut lines = vec![
     format!("Review step {} of the saga {} in {}: {}", brief.step, brief.saga, brief.project, brief.prompt),
@@ -239,8 +254,12 @@ fn review_brief(brief: &ReviewBrief) -> Vec<String> {
     String::from(LEVELS),
     String::from(HARMS),
   ];
+  if !brief.points.is_empty() {
+    lines.push(String::from(ANSWERS));
+    lines.extend(brief.points.iter().map(|point| format!("- {}", point)));
+  }
   lines.extend(brief.settled.iter().cloned());
-  lines.push(verdict_instruction(&brief.id));
+  lines.push(verdict_instruction(&brief.id, &brief.points));
   lines.push(format!("unlock id: {}", brief.id));
   lines
 }
@@ -255,10 +274,17 @@ fn where_to_look(changes: &[String]) -> String {
   }
 }
 
-pub(crate) fn verdict_instruction(id: &str) -> String {
+pub(crate) fn verdict_instruction(id: &str, points: &[String]) -> String {
+  let answers = points.first().map(|point| {
+    let example = serde_json::Value::from(point.as_str());
+    format!(", \"answers\": [{{\"point\": {}, \"checked\": \"what you opened or ran\", \"found\": \"what you found, or nothing\"}}]", example)
+  });
+  let each = if points.is_empty() { "" } else { " Give answers one object for each point." };
   format!(
-    "End your reply with one JSON line and nothing after it: {{\"verdict\": \"approve\", \"id\": \"{id}\"}} when nothing is wrong, {{\"verdict\": \"reject\", \"id\": \"{id}\", \"findings\": [{{\"rule\": \"...\", \"at\": \"path:line\", \"lines\": \"...\", \"problem\": \"...\", \"level\": \"certain, likely or doubtful\", \"harm\": \"high, medium or low\"}}]}} with one object for each finding, or {{\"verdict\": \"escalate\", \"id\": \"{id}\", \"reason\": \"...\"}} with the reason only the user can decide.",
-    id = id
+    "End your reply with one JSON line and nothing after it, without a code fence around it: {{\"verdict\": \"approve\", \"id\": \"{id}\"{answers}}} when nothing is wrong, {{\"verdict\": \"reject\", \"id\": \"{id}\", \"findings\": [{{\"rule\": \"...\", \"at\": \"path:line\", \"lines\": \"...\", \"problem\": \"...\", \"level\": \"certain, likely or doubtful\", \"harm\": \"high, medium or low\"}}]{answers}}} with one object for each finding, or {{\"verdict\": \"escalate\", \"id\": \"{id}\", \"reason\": \"...\"}} with the reason only the user can decide.{each}",
+    id = id,
+    answers = answers.unwrap_or_default(),
+    each = each
   )
 }
 
@@ -418,6 +444,7 @@ mod tests {
       prompt: String::from("Review the tests"),
       changes: Vec::new(),
       settled: vec![String::from("Decisions:"), String::from("- Searches match labels")],
+      points: Vec::new(),
       id: String::from("abc"),
     });
 
@@ -435,8 +462,28 @@ mod tests {
     assert!(rendered[2].starts_with("Each finding holds six parts: ") && rendered[2].ends_with("; level; and harm."), "{}", rendered[2]);
     assert!(rendered[4].starts_with("The harm says what happens if you are right, not how sure you are: high when "), "{}", rendered[4]);
     assert_eq!(rendered[5..7], lines(&["Decisions:", "- Searches match labels"])[..]);
-    assert!(rendered[7].starts_with("End your reply with one JSON line and nothing after it: {\"verdict\": \"approve\", \"id\": \"abc\"}"));
+    assert!(rendered[7].starts_with("End your reply with one JSON line and nothing after it, without a code fence around it: {\"verdict\": \"approve\", \"id\": \"abc\"}"));
     assert_eq!(rendered[8], "unlock id: abc");
+  }
+
+  #[test]
+  fn a_review_brief_lists_its_points_and_teaches_their_answers() {
+    let points = lines(&["Correctness", "Bad \"input\""]);
+    let rendered = render(&Message::ReviewBrief(ReviewBrief {
+      step: 6,
+      saga: String::from("Search"),
+      project: String::from("/p"),
+      prompt: String::from("Review the tests"),
+      changes: Vec::new(),
+      settled: Vec::new(),
+      points: points.clone(),
+      id: String::from("abc"),
+    }));
+
+    assert_eq!(rendered[5..8], lines(&[ANSWERS, "- Correctness", "- Bad \"input\""])[..]);
+    assert_eq!(rendered[8].matches("\"answers\": [{\"point\": \"Correctness\", \"checked\": ").count(), 2, "{}", rendered[8]);
+    assert!(rendered[8].ends_with(" Give answers one object for each point."), "{}", rendered[8]);
+    assert!(verdict_instruction("abc", &points[1..]).contains("{\"point\": \"Bad \\\"input\\\"\", "));
   }
 
   #[test]
@@ -471,7 +518,10 @@ mod tests {
   fn a_follow_up_asks_for_the_review_again_and_leads_into_the_brief() {
     let rendered = render(&Message::FollowUp);
 
-    assert_eq!(rendered, lines(&["Your reply did not end with a JSON line saga could read, so resend your review. The brief again:"]));
+    assert_eq!(
+      rendered,
+      lines(&["Your reply did not end with a JSON line saga could read, so resend your review. The JSON line comes last, and a code fence after it hides it. The brief again:"])
+    );
   }
 
   #[test]
