@@ -25,6 +25,7 @@ use crate::keybindings::{
 };
 use crate::layout::Layout;
 use crate::list_rows::{LazyList, Placing};
+use crate::loops::epoch_millis;
 use crate::notices::{Heard, HeardPoll, Notices, Polled};
 use crate::parse::{ChapterLine, Mark, View};
 use crate::sign_off::{Answer, Busy, DialogTarget, Focus, Opened, SignOff, SignOffs};
@@ -2514,10 +2515,6 @@ fn strip_target(row: &StripRow) -> DialogTarget {
     tool: row.filed.tool.clone(),
     id: row.filed.id.clone(),
   }
-}
-
-fn epoch_millis() -> u64 {
-  std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or_default()
 }
 
 async fn land_issues(window: gpui::WeakEntity<SagaWindow>, landing: std::sync::mpsc::Receiver<(PathBuf, parse::Run)>, cx: &mut gpui::AsyncApp) {

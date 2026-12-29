@@ -49,7 +49,7 @@ fn told(run: &LoopRun) -> String {
 pub fn run_row(past: &PastRun, narrow: bool, fold: &FoldRun) -> AnyElement {
   let PastRun { index, run, open } = past;
   let (index, first, fold) = (*index, run.first, fold.clone());
-  let time = loops::row_time(run.at, lib::process::now_millis());
+  let time = loops::row_time(run.at, loops::epoch_millis());
   let took = run.took.map(|took| parse::span(took / 1000));
   let told = told(run);
   let words = if told.is_empty() { run.text.clone() } else { format!("{}: {told}", run.text) };

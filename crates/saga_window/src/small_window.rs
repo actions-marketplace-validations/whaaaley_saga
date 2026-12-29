@@ -190,7 +190,7 @@ fn nothing_in_a_saga_s_body_moves_but_while_saga_runs_its_gate(cx: &mut TestAppC
     let (opened, cx) = opened(fixing(heading), width, cx);
     let count = |cx: &mut VisualTestContext| opened.read_with(cx, |opened, cx| crate::components::moving::kept(&opened.parts.as_ref().unwrap().body.read(cx).marks));
     let quiet = count(cx);
-    let at = crate::epoch_millis();
+    let at = crate::loops::epoch_millis();
     opened.update(cx, |opened, cx| {
       opened.workers.insert(fixtures::tab("/p", "plan"), crate::glance::Worked { at, until: at + 900_000 });
       cx.notify();

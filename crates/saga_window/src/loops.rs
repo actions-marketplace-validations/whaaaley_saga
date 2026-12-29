@@ -366,6 +366,10 @@ pub(crate) fn glance(view: Option<&View>, glance: Option<Glance>, events: &[Hear
   glance.filter(kept).unwrap_or_else(|| shown.stands())
 }
 
+pub(crate) fn epoch_millis() -> u64 {
+  std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or_default()
+}
+
 pub(crate) fn when(at: u64) -> String {
   shown(Moment::at(at), Moment::now())
 }
@@ -384,7 +388,8 @@ pub(crate) fn row_time(at: u64, now: u64) -> String {
   if moment.day == today.day {
     return moment.to_minute();
   }
-  let noon = Moment::read(&format!("{} 12:00", &today.written()[..10])).and_then(Moment::millis).unwrap_or(now);
+  let since_midnight = today.to_minute().split(':').filter_map(|part| part.parse::<u64>().ok()).fold(0, |minutes, part| minutes * 60 + part);
+  let noon = (now + DAY / 2).saturating_sub(since_midnight * 60_000);
   if (1..=6).any(|days| Moment::at(noon.saturating_sub(days * DAY)).day == moment.day) {
     return format!("{} {}", moment.day.weekday(), moment.to_minute());
   }
