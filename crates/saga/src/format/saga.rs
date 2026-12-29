@@ -7,6 +7,7 @@ pub(crate) const INCLUDE_DEPTH: usize = 64;
 pub(crate) struct SagaFile {
   pub(crate) version: Option<i64>,
   pub(crate) name: String,
+  pub(crate) runs: Option<String>,
   #[serde(flatten)]
   pub(crate) texts: Texts,
   #[serde(rename = "step")]
@@ -40,6 +41,8 @@ pub(crate) struct ChapterEntry {
 
 pub(crate) struct Saga {
   pub(crate) name: String,
+  /// How often it runs, in its writer's own words. Saga only passes them on.
+  pub(crate) runs: Option<String>,
   pub(crate) chapter: Vec<Chapter>,
   pub(crate) entries: Vec<Entry>,
 }

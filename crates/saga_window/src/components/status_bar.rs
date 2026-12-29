@@ -1,16 +1,17 @@
 use crate::components::fade;
 use crate::components::fade::Fill;
 use crate::components::tabs::SidebarToggle;
+use crate::grid::SLIM_BAR;
 use crate::icons;
-use crate::icons::{ISSUES_OPEN_PATH, ISSUES_PATH, SIDEBAR_OPEN_PATH, SIDEBAR_PATH, SMALL_ICON};
+use crate::icons::{BIG_ICON, ISSUES_OPEN_PATH, ISSUES_PATH, SIDEBAR_OPEN_PATH, SIDEBAR_PATH};
 use crate::parse;
-use crate::style::{FOOT_HEIGHT, HOVERED, LINE, LINE_RATIO, MUTED, SURFACE, TEXT, band_shade};
+use crate::style::{HOVERED, LINE, LINE_RATIO, MUTED, SURFACE, TEXT, band_shade};
 use gpui::{AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const BUTTON_WIDTH: f32 = 28.;
+const BUTTON_WIDTH: f32 = 32.;
 const BUTTON_HEIGHT: f32 = 24.;
-const SIDE: f32 = 6.;
+const SIDE: f32 = 4.;
 
 pub struct StatusBarInput<'a> {
   pub glance: Option<String>,
@@ -24,7 +25,7 @@ pub struct StatusBarInput<'a> {
 fn sidebar_button(id: &'static str, paths: (&'static str, &'static str), toggle: SidebarToggle) -> AnyElement {
   let (path, color) = if toggle.open { (paths.0, TEXT) } else { (paths.1, MUTED) };
   let on_toggle = toggle.on_toggle;
-  let icon = icons::icon(path, SMALL_ICON).text_color(rgb(color));
+  let icon = div().debug_selector(move || format!("{id}-icon")).child(icons::icon(path, BIG_ICON).text_color(rgb(color)));
   let button = div()
     .id(id)
     .debug_selector(|| String::from(id))
@@ -54,7 +55,7 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     .flex_none()
     .items_center()
     .gap_2()
-    .h(px(FOOT_HEIGHT))
+    .h(px(SLIM_BAR))
     .px(px(SIDE))
     .text_size(px(11.))
     .line_height(px(11. * LINE_RATIO))
@@ -66,7 +67,7 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     let drawn = format!("status-glance {text}");
     div().debug_selector(move || drawn).flex_none().pr_2().text_color(rgb(MUTED)).child(text)
   });
-  let said = div().flex_1().min_w_0().flex().items_center().gap_2().children(glance);
+  let said = div().debug_selector(|| String::from("status-words")).flex_1().min_w_0().flex().items_center().gap_2().children(glance);
   let said = if let Some(note) = note {
     let shown = fade::trailing(String::from(note), Fill { background: band_shade(), hovered: None }).text_color(rgb(MUTED));
     said.child(shown.debug_selector(|| String::from("status-note")))

@@ -30,6 +30,19 @@ A step has three keys:
 - A prompt is written in the step and nowhere else. Saga has no key for a prompt file or a skill, so one file holds the whole piece of work.
 - A longer prompt goes between `"""` lines, one instruction a line. Keep it to one precise thing, since the check says whether it was done.
 
+### `runs`
+
+A saga that goes on round after round can say how often it does, in its own words, beside `name`:
+
+```toml
+name = "Decisions"
+runs = "every 6 hours"
+```
+
+- The [window](window.md#loops) shows the words after `Runs` on the loop's page, and `saga status --steps` prints them under the saga's name.
+- Saga does nothing else with them. When a round begins is set by its [`not_before`](#not_before) and [`when`](#when).
+- The words are one line and never empty. Those of an included saga are left out, as its `name` is.
+
 ## What saga is
 
 Saga is a software factory for coding agents.

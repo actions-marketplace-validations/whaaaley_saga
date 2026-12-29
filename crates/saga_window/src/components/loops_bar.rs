@@ -1,12 +1,11 @@
 use crate::components::scroll_fade;
 use crate::components::tabs::{Picked, TabState, resting_dot, state_icon};
-use crate::icons::SMALL_ICON;
+use crate::grid::{EDGE, SLIM_BAR, STEP};
+use crate::icons::BIG_ICON;
 use crate::style::{HOVERED, LINE, MUTED, PANEL, RED, SURFACE, TEXT};
 use gpui::{AnyElement, InteractiveElement, IntoElement, ParentElement, ScrollHandle, StatefulInteractiveElement, Styled, div, px, rgb};
 
-pub const LOOPS_HEIGHT: f32 = 37.;
-
-const FIELD_HEIGHT: f32 = 26.;
+const FIELD_HEIGHT: f32 = STEP * 7.;
 
 const LABEL_WIDTH: f32 = 76.;
 
@@ -32,12 +31,11 @@ pub fn loops_bar(input: LoopsBarInput) -> AnyElement {
     let LoopTab { name, words, state } = each;
     let failed = state == TabState::Problem;
     let dotted = state == TabState::Resting;
-    let before = if dotted { 8. } else { 5. } - if narrow { 1. } else { 0. };
     let drawn = format!("loop-{index} {name}: {words}");
     let icon = div()
       .flex_none()
       .debug_selector(move || format!("loop-icon-{index}"))
-      .child(if dotted { resting_dot().into_any_element() } else { state_icon(&state, SMALL_ICON) });
+      .child(if dotted { resting_dot().into_any_element() } else { state_icon(&state, BIG_ICON) });
     let name = div().flex_none().debug_selector(move || format!("loop-name-{index}")).text_color(rgb(if failed && narrow { RED } else { TEXT })).child(name);
     let words = (!narrow).then(|| div().flex_none().debug_selector(move || format!("loop-words-{index}")).text_color(rgb(if failed { RED } else { MUTED })).child(words));
     let picked = on_show.clone();
@@ -48,17 +46,24 @@ pub fn loops_bar(input: LoopsBarInput) -> AnyElement {
       .items_center()
       .h(px(FIELD_HEIGHT))
       .rounded(px(6.))
-      .pl(px(before))
-      .pr(px(if narrow { 6. } else { 10. }))
+      .pl_2()
+      .pr(px(if narrow { STEP * 2. } else { EDGE }))
       .cursor_pointer()
       .child(icon)
-      .child(name.ml(px(if narrow { 6. } else { 12. })))
+      .child(name.ml(px(if narrow { STEP * 2. } else { EDGE })))
       .children(words.map(|words| words.ml_2()))
       .on_click(move |_, window, cx| picked(index, window, cx));
     let field = if Some(index) == shown { field.bg(rgb(SURFACE)) } else { field.hover(|style| style.bg(rgb(HOVERED))) };
     row = row.child(div().flex_none().debug_selector(move || drawn).child(field));
   }
-  let label = (!narrow).then(|| div().flex_none().debug_selector(|| String::from("loops-label")).w(px(LABEL_WIDTH)).pl(px(6.)).child("Loops"));
+  let label = (!narrow).then(|| {
+    div()
+      .flex_none()
+      .debug_selector(|| String::from("loops-label"))
+      .w(px(LABEL_WIDTH))
+      .pl_1()
+      .child(div().flex().child(div().debug_selector(|| String::from("loops-word")).child("Loops")))
+  });
   let area = div()
     .debug_selector(|| String::from("loops-row"))
     .relative()
@@ -73,7 +78,7 @@ pub fn loops_bar(input: LoopsBarInput) -> AnyElement {
     .flex_none()
     .items_center()
     .w_full()
-    .h(px(LOOPS_HEIGHT))
+    .h(px(SLIM_BAR))
     .px(px(if narrow { 4. } else { 8. }))
     .gap(px(10.))
     .bg(rgb(PANEL))

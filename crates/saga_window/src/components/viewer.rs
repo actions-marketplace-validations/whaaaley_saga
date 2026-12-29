@@ -1,11 +1,12 @@
 use crate::components::close_button;
+use crate::grid::{BAR, EDGE};
 use crate::icons;
-use crate::icons::{ARROW_UP_PATH, BIG_ICON};
+use crate::icons::{ARROW_UP_PATH, SMALL_ICON};
 use crate::picture;
 use crate::picture::Picture;
 use crate::screens::{Screen, shown_name, undecodable};
 use crate::style;
-use crate::style::{EDGE, LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT, TOP_BAR_HEIGHT};
+use crate::style::{LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT};
 use gpui::{
   AnyElement, App, Bounds, Corners, CursorStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, ScrollDelta, ScrollEvent, Size, StatefulInteractiveElement, Styled,
   Transformation, Window, canvas, div, percentage, point, px, rgb, size,
@@ -210,7 +211,7 @@ fn drawn(viewer: &Viewer) -> AnyElement {
 fn step_button(name: &'static str, by: isize, on_act: &OnAct) -> AnyElement {
   let act = on_act.clone();
   let turn = Transformation::rotate(percentage(if by < 0 { 0.75 } else { 0.25 }));
-  let arrow = icons::icon(ARROW_UP_PATH, BIG_ICON).text_color(rgb(TEXT)).with_transformation(turn);
+  let arrow = icons::icon(ARROW_UP_PATH, SMALL_ICON).text_color(rgb(TEXT)).with_transformation(turn);
   let button = div().id(name).debug_selector(move || String::from(name)).occlude().absolute().top_1_2().mt(px(-BUTTON_SIZE / 2.)).size(px(BUTTON_SIZE));
   let button = if by < 0 { button.left(px(EDGE)) } else { button.right(px(EDGE)) };
   button
@@ -238,7 +239,7 @@ pub fn viewer(viewer: &Viewer, opacity: f32, on_act: OnAct) -> AnyElement {
   let name = viewer.screens.get(viewer.at).map(|screen| shown_name(&screen.path));
   let place = (last > 0).then(|| div().pl_3().text_color(rgb(MUTED)).child(format!("{} of {}", viewer.at + 1, last + 1)));
   let closing = close_button::close_button("viewer-close", move |window, cx| close(Act::Close, window, cx)).debug_selector(|| String::from("viewer-close"));
-  let bar = div().flex_none().flex().items_center().h(px(TOP_BAR_HEIGHT)).px(px(EDGE)).bg(rgb(PANEL)).border_b_1().border_color(rgb(LINE));
+  let bar = div().flex_none().flex().items_center().h(px(BAR)).px(px(EDGE)).bg(rgb(PANEL)).border_b_1().border_color(rgb(LINE));
   let bar = bar.child(div().font_family(MONO_FAMILY).text_size(px(12.)).children(name)).children(place).child(div().flex_1()).child(closing);
   let stage = div()
     .id("viewer-stage")

@@ -2,21 +2,18 @@ use crate::components::fade;
 use crate::components::fade::Fill;
 use crate::components::scroll_fade;
 use crate::components::tabs::state_icon;
+use crate::grid;
+use crate::grid::{EDGE, ROW_TEXT, SLIM_ROW, STEP_TEXT, UNDER_TEXT};
 use crate::icons;
-use crate::icons::{CHECK_PATH, CHECKED_PATH, CLOCK_PATH, FIXED_PATH, RETURNED_PATH, SKIPPED_PATH, SMALL_ICON};
+use crate::icons::{BIG_ICON, CHECK_PATH, CHECKED_PATH, CLOCK_PATH, FIXED_PATH, RETURNED_PATH, SKIPPED_PATH};
 use crate::log::{Entry, Kind, LogList, LogRow};
 use crate::now::Now;
-use crate::style::{AMBER, BACKGROUND, BLUE, EDGE, FAINT, GREEN, HOVERED, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, TEXT};
+use crate::style::{AMBER, BACKGROUND, BLUE, FAINT, GREEN, HOVERED, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, TEXT};
 use gpui::{AnyElement, App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, list, px, rgb};
 use lib::local_time::Moment;
 use std::rc::Rc;
 
-const MARGIN: f32 = 48.;
-const GAP: f32 = 14.;
-const ROW_HEIGHT: f32 = 28.;
 const HOUR_HEIGHT: f32 = 44.;
-const TIME_WIDTH: f32 = 62.;
-const NAME_WIDTH: f32 = 96.;
 const TIME_SIZE: f32 = 12.;
 
 pub(crate) type PickLine = Rc<dyn Fn(&Entry, &mut Window, &mut App)>;
@@ -53,13 +50,9 @@ fn text_color(kind: Kind) -> u32 {
   }
 }
 
-fn margin(narrow: bool) -> f32 {
-  if narrow { EDGE } else { MARGIN }
-}
-
-fn heading_row(names: [String; 2], label: &str, words: String, narrow: bool) -> AnyElement {
+fn heading_row(names: [String; 2], label: &str, words: String) -> AnyElement {
   let [drawn, named] = names;
-  let row = div().debug_selector(move || drawn).flex().items_center().gap(px(EDGE)).w_full().h(px(HOUR_HEIGHT)).px(px(margin(narrow)));
+  let row = div().debug_selector(move || drawn).flex().items_center().gap(px(EDGE)).w_full().h(px(HOUR_HEIGHT)).px(px(EDGE));
   let name = div().debug_selector(move || named).text_color(rgb(TEXT)).font_weight(FontWeight::SEMIBOLD).child(String::from(label));
   let rule = div().flex_1().h(px(1.)).bg(rgb(LINE));
   let row = row.text_size(px(TIME_SIZE)).text_color(rgb(MUTED));
@@ -94,29 +87,23 @@ fn line_row(line: Line, narrow: bool) -> Stateful<Div> {
     fade::trailing(String::from(text), fill)
   };
   let timed = format!("{group}-time-{index} {}", line.clock);
-  let time = div()
-    .debug_selector(move || timed)
-    .flex_none()
-    .w(px(TIME_WIDTH))
-    .font_family(MONO_FAMILY)
-    .text_size(px(TIME_SIZE))
-    .text_color(rgb(line.time_color))
-    .child(line.clock);
-  let mark = div().flex_none().debug_selector(named("icon")).child(line.mark);
+  let time = div().debug_selector(move || timed).font_family(MONO_FAMILY).text_size(px(TIME_SIZE)).text_color(rgb(line.time_color)).child(line.clock);
+  let mark = div().debug_selector(named("icon")).child(line.mark);
   let name = faded(line.name).debug_selector(named("name"));
   let text = faded(line.text).debug_selector(named("text"));
   let doing = line
     .doing
-    .map(|(words, color)| div().debug_selector(named("doing")).flex_none().text_size(px(TIME_SIZE)).text_color(rgb(color)).child(String::from(words)));
-  let head = div().flex().items_center().gap(px(GAP)).h(px(ROW_HEIGHT)).child(time).child(mark);
+    .map(|(words, color)| div().debug_selector(named("doing")).flex_none().ml(px(EDGE)).text_size(px(TIME_SIZE)).text_color(rgb(color)).child(String::from(words)));
+  let head = div().flex().items_center().h(px(SLIM_ROW));
+  let head = head.child(grid::column(EDGE, STEP_TEXT).child(time)).child(grid::column(STEP_TEXT, UNDER_TEXT).flex().child(mark));
   let row = if narrow {
-    div().flex().flex_col().child(head.child(name.flex_1()).children(doing)).child(text.h(px(ROW_HEIGHT)))
+    div().flex().flex_col().child(head.child(name.flex_1()).children(doing)).child(text.h(px(SLIM_ROW)))
   } else {
-    head.child(name.flex_none().w(px(NAME_WIDTH))).child(text.flex_1()).children(doing)
+    head.child(grid::column(UNDER_TEXT, ROW_TEXT).pr(px(EDGE)).child(name)).child(text.flex_1()).children(doing)
   };
   let colored = format!("{group}-color-{index} {:06x}", line.color);
   let row = row.debug_selector(move || colored).w_full().text_color(rgb(line.color));
-  let row = div().child(row).w_full().px(px(margin(narrow))).id((group, index)).group("log-line");
+  let row = div().child(row).w_full().px(px(EDGE)).id((group, index)).group("log-line");
   if line.live { row.cursor_pointer().hover(|style| style.bg(rgb(HOVERED))) } else { row }
 }
 
@@ -128,7 +115,7 @@ fn entry_row(index: usize, entry: &Rc<Entry>, input: &LogInput) -> AnyElement {
     group: "log",
     index,
     clock: entry.when.to_second(),
-    mark: icons::icon(path, SMALL_ICON).text_color(rgb(color)).into_any_element(),
+    mark: icons::icon(path, BIG_ICON).text_color(rgb(color)).into_any_element(),
     name: &entry.name,
     text: &entry.said.text,
     color: if told { MUTED } else { text_color(kind) },
@@ -153,7 +140,7 @@ fn now_row(index: usize, now: &Rc<Now>, input: &LogInput) -> AnyElement {
     group: "now",
     index,
     clock: now.at.map(|at| Moment::at(at).to_second()).unwrap_or_default(),
-    mark: div().debug_selector(move || stated).child(state_icon(&now.state, SMALL_ICON)).into_any_element(),
+    mark: div().debug_selector(move || stated).child(state_icon(&now.state, BIG_ICON)).into_any_element(),
     name: &now.name,
     text: &now.title,
     color,
@@ -167,19 +154,18 @@ fn now_row(index: usize, now: &Rc<Now>, input: &LogInput) -> AnyElement {
 }
 
 pub(crate) fn log_view(log: &LogList, input: LogInput) -> AnyElement {
-  let side = margin(input.narrow);
   let today = format!("today: {} done", log.today.words());
   let counted = today.clone();
-  let title = div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("Log");
-  let head = div().flex_none().flex().items_baseline().justify_between().px(px(side)).pt(px(if input.narrow { EDGE } else { 28. })).pb(px(EDGE));
+  let title = div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).debug_selector(|| String::from("log-title")).child("Log");
+  let head = div().flex_none().flex().items_baseline().justify_between().px(px(EDGE)).pt(px(if input.narrow { EDGE } else { 28. })).pb(px(EDGE));
   let head = head.child(title).child(div().debug_selector(move || counted).text_color(rgb(MUTED)).child(today));
   let (rows, above) = (log.rows.clone(), log.above());
   let drawn = list(log.state.clone(), move |index, _, _| match &rows[index] {
-    LogRow::Heading(words) => heading_row([format!("now: {words}"), String::from("now-label")], "Now", words.clone(), input.narrow),
+    LogRow::Heading(words) => heading_row([format!("now: {words}"), String::from("now-label")], "Now", words.clone()),
     LogRow::Now(now) => now_row(index - 1, now, &input),
     LogRow::Hour { label, count, .. } => {
       let (index, words) = (index - above, count.words());
-      heading_row([format!("hour {index}: {words}"), format!("hour-label-{index} {label}")], label, words, input.narrow)
+      heading_row([format!("hour {index}: {words}"), format!("hour-label-{index} {label}")], label, words)
     }
     LogRow::Entry(entry) => entry_row(index - above, entry, &input),
   });

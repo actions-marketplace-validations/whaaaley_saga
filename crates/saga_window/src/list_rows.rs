@@ -4,6 +4,7 @@ use crate::components::long_text::TextAt;
 use crate::components::scroll::Scroll;
 use crate::components::scroll_fade::fade_height;
 use crate::go_to::{self, Work};
+use crate::loops::{self, LoopRun, Outcome};
 use crate::parse;
 use crate::parse::{ChapterLine, Label, Ran, Status, Step, StepLabel};
 use crate::screens::Screen;
@@ -25,18 +26,31 @@ pub(crate) enum ListRow {
   Detail(Step),
   Round(Step, Option<Ran>),
   Skipped(Skips),
+  Runs,
+  NoRuns,
+  Run(PastRun),
+}
+
+/// A run of a loop from before the round on top.
+#[derive(Debug, PartialEq, Clone)]
+pub(crate) struct PastRun {
+  pub(crate) index: usize,
+  pub(crate) run: LoopRun,
+  pub(crate) open: bool,
 }
 
 impl ListRow {
   /// Whether rows of its own come under it.
   pub(crate) fn heads(&self) -> bool {
-    matches!(self, ListRow::Step(_) | ListRow::Header(_) | ListRow::Milestone(_))
+    matches!(self, ListRow::Step(_) | ListRow::Header(_) | ListRow::Milestone(_) | ListRow::Runs | ListRow::Run(_))
   }
 
   fn same_head(&self, other: &ListRow) -> bool {
     match (self, other) {
       (ListRow::Step(one), ListRow::Step(two)) => one.number == two.number,
       (ListRow::Header(one), ListRow::Header(two)) | (ListRow::Milestone(one), ListRow::Milestone(two)) => one.number == two.number,
+      (ListRow::Run(one), ListRow::Run(two)) => one.run.first == two.run.first,
+      (ListRow::Runs, ListRow::Runs) => true,
       _ => false,
     }
   }
@@ -151,6 +165,8 @@ pub(crate) struct LazyList {
   estimate: Estimate,
   made: Option<Made>,
   open: HashSet<(usize, usize)>,
+  runs: HashSet<usize>,
+  name: String,
   pub(crate) texts: HashSet<TextAt>,
   pub(crate) work: Option<Work>,
 }
@@ -175,6 +191,8 @@ impl LazyList {
       estimate: Estimate::new(ROW_ESTIMATE),
       made: None,
       open: HashSet::new(),
+      runs: HashSet::new(),
+      name: String::new(),
       texts: HashSet::new(),
       work: None,
     }
@@ -192,11 +210,55 @@ impl LazyList {
     }
   }
 
-  pub(crate) fn sync_saga(&mut self, status: &Arc<Status>, asking: Option<usize>, screens: &[(usize, Vec<Screen>)], from_top: bool, widths: Widths, cx: &App) -> Columns {
-    if self.made.as_ref().is_some_and(|made| made.status.name != status.name) {
-      self.open.clear();
-      self.texts.clear();
+  pub(crate) fn fold_run(&mut self, first: usize) {
+    if !self.runs.remove(&first) {
+      self.runs.insert(first);
     }
+  }
+
+  fn about(&mut self, name: &str) {
+    if self.name != name {
+      self.open.clear();
+      self.runs.clear();
+      self.texts.clear();
+      self.name = String::from(name);
+    }
+  }
+
+  /// The round on top, then the runs before it. An open one has its own steps under it.
+  pub(crate) fn sync_loop(&mut self, status: &Status, top: &[ChapterLine], past: &[LoopRun], screens: &[(usize, Vec<Screen>)], widths: Widths, cx: &App) -> Columns {
+    self.about(&status.name);
+    let part = |chapters: &[ChapterLine]| {
+      let own = Status {
+        name: status.name.clone(),
+        runs: None,
+        chapters: chapters.to_vec(),
+        milestones: Vec::new(),
+        kinds: status.kinds.clone(),
+        pauses: None,
+      };
+      saga_rows(&own, None)
+    };
+    let mut rows = part(top);
+    rows.push(ListRow::Runs);
+    for (index, run) in past.iter().enumerate() {
+      let open = self.runs.contains(&run.first);
+      rows.push(ListRow::Run(PastRun { index, run: run.clone(), open }));
+      if open {
+        let shown = |steps: &&[ChapterLine]| (run.first..=run.last).contains(&steps[0].number) && (run.outcome != Outcome::Skipped || !loops::waits(status, steps));
+        let steps = loops::rounds(status).into_iter().filter(shown).collect::<Vec<_>>().concat();
+        rows.extend(part(&steps).into_iter().filter(|row| !matches!(row, ListRow::Header(_) | ListRow::Milestone(_))));
+      }
+    }
+    rows.extend(past.is_empty().then_some(ListRow::NoRuns));
+    self.sync(crate::screens::with_screens(folded(rows, &self.open), screens), false);
+    self.work = None;
+    self.made = None;
+    columns::list_columns(cx, &status.chapters, widths)
+  }
+
+  pub(crate) fn sync_saga(&mut self, status: &Arc<Status>, asking: Option<usize>, screens: &[(usize, Vec<Screen>)], from_top: bool, widths: Widths, cx: &App) -> Columns {
+    self.about(&status.name);
     let current = |made: &&Made| Arc::ptr_eq(&made.status, status) && made.asking == asking && made.screens == screens && made.open == self.open;
     if let Some(made) = self.made.as_ref().filter(current)
       && from_top == self.from_top
@@ -225,6 +287,8 @@ impl LazyList {
     if rebuilt {
       *self = LazyList {
         open: std::mem::take(&mut self.open),
+        runs: std::mem::take(&mut self.runs),
+        name: std::mem::take(&mut self.name),
         texts: std::mem::take(&mut self.texts),
         ..LazyList::new(from_top)
       };
@@ -998,6 +1062,33 @@ pub(crate) mod tests {
   }
 
   #[test]
+  fn a_run_the_list_reads_from_is_found_again_below_a_round_that_grew_and_a_newer_run() {
+    let run = |first: usize| {
+      ListRow::Run(PastRun {
+        index: 0,
+        run: LoopRun {
+          first,
+          last: first,
+          outcome: Outcome::Passed,
+          at: 0,
+          text: String::from("Round"),
+          took: None,
+          did: None,
+          sent_back: 0,
+        },
+        open: false,
+      })
+    };
+    let rows = |lines: usize, runs: &[usize]| {
+      let round = list_rows(&[chapter(9, Label::Active, lines)], None);
+      round.into_iter().chain([ListRow::Runs]).chain(runs.iter().map(|first| run(*first))).collect::<Vec<_>>()
+    };
+    let (old, new) = (rows(1, &[2, 1]), rows(3, &[3, 2, 1]));
+
+    assert_eq!([2, 3, 4].map(|read| kept_place(&old, &new, read)), [4, 6, 7]);
+  }
+
+  #[test]
   fn buttons_that_come_in_above_the_row_read_push_it_down_with_them() {
     let step = chapter(1, Label::Waiting, 3);
     let (old, new) = (list_rows(std::slice::from_ref(&step), None), list_rows(std::slice::from_ref(&step), Some(1)));
@@ -1088,6 +1179,7 @@ pub(crate) mod tests {
     let cx = cx.add_empty_window();
     let status = Arc::new(Status {
       name: String::from("Release"),
+      runs: None,
       chapters: (1..=200).map(|number| chapter(number, Label::Locked, 0)).collect(),
       milestones: Vec::new(),
       kinds: Vec::new(),
@@ -1116,6 +1208,7 @@ pub(crate) mod tests {
       line.title = String::from(title);
       Arc::new(Status {
         name: String::from("Release"),
+        runs: None,
         chapters: vec![line],
         milestones: Vec::new(),
         kinds: Vec::new(),
@@ -1221,6 +1314,7 @@ pub(crate) mod tests {
     let status = |name: &str| {
       Arc::new(Status {
         name: String::from(name),
+        runs: None,
         chapters: skipping(),
         milestones: Vec::new(),
         kinds: Vec::new(),

@@ -294,6 +294,9 @@ fn print_steps(shown: &Shown, seen: &Seen) -> anyhow::Result<()> {
 }
 
 pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
+  if let Some(runs) = &saga.runs {
+    println!("    runs {}", runs);
+  }
   let passed = passed_places(saga, state);
   let mut labeled = 0;
   let mut milestones = 0;

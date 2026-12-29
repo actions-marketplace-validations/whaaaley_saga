@@ -2362,6 +2362,22 @@ mod reading {
   use super::*;
 
   #[test]
+  fn a_saga_s_own_words_for_how_often_it_runs_stand_under_its_name() {
+    let project = Project::new();
+    let steps = saga_of("Ship", &[("Collect it", NEEDS_OK)]);
+    project.write("sagas/ship.toml", &steps.replacen("name = \"Ship\"", "name = \"Ship\"\nruns = \"every 6 hours\"", 1));
+    project.write("sagas/odd.toml", &steps.replacen("name = \"Ship\"", "name = \"Ship\"\nruns = \" \"", 1));
+    project.saga(&["start", "ship"]);
+
+    let listed = project.saga(&["status", "--saga", "ship", "--steps"]);
+    let odd = project.saga(&["start", "odd"]);
+
+    assert!(listed.text.starts_with("Ship\n    runs every 6 hours\n"), "{}", listed.text);
+    assert_eq!(odd.code, 2);
+    has(&odd.text, "runs in sagas/odd.toml is empty: say how often the saga runs, such as \"every 6 hours\"");
+  }
+
+  #[test]
   fn the_list_names_each_saga_its_state_and_its_run() {
     let project = Project::new();
     project.start("ship", &saga_of("Ship", &[("First", NEEDS_OK)]));

@@ -677,6 +677,7 @@ The numbers come from the system as the command ends, so measuring slows nothing
 | `    asks     <kind> <id>` | under a step that waits for the user |
 | `  waiting <n>. <title>` | a step whose question the run [went on past](sagas.md#going-on-past-a-question), until the user answers it |
 | `chapter <k>: <label>` | heads each labeled chapter, `<k>` its chapter number |
+| `    runs <words>` | right after the saga's name, how often it runs in the words of its [`runs`](sagas.md#runs) |
 | `    began <epoch ms>` | right after the `chapter` line, when the chapter's first step became active, kept by the chapter's entry id so an edit elsewhere never moves it |
 | `    needs <m>, <j>` | after a `chapter` line, when its entry writes a nonempty `needs` |
 | `    pauses` | after a `chapter` line and its `needs` line, when the [pause point](#a-pause-point-saga-stop---after-chapter) stands behind that chapter |

@@ -13,7 +13,7 @@ use crate::components::fade::Fill;
 use crate::components::finding;
 use crate::components::issues_sidebar::{IssuesInput, IssuesPane};
 use crate::components::log_view::LogInput;
-use crate::components::loop_page::LoopPage;
+use crate::components::loop_page::LoopHead;
 use crate::components::loops_bar::{LoopTab, LoopsBarInput};
 use crate::components::raw_view::RawPane;
 use crate::components::requests::RequestRow;
@@ -32,12 +32,13 @@ use crate::components::{
 };
 use crate::go_to;
 use crate::go_to::Toward;
+use crate::grid::EDGE;
 use crate::icons;
-use crate::icons::{SEARCH_PATH, SMALL_ICON};
+use crate::icons::SEARCH_PATH;
 use crate::issues::{Issue, Listing};
 use crate::list_rows::{LazyList, ListRow};
 use crate::log::{Log, LogList};
-use crate::loops::{LoopRun, Outcome};
+use crate::loops::{AtWork, LoopRun, Outcome};
 use crate::notices::{Heard, RunKey};
 use crate::now::Now;
 use crate::parse::Mark;
@@ -45,7 +46,7 @@ use crate::preview::stress;
 use crate::preview::stress::{Arriving, Sweep};
 use crate::preview::text_field::{TextField, text_field};
 use crate::sign_off::Focus;
-use crate::style::{AMBER, BACKGROUND, BLUE, EDGE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, RED, SURFACE, TEXT};
+use crate::style::{AMBER, BACKGROUND, BLUE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT};
 use crate::tabs::{FirstRead, SagaTab, bar_share};
 use crate::toasts::{TOAST_TOP, ToastKind};
 use crate::{animation, columns, issues, keybindings, list_rows, parse, screens, style};
@@ -167,8 +168,7 @@ fn columns_in(width: f32, saga: &Saga, cx: &App) -> Columns {
 }
 
 fn saga_band(width: f32, saga: &Saga, scroll: &Scroll, input: BandInput, cx: &App) -> AnyElement {
-  let key = |text: &str| columns::measure(cx, text, 14., FontWeight::NORMAL);
-  band::band_view(input, scroll, columns_in(width, saga, cx), &key).into_any_element()
+  band::band_view(input, scroll, columns_in(width, saga, cx)).into_any_element()
 }
 
 fn band_input(saga: &Saga) -> BandInput<'_> {
@@ -192,17 +192,17 @@ fn listed(saga: &Saga, asking: Option<usize>) -> Vec<ListRow> {
   list_rows::folded(list_rows::saga_rows(&saga.status, asking), &HashSet::new())
 }
 
-fn drawn(rows: &[ListRow], columns: Columns) -> Drawn {
+fn drawn(_rows: &[ListRow], columns: Columns) -> Drawn {
   Drawn {
     buttons: HashMap::new(),
     opens: HashMap::new(),
     pulses: HashMap::new(),
-    chaptered: rows.iter().any(|row| matches!(row, ListRow::Header(_))),
     selected: None,
     columns,
     going: TabState::Running,
     glide: Rc::new(|_: crate::tabs::Row, _: &mut gpui::Window, _: &mut gpui::App| {}),
     fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
+    fold_run: Rc::new(|_: usize, _: &mut gpui::Window, _: &mut gpui::App| {}),
     opened: HashSet::new(),
     open: unopened(),
     pauses: None,
@@ -485,33 +485,46 @@ fn loops_bars() -> Vec<State> {
 
 fn loop_pages() -> Vec<State> {
   const MINUTE: u64 = 60_000;
-  let drawn = |name, width, narrow| {
-    let list = loop_page::RunsList::new();
+  let drawn = |name, width| {
     let run = |outcome, minutes: u64, text: &str, took: Option<u64>| LoopRun {
+      first: minutes as usize,
+      last: minutes as usize,
+      did: (outcome == Outcome::Passed).then(|| String::from("Pages read: 14, corrected: 3")),
+      sent_back: if outcome == Outcome::Passed { 2 } else { 0 },
       outcome,
       at: 1_766_500_000_000 - minutes * MINUTE,
       text: String::from(text),
       took,
     };
     let runs = [
-      run(Outcome::Running, 2, "Round 15", Some(2 * MINUTE)),
       run(Outcome::Failed, 40, "check failed: exit status: 1, expected 0", Some(4 * MINUTE)),
       run(Outcome::Passed, 90, "Round 13", Some(12 * MINUTE)),
+      run(Outcome::Skipped, 120, "2 rounds skipped, not due", None),
       run(Outcome::Halted, 150, "Round 12", None),
     ];
     state(name, width, Some(400.), move |_, _| {
-      let page = LoopPage {
-        words: String::from("Failed at 8:40 AM"),
-        color: RED,
-        name: String::from("marketing"),
+      let status = parse::parse_status("Marketing\nchapter 15: Round 15\n  passed  43. Collect it\n  active  44. Review it\n  locked  45. Commit it\n");
+      let head = LoopHead {
+        words: String::from("Running for 2m / 1 of 3 passed"),
+        color: MUTED,
+        name: String::from("Marketing"),
         button: None,
-        runs: runs.to_vec(),
-        narrow,
+        facts: vec![("Next run", String::from("set when this one ends")), ("Runs", String::from("every 6 hours")), ("Last good run", String::from("07:10"))],
+        at_work: Some(AtWork {
+          who: "Reviewer",
+          what: String::from("Codex Astra medium"),
+          since: Some(1_766_500_000_000),
+        }),
+        segments: Some(header::segments(&status, false, TabState::Running).into_any_element()),
       };
-      div().size_full().flex().flex_col().child(loop_page::loop_page(page, &list)).into_any_element()
+      let fold: loop_page::FoldRun = std::rc::Rc::new(|_, _, _| {});
+      let past = runs.iter().enumerate().map(|(index, run)| crate::list_rows::PastRun { index, run: run.clone(), open: false });
+      let rows = past.map(|past| loop_page::run_row(&past, false, &fold)).collect::<Vec<_>>();
+      let page = div().size_full().flex().flex_col().child(loop_page::loop_head(head)).child(loop_page::runs_heading());
+      page.children(rows).into_any_element()
     })
   };
-  vec![drawn("Every kind of run", COLUMN, false), drawn("In a small window", 420., true)]
+  vec![drawn("A round under way", COLUMN), drawn("In a small window", 420.)]
 }
 
 fn tab_bars() -> Vec<State> {
@@ -1405,7 +1418,7 @@ fn close_buttons() -> Vec<State> {
 fn marks() -> Vec<State> {
   let named = |glyph: AnyElement, name: &str| div().flex().items_center().gap_2().child(glyph).child(div().text_color(rgb(MUTED)).child(String::from(name)));
   let gates = state("Gates", COLUMN, None, move |_, _| {
-    let shown = [Mark::Check, Mark::Review, Mark::Build, Mark::User].map(|mark| named(chapter_row::mark_glyph(Some(mark), SMALL_ICON), parse::mark_word(mark)));
+    let shown = [Mark::Check, Mark::Review, Mark::Build, Mark::User].map(|mark| named(chapter_row::mark_glyph(Some(mark)).into_any_element(), parse::mark_word(mark)));
     padded().children(shown).into_any_element()
   });
   let tabs = state("Tab states", COLUMN, None, move |_, _| {

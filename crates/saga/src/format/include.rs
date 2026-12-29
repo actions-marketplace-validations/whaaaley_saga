@@ -115,7 +115,7 @@ pub(crate) fn read_saga(path: &str) -> anyhow::Result<Saga> {
 }
 
 pub(crate) fn saga_from(path: &str, text: &str) -> anyhow::Result<Saga> {
-  let (name, spliced) = splice(path, text, Vec::new())?;
+  let (Head { name, runs }, spliced) = splice(path, text, Vec::new())?;
   let kinds = crate::features::kinds()?;
   let mut chapter = Vec::new();
   let mut entries = Vec::new();
@@ -150,7 +150,13 @@ pub(crate) fn saga_from(path: &str, text: &str) -> anyhow::Result<Saga> {
     });
     chapter.extend(chapters);
   }
-  Ok(Saga { name, chapter, entries })
+  Ok(Saga { name, runs, chapter, entries })
+}
+
+/// What a saga file says of itself as a whole.
+pub(crate) struct Head {
+  name: String,
+  runs: Option<String>,
 }
 
 pub(crate) type Spliced = (Option<String>, Option<String>, Option<String>, Option<String>, Option<Vec<String>>, Vec<Chapter>);
@@ -161,13 +167,17 @@ fn printable(what: &str, text: &str, path: &str) -> anyhow::Result<()> {
   Ok(())
 }
 
-pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Result<(String, Vec<Spliced>)> {
+pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Result<(Head, Vec<Spliced>)> {
   let file: SagaFile = toml::from_str(text).with_context(|| format!("{} is not a valid saga", path))?;
   if let Some(version) = file.version.filter(|version| *version != SAGA_VERSION) {
     return Err(anyhow::anyhow!("{} declares saga version {}, but this saga reads version {}: update the file first", path, version, SAGA_VERSION));
   }
   anyhow::ensure!(!file.chapter.is_empty(), "{} has no steps", path);
   printable("the saga name", &file.name, path)?;
+  if let Some(runs) = &file.runs {
+    printable("runs", runs, path)?;
+    anyhow::ensure!(!runs.trim().is_empty(), "runs in {} is empty: say how often the saga runs, such as \"every 6 hours\"", path);
+  }
   for (index, entry) in file.chapter.iter().enumerate() {
     let at = format!("step entry {}", index + 1);
     if let Some(id) = &entry.id {
@@ -280,7 +290,8 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
     return Err(anyhow::anyhow!("milestone {} holds no chapters", empty));
   }
 
-  Ok((file.name, entries))
+  let head = Head { name: file.name, runs: file.runs };
+  Ok((head, entries))
 }
 
 fn check_kind(entry: &ChapterEntry, place: usize, path: &str) -> anyhow::Result<()> {

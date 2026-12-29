@@ -7,9 +7,20 @@ pub struct Day {
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/// How many weekdays each month's days stand behind the year's, counted from March on.
+const MONTH_SHIFTS: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+
 impl Day {
   pub fn short(self) -> String {
     format!("{} {}", MONTHS[self.month.rem_euclid(12) as usize], self.day)
+  }
+
+  pub fn weekday(self) -> &'static str {
+    let year = self.year + 1900 - i32::from(self.month < 2);
+    let leaps = year / 4 - year / 100 + year / 400;
+    WEEKDAYS[(year + leaps + MONTH_SHIFTS[self.month.rem_euclid(12) as usize] + self.day).rem_euclid(7) as usize]
   }
 }
 
@@ -165,6 +176,16 @@ mod tests {
 
     assert_eq!(read.millis(), Some(AT / 60_000 * 60_000));
     assert_eq!(Moment::read("1960-01-01 00:00").unwrap().millis(), Some(0));
+  }
+
+  #[test]
+  fn a_day_knows_its_weekday() {
+    let weekday = |year: i32, month, day| Day { year: year - 1900, month: month - 1, day }.weekday();
+
+    let known = [(2026, 12, 27, "Sun"), (2027, 1, 1, "Fri"), (2028, 2, 29, "Tue"), (2028, 3, 1, "Wed"), (2000, 1, 1, "Sat"), (2100, 3, 1, "Mon")];
+    for (year, month, day, name) in known {
+      assert_eq!(weekday(year, month, day), name, "{year}-{month}-{day}");
+    }
   }
 
   #[test]

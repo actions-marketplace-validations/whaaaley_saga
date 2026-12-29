@@ -14,6 +14,7 @@ mod fixtures;
 mod focus;
 mod glance;
 mod go_to;
+mod grid;
 mod icons;
 mod issues;
 mod keybindings;

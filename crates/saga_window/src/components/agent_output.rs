@@ -1,4 +1,5 @@
 use crate::components::finding::Marks;
+use crate::grid::STEP;
 
 pub const AGENT_SIDEBAR_WIDTH: f32 = 0.32;
 pub const AGENT_SIDEBAR_MIN_WINDOW: f32 = 900.0;
@@ -379,7 +380,7 @@ pub fn columns(window_width: f32) -> (f32, f32) {
 }
 
 pub fn sidebar_width(window_width: f32) -> f32 {
-  if shown(window_width) { window_width * AGENT_SIDEBAR_WIDTH } else { 0.0 }
+  if shown(window_width) { (window_width * AGENT_SIDEBAR_WIDTH / STEP).floor() * STEP } else { 0.0 }
 }
 
 pub fn issues_fit(window_width: f32, issues_width: f32, open: (bool, bool)) -> bool {

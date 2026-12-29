@@ -5,8 +5,8 @@ use crate::components::agent_sidebar::SidebarInput;
 use crate::components::band::BandInput;
 use crate::components::dialog::Close;
 use crate::components::long_text::{self, TextAt};
-use crate::components::loop_page::{LoopPage, RunsList};
-use crate::components::loops_bar::{LOOPS_HEIGHT, LoopTab, LoopsBarInput};
+use crate::components::loop_page::LoopHead;
+use crate::components::loops_bar::{LoopTab, LoopsBarInput};
 use crate::components::pill::Clicked;
 use crate::components::requests::RequestRow;
 use crate::components::scroll::Scroll;
@@ -42,6 +42,9 @@ mod fixtures;
 mod focus;
 mod glance;
 mod go_to;
+mod grid;
+#[cfg(test)]
+mod grid_window;
 mod hold;
 mod icons;
 mod issues;
@@ -194,7 +197,7 @@ struct SagaWindow {
   shown_loop: Option<SagaTab>,
   loop_events: HashMap<notices::RunKey, Vec<Heard>>,
   loops_scroll: components::tab_scroll::TabScroll,
-  loop_runs: RunsList,
+  loop_workers: HashMap<SagaTab, (loops::Place, loops::Worker)>,
   states: HashMap<SagaTab, Project>,
   empty: View,
   trouble: Option<String>,
@@ -371,7 +374,7 @@ impl SagaWindow {
       shown_loop: None,
       loop_events: HashMap::new(),
       loops_scroll: components::tab_scroll::TabScroll::default(),
-      loop_runs: RunsList::new(),
+      loop_workers: HashMap::new(),
       states: HashMap::new(),
       empty: View::NoSaga,
       trouble: None,
@@ -513,9 +516,10 @@ impl SagaWindow {
 
   fn show_loop(&mut self, tab: SagaTab, cx: &mut Context<Self>) {
     if self.shown_loop.as_ref() != Some(&tab) {
-      self.loop_runs.open();
+      *self.lazy.borrow_mut() = LazyList::new(false);
     }
-    self.shown_loop = Some(tab);
+    self.shown_loop = Some(tab.clone());
+    self.read_tab_past(tab, cx);
     self.placing_item = None;
     self.leave_log();
     self.open_missed(cx);
@@ -1142,11 +1146,7 @@ impl SagaWindow {
   }
 
   fn page(&mut self, direction: f32, window: &mut Window, cx: &gpui::App) {
-    let list = match (self.on_log, self.on_loop()) {
-      (true, _) => self.log_list.borrow().scroll.clone(),
-      (_, true) => self.loop_runs.scroll.clone(),
-      _ => self.list(),
-    };
+    let list = if self.on_log { self.log_list.borrow().scroll.clone() } else { self.list() };
     let height = f32::from(list.view().size.height);
     list.glide(layout::paged(list.scrolled(), height, list.overflow(), direction), window, cx);
   }
@@ -1270,7 +1270,11 @@ impl SagaWindow {
   fn read_tab_past(&mut self, tab: SagaTab, cx: &mut Context<Self>) {
     let shown = self.states.get(&tab).filter(|state| !state.sidebar_off).and_then(|state| state.view.as_ref());
     let Some(View::Saga { status, state, .. }) = shown else { return };
-    let past = sidebar::past_steps(&status.chapters, parse::active_number(status, state.complete()));
+    let mut past = sidebar::past_steps(&status.chapters, parse::active_number(status, state.complete()));
+    if self.shown_loop.as_ref() == Some(&tab) {
+      let runs = loops::of(self.states.get(&tab).and_then(|state| state.view.as_ref()), self.events_of(&tab), epoch_millis()).map(|shown| shown.past());
+      past.extend(runs.into_iter().flatten().filter(|run| run.outcome == loops::Outcome::Passed).map(|run| run.last));
+    }
     let run = self.runs.get(&tab).copied().unwrap_or_default();
     let kept = self.past_runs.entry(tab.clone()).or_default();
     if kept.0 != run {
@@ -1650,26 +1654,51 @@ impl SagaWindow {
     Some(loops_bar::loops_bar(LoopsBarInput { loops, shown, narrow, scroll, on_show }))
   }
 
-  fn loop_page(&self, tab: &SagaTab, narrow: bool, asked: Option<SignOffButtons>, cx: &mut Context<Self>) -> Option<AnyElement> {
+  fn loop_shown(&self, narrow: bool, asked: Option<SignOffButtons>, cx: &mut Context<Self>) -> Option<LoopShown> {
+    let tab = self.shown_loop.as_ref().filter(|_| !self.raw)?;
     let glance = self.glance(tab)?;
-    let view = self.states.get(tab)?.view.as_ref();
+    let shown = loops::of(self.states.get(tab)?.view.as_ref(), self.events_of(tab), epoch_millis())?;
     let color = match glance.mood {
       glance::Mood::Failed => style::RED,
       glance::Mood::Waits => AMBER,
       _ => MUTED,
     };
-    let page = LoopPage {
-      words: glance.text,
+    let (top, begun) = shown.top();
+    let round = parse::Status {
+      name: shown.status.name.clone(),
+      runs: None,
+      chapters: top,
+      milestones: Vec::new(),
+      kinds: Vec::new(),
+      pauses: None,
+    };
+    let going = glance.tab_state();
+    let good = shown.last_good().map_or_else(|| String::from("none yet"), loops::when);
+    let head = LoopHead {
+      words: if begun { format!("{} / {}", glance.text, parse::eyebrow(&round)) } else { glance.text },
       color,
       name: self.saga_name(tab),
       button: components::hold_button::buttons([
         asked.map(|buttons| components::sign_off::band_buttons(&buttons)).or_else(|| self.hold_button(cx)),
         self.pause_point().filter(|(_, point)| point.set.is_some()).and_then(|_| self.pause_button(narrow, cx)),
       ]),
-      runs: loops::of(view, self.events_of(tab), epoch_millis())?.runs(),
-      narrow,
+      facts: [shown.next_run().map(|next| ("Next run", next)), shown.status.runs.clone().map(|runs| ("Runs", runs)), Some(("Last good run", good))]
+        .into_iter()
+        .flatten()
+        .collect(),
+      at_work: shown.at_work(self.loop_workers.get(tab).map(|(_, worker)| worker)),
+      segments: begun.then(|| header::segments(&round, false, going).into_any_element()),
     };
-    Some(loop_page::loop_page(page, &self.loop_runs))
+    let mut past = shown.past();
+    let kept = self.past_runs.get(tab).map(|(_, kept)| kept);
+    for run in past.iter_mut().filter(|run| run.outcome == loops::Outcome::Passed) {
+      run.did = kept.and_then(|kept| kept.get(&run.last)?.as_ref()).and_then(|read| read.did.clone());
+    }
+    Some(LoopShown {
+      head: loop_page::loop_head(head),
+      top: round.chapters,
+      past,
+    })
   }
 
   fn shown_backlog(&self) -> Option<&issues::Backlog> {
@@ -2047,20 +2076,18 @@ impl SagaWindow {
       }
       View::Saga { status, current, state } => (status, current, state),
     };
-    if let Some(tab) = self.shown_loop.as_ref().filter(|_| !self.raw)
-      && let Some(page) = self.loop_page(tab, window_width < columns::NARROW_WINDOW, asked.as_ref().map(|(_, buttons)| buttons.clone()), cx)
-    {
-      return page;
-    }
+    let looped = self.loop_shown(window_width < columns::NARROW_WINDOW, asked.as_ref().map(|(_, buttons)| buttons.clone()), cx);
     let complete = state.complete();
     let asking = asked.as_ref().map(|(number, _)| *number);
     let mut lazy = self.lazy.borrow_mut();
     let screens = self.shown_state().map_or(&[][..], |state| state.screens.as_slice());
     let list = self.list_width(window_width);
     let widths = Widths { window: window_width, list };
-    let columns = lazy.sync_saga(&status, asking, screens, self.shown_preview().is_some(), widths, cx);
+    let columns = match &looped {
+      Some(shown) => lazy.sync_loop(&status, &shown.top, &shown.past, screens, widths, cx),
+      None => lazy.sync_saga(&status, asking, screens, self.shown_preview().is_some(), widths, cx),
+    };
     let row_buttons: HashMap<usize, SignOffButtons> = asked.into_iter().map(|(number, buttons)| (number, SignOffButtons { row: Some(number), ..buttons })).collect();
-    let chaptered = lazy.rows.iter().any(|row| matches!(row, list_rows::ListRow::Header(_)));
     let selected = self.shown_tab().and_then(|tab| self.selected.get(tab).copied());
     let active = (!complete).then(|| parse::active_number(&status, complete));
     let entity = cx.entity().downgrade();
@@ -2080,6 +2107,13 @@ impl SagaWindow {
         cx.notify();
       });
     });
+    let entity = cx.entity().downgrade();
+    let fold_run: loop_page::FoldRun = std::rc::Rc::new(move |first, _, cx| {
+      let _ = entity.update(cx, |this, cx| {
+        this.lazy.borrow_mut().fold_run(first);
+        cx.notify();
+      });
+    });
     let open = opening_text(cx);
     let active_number = parse::active_number(&status, complete);
     let band_opened = lazy.texts.contains(&TextAt::Band(active_number));
@@ -2096,7 +2130,6 @@ impl SagaWindow {
       buttons: row_buttons,
       opens,
       pulses,
-      chaptered,
       selected,
       columns,
       going,
@@ -2104,11 +2137,15 @@ impl SagaWindow {
       fold,
       opened: lazy.texts.clone(),
       open: open.clone(),
-      pauses: self.pause_presses(cx),
+      pauses: self.pause_presses(cx).filter(|_| looped.is_none()),
+      fold_run,
     };
     let narrow = window_width < columns::NARROW_WINDOW;
     let list = list_rows::rows_list(&lazy.state, lazy.rows.clone(), move |row| chapter_row::list_row(row, &drawn, &pick)).pb_2();
     let mut area = scroll_fade::scroll_fade(lazy.scroll.list_area(list), lazy.scroll.scrolled(), rgb(BACKGROUND), scroll_fade::fade_height(f32::from(lazy.scroll.view().size.height))).flex_1();
+    if let Some(shown) = looped {
+      return div().flex_1().min_h(px(0.)).flex().flex_col().child(shown.head).child(area).into_any_element();
+    }
     if let Some(pill) = self.go_to(&status.chapters, &lazy, cx) {
       area = area.child(pill);
     }
@@ -2123,8 +2160,7 @@ impl SagaWindow {
       opened: band_opened,
       open,
     };
-    let key = |text: &str| columns::measure(cx, text, 14., gpui::FontWeight::NORMAL);
-    let band = band::band_view(band, &self.band, columns, &key);
+    let band = band::band_view(band, &self.band, columns);
     if let Some(read) = self.shown_preview() {
       let header = header::preview_header(&status, read.header.clone()).into_any_element();
       let body = if self.raw { raw_view::raw_shown(&read.raw, &mut self.shown_pane.borrow_mut()) } else { area.into_any_element() };
@@ -2279,12 +2315,12 @@ impl Render for SagaWindow {
         .on_action(cx.listener(|this, _: &ToggleIssues, window, cx| this.toggle_issues(window, cx)))
         .on_action(cx.listener(|this, _: &JumpToLatest, window, cx| this.glide_to_latest(window, cx)));
     }
-    let tabs = cached(&parts.tabs, |style| style.flex_none().w_full().h(px(style::TOP_BAR_HEIGHT + if self.loops.is_empty() { 0. } else { LOOPS_HEIGHT })));
+    let tabs = cached(&parts.tabs, |style| style.flex_none().w_full().h(px(grid::BAR + if self.loops.is_empty() { 0. } else { grid::SLIM_BAR })));
     let body = cached(&parts.body, |style| style.flex_1().min_w(px(0.)).h_full());
     let window_width = f32::from(window.viewport_size().width);
     let issues = (self.issues_shown(window_width) && self.shown_tab().is_some()).then(|| cached(&parts.issues, |style| style.flex_none().h_full().w(px(issues_sidebar::ISSUES_SIDEBAR_WIDTH))));
     let log = self.log_width(window_width).map(|width| cached(&parts.log, |style| style.flex_none().h_full().w(px(width))));
-    let foot = (!self.on_log).then(|| cached(&parts.foot, |style| style.flex_none().w_full().h(px(style::FOOT_HEIGHT))));
+    let foot = (!self.on_log).then(|| cached(&parts.foot, |style| style.flex_none().w_full().h(px(grid::SLIM_BAR))));
     for (part, showing) in [(&parts.issues, issues.is_some()), (&parts.log, log.is_some()), (&parts.foot, foot.is_some())] {
       if !showing {
         moving::forget(&part.read(cx).marks);
@@ -2358,6 +2394,12 @@ impl Render for SagaWindow {
     }
     shown
   }
+}
+
+struct LoopShown {
+  head: AnyElement,
+  top: Vec<ChapterLine>,
+  past: Vec<loops::LoopRun>,
 }
 
 fn screen_opener(number: usize, cx: &mut Context<SagaWindow>) -> screens::Open {
@@ -2695,10 +2737,17 @@ impl SagaWindow {
           cleared.push(tab.clone());
         }
       }
+      let place = loops::place(self.runs.get(&tab).copied().unwrap_or_default(), &view);
+      if self.loop_workers.get(&tab).is_some_and(|(seen, _)| *seen != place) {
+        self.loop_workers.remove(&tab);
+      }
       let agent = waiting.agent.filter(|_| sidebar::read_applies(waiting.agent_step, self.selected.get(&tab).copied()));
       match agent {
         Some(Ok(read)) => {
           state.sidebar_off = sidebar::turned_off(&read.printed);
+          if let Some(worker) = read.prepared.as_ref().and_then(|read| read.worker.clone()) {
+            self.loop_workers.insert(tab.clone(), (place, worker));
+          }
           state.agent = if state.sidebar_off { None } else { read.prepared };
           state.agent_failure = None;
         }

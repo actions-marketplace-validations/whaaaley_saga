@@ -2,9 +2,10 @@ use crate::components::pill;
 use crate::components::pill::Clicked;
 use crate::components::sign_off;
 use crate::components::sign_off::SignOffButtons;
+use crate::grid::EDGE;
 use crate::icons;
 use crate::icons::{BIG_ICON, WARNING_PATH};
-use crate::style::{BLUE, EDGE, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, SURFACE};
+use crate::style::{BLUE, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, SURFACE};
 use gpui::{AnyElement, FontFeatures, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, rgb};
 
 pub fn printed_lines(reason: &str) -> Vec<String> {

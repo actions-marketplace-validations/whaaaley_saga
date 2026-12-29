@@ -4,10 +4,11 @@ use crate::components::fade;
 use crate::components::fade::{Fill, Shade};
 use crate::components::moving;
 use crate::components::scroll_fade;
+use crate::grid::{BAR, ICON_COLUMN};
 use crate::icons;
-use crate::icons::{BELL_PATH, BIG_ICON, CHECKED_PATH, CLOCK_PATH, IconSize, LOG_PATH, PAUSE_PATH, ROBOT_PATH, WARNING_PATH};
+use crate::icons::{BELL_PATH, BIG_ICON, CHECKED_PATH, CLOCK_PATH, IconSize, LOG_PATH, PAUSE_PATH, ROBOT_PATH, SMALL_ICON, WARNING_PATH};
 use crate::style;
-use crate::style::{AMBER, ATTENTION, BLUE, DING, GREEN, HOVERED, LINE, LINE_RATIO, MUTED, RED, SURFACE, TEXT, TOP_BAR_HEIGHT, WAITING};
+use crate::style::{AMBER, ATTENTION, BLUE, DING, GREEN, HOVERED, LINE, LINE_RATIO, MUTED, RED, SURFACE, TEXT, WAITING};
 use crate::tabs::bar_shown;
 use gpui::{AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Rgba, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb};
 use std::rc::Rc;
@@ -35,10 +36,12 @@ pub struct Tab {
 }
 
 const TAB_ROUNDING: f32 = 6.;
-const ICON_ROOM: f32 = 6.;
-const AFTER_ICON: f32 = 12.;
+const ICON_ROOM: f32 = 8.;
+const AFTER_ICON: f32 = ICON_COLUMN - BIG_ICON.pixels();
+/// Behind the X of a tab, whose own field has an empty edge around it.
+const CLOSE_ROOM: f32 = ICON_ROOM - (close_button::CLOSE_SIZE - SMALL_ICON.pixels()) / 2.;
 const FRAME_GAP: f32 = 8.;
-const TAB_GAPS: f32 = ICON_ROOM + AFTER_ICON + FRAME_GAP + ICON_ROOM;
+const TAB_GAPS: f32 = ICON_ROOM + AFTER_ICON + FRAME_GAP + CLOSE_ROOM;
 const TAB_MAX: f32 = 240.;
 const TAB_NAME_MIN: f32 = 72.;
 const NAME_SIZE: f32 = 13.;
@@ -218,7 +221,8 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       .debug_selector(move || format!("tab-{index}"))
       .min_w(px(TAB_MIN))
       .max_w(px(TAB_MAX))
-      .px(px(ICON_ROOM))
+      .pl(px(ICON_ROOM))
+      .pr(px(CLOSE_ROOM))
       .child(before_words(state_icon(&tab.state, BIG_ICON)).debug_selector(move || format!("tab-icon-{index}")))
       .child(words)
       .children(close)
@@ -232,7 +236,7 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
     bar = bar.child(button);
   }
   let area = div().relative().flex_1().min_w(px(0.)).h_full().child(bar).child(scroll_fade::side_fades(scroll, rgb(style::BACKGROUND)));
-  let row = div().flex().flex_none().w_full().items_center().gap_2().px_2().h(px(TOP_BAR_HEIGHT)).border_b_1().border_color(rgb(LINE));
+  let row = div().flex().flex_none().w_full().items_center().gap_2().px_1().h(px(BAR)).border_b_1().border_color(rgb(LINE));
   row.child(log).child(area).into_any_element()
 }
 

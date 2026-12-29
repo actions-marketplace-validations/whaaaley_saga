@@ -1,8 +1,9 @@
 use crate::components::chapter_row;
 use crate::components::moving;
 use crate::components::tabs::TabState;
+use crate::grid::EDGE;
 use crate::parse::{Label, Status};
-use crate::style::{AMBER, BACKGROUND, BLUE, DING, EDGE, GREEN, LINE, MUTED, RULE, SEGMENT_GAP};
+use crate::style::{AMBER, BACKGROUND, BLUE, DING, GREEN, LINE, MUTED, RULE, SEGMENT_GAP};
 use crate::tabs::Lifecycle;
 use crate::{animation, parse, style};
 use gpui::{AnyElement, FontWeight, InteractiveElement, IntoElement, ParentElement, Rgba, Styled, div, px, relative, rgb};
@@ -11,7 +12,7 @@ fn mix(low: u32, high: u32, amount: f32) -> Rgba {
   style::blend(rgb(low), rgb(high), amount)
 }
 
-fn segments(status: &Status, complete: bool, going: TabState) -> impl IntoElement {
+pub fn segments(status: &Status, complete: bool, going: TabState) -> impl IntoElement {
   let segment = |track: &Track| -> AnyElement {
     let share = |count: usize| relative(count as f32 / track.total.max(1) as f32);
     let filled = if complete { relative(1.) } else { share(track.passed) };

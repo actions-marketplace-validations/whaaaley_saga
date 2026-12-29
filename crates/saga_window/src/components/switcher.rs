@@ -18,7 +18,7 @@ pub fn switcher_dialog(rows: Vec<SwitcherRow>, selected: usize, opacity: f32, on
     list = list.child(div().px_2().text_color(rgb(MUTED)).child("no saga in progress"));
   }
   for (index, row) in rows.into_iter().enumerate() {
-    let mut line = div().flex().items_center().gap_2().h(px(32.)).line_height(px(14. * LINE_RATIO)).px_2().rounded(px(6.));
+    let mut line = div().flex().items_center().gap_4().h(px(32.)).line_height(px(14. * LINE_RATIO)).px_2().rounded(px(6.));
     if index == selected {
       line = line.bg(rgb(LINE));
     }

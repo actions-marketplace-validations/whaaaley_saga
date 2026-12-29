@@ -1,7 +1,8 @@
 use crate::components::fade::Fill;
 use crate::components::sign_off::SignOffButtons;
 use crate::components::{fade, sign_off};
-use crate::style::{BACKGROUND, EDGE, LINE, RED};
+use crate::grid::EDGE;
+use crate::style::{BACKGROUND, LINE, RED};
 use gpui::{AnyElement, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, rgb};
 
 const STRIP_HEIGHT: f32 = 132.;

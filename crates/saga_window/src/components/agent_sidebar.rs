@@ -12,9 +12,11 @@ use crate::components::long_text::{self, TextAt};
 use crate::components::scroll_fade::scroll_fade;
 use crate::components::section_heading;
 use crate::components::shine;
+use crate::grid::{BAR, EDGE, ICON_COLUMN, SLIM_BAR};
 use crate::list_rows;
+use crate::loops;
 use crate::parse;
-use crate::style::{AMBER, BAND, BLUE, EDGE, FOOT_HEIGHT, GREEN, HEADING_GAP, LINE, LINE_RATIO, MONO_FAMILY, MUTED, PANEL, RED, TEXT, TOP_BAR_HEIGHT};
+use crate::style::{AMBER, BAND, BLUE, GREEN, HEADING_GAP, LINE, LINE_RATIO, MONO_FAMILY, MUTED, PANEL, RED, TEXT};
 use gpui::{AnyElement, FontFeatures, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, relative, rgb};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -41,8 +43,14 @@ pub struct SidebarInput<'a> {
 }
 
 fn top_bar(run: Option<&AgentRun>, time: Option<String>) -> AnyElement {
-  let label = div().flex_1().text_size(px(SMALL_SIZE)).line_height(px(SMALL_SIZE * LINE_RATIO)).text_color(rgb(MUTED)).child("RUN LOG");
-  let mut bar = div().flex_none().flex().items_center().h(px(TOP_BAR_HEIGHT)).px(px(EDGE)).pt(px(1.)).border_b_1().border_color(rgb(LINE)).child(label);
+  let label = div()
+    .debug_selector(|| String::from("run-log-title"))
+    .flex_1()
+    .text_size(px(SMALL_SIZE))
+    .line_height(px(SMALL_SIZE * LINE_RATIO))
+    .text_color(rgb(MUTED))
+    .child("RUN LOG");
+  let mut bar = div().flex_none().flex().items_center().h(px(BAR)).px(px(EDGE)).pt(px(1.)).border_b_1().border_color(rgb(LINE)).child(label);
   if let (Some(run), Some(time)) = (run, time) {
     let dot = div().flex_none().size(px(8.)).rounded_full().bg(rgb(if run.running { BLUE } else { GREEN }));
     bar = bar.child(div().flex().items_center().text_size(px(SMALL_SIZE)).text_color(rgb(MUTED)).child(dot).child(div().pl_2().child(time)));
@@ -224,14 +232,25 @@ fn verdict_view(verdict: &Verdict) -> Option<AnyElement> {
     Verdict::Approve => return None,
     Verdict::Escalate(reason) => div().text_color(rgb(MUTED)).whitespace_normal().child(reason.clone()),
     Verdict::Reject(findings) => div().flex().flex_col().gap_2().children(findings.iter().enumerate().map(|(index, finding)| {
-      let number = div().flex_none().pr_2().text_color(rgb(RED)).child(format!("{}.", index + 1));
+      let number = div()
+        .debug_selector(move || format!("result-number-{}", index + 1))
+        .flex_none()
+        .w(px(ICON_COLUMN))
+        .text_color(rgb(RED))
+        .child(format!("{}.", index + 1));
       let place = div().text_color(rgb(TEXT)).child(finding.place.clone());
       let text = div().whitespace_normal().text_color(rgb(MUTED)).child(finding.text.clone());
-      div()
-        .flex()
-        .items_start()
-        .child(number)
-        .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(place).child(text).children(finding.marks.as_ref().map(finding::marks_line)))
+      div().flex().items_start().child(number).child(
+        div()
+          .debug_selector(move || format!("result-finding-{}", index + 1))
+          .flex_1()
+          .min_w(px(0.))
+          .flex()
+          .flex_col()
+          .child(place)
+          .child(text)
+          .children(finding.marks.as_ref().map(finding::marks_line)),
+      )
     })),
   };
   Some(div().px(px(EDGE)).py_2().bg(rgb(BAND)).child(shown).into_any_element())
@@ -296,6 +315,10 @@ pub(crate) struct Prepared {
   pub(crate) run: Arc<AgentRun>,
   pub(crate) entries: Arc<Part>,
   model: Option<String>,
+  /// Who runs it, while it runs.
+  pub(crate) worker: Option<loops::Worker>,
+  /// What its command printed, when that is one line.
+  pub(crate) did: Option<String>,
 }
 
 const FREED_IN_PLACE: usize = 1_000;
@@ -336,9 +359,12 @@ impl Drop for Part {
 impl Prepared {
   fn new(run: AgentRun, entries: Vec<Entry>) -> Prepared {
     let model = agent_output::reviewer_model(&run.lines);
+    let (worker, did) = (loops::Worker::of(&run), loops::printed_line(&run));
     let run = AgentRun { lines: Vec::new(), ..run };
     Prepared {
       model,
+      worker,
+      did,
       run: Arc::new(run),
       entries: Arc::new(Part::new(entries)),
     }
@@ -630,13 +656,21 @@ pub fn agent_sidebar(input: SidebarInput, log: &SidebarLog, measure: &dyn Fn(&st
     .flex()
     .child(div().text_color(rgb(TEXT)).child(agent_output::agent_title(run)))
     .child(div().pl_1().text_color(rgb(MUTED)).child(format!("on step {}", run.step)));
-  let head = div().flex_none().p(px(EDGE)).border_b_1().border_color(rgb(LINE)).child(named).child(step_text(run, input.width, input.opened, input.open));
+  let head = div()
+    .debug_selector(|| String::from("run-head"))
+    .flex_none()
+    .p(px(EDGE))
+    .pb(px(EDGE - 1.))
+    .border_b_1()
+    .border_color(rgb(LINE))
+    .child(named)
+    .child(step_text(run, input.width, input.opened, input.open));
   let model = log.entries.model.as_ref();
   let footer = div()
     .flex_none()
     .flex()
     .items_center()
-    .h(px(FOOT_HEIGHT))
+    .h(px(SLIM_BAR))
     .px(px(EDGE))
     .line_height(px(SMALL_SIZE * LINE_RATIO))
     .border_t_1()

@@ -1,5 +1,6 @@
+use crate::grid::EDGE;
 use crate::issues::{Issue, IssueStatus};
-use crate::style::{EDGE, LINE, MONO_FAMILY, MUTED, SURFACE, TEXT};
+use crate::style::{LINE, MONO_FAMILY, MUTED, SURFACE, TEXT};
 use gpui::{AnyElement, App, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, canvas, div, px, rgb};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

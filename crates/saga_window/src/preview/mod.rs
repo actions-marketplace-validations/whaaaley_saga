@@ -1,7 +1,8 @@
 use crate::components::scroll::Scroll;
+use crate::grid::{BEHIND_ICON, EDGE, ROW_TEXT, STEP_ICON, STEP_TEXT, UNDER_TEXT};
 use crate::sign_off;
 use crate::style;
-use crate::style::{BACKGROUND, HOVERED, LINE, LINE_RATIO, MUTED, PANEL, SURFACE, TEXT};
+use crate::style::{BACKGROUND, BLUE, HOVERED, LINE, LINE_RATIO, MUTED, PANEL, SURFACE, TEXT};
 use gpui::{AnyElement, App, Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent, Pixels, Render, Window, div, prelude::*, px, rgb};
 
 use std::path::PathBuf;
@@ -69,6 +70,24 @@ pub(crate) fn chosen(args: &[String]) -> Result<usize, String> {
   }
 }
 
+/// The lines of the grid over a state, those of a view or a sidebar as wide as it is.
+fn grid_lines(state: usize, width: f32) -> Vec<AnyElement> {
+  let lines = [
+    ("edge", EDGE),
+    ("behind-icon", BEHIND_ICON),
+    ("step-icon", STEP_ICON),
+    ("text", STEP_TEXT),
+    ("under-text", UNDER_TEXT),
+    ("row-text", ROW_TEXT),
+    ("right-edge", width - EDGE),
+  ];
+  let line = |(name, at): (&'static str, f32)| {
+    let named = move || format!("grid-{state}-{name}");
+    div().debug_selector(named).absolute().top_0().bottom_0().left(px(at)).w(px(1.)).bg(rgb(BLUE)).opacity(0.6).into_any_element()
+  };
+  lines.into_iter().filter(|(_, at)| *at < width).map(line).collect()
+}
+
 fn stepped(shown: usize, key: &str, count: usize) -> usize {
   match key {
     "up" => shown.saturating_sub(1),
@@ -99,6 +118,7 @@ pub(crate) struct Preview {
   executable: PathBuf,
   started_build: Option<u64>,
   failed_build: Option<u64>,
+  lines: bool,
 }
 
 impl Preview {
@@ -114,6 +134,7 @@ impl Preview {
       started_build: sign_off::standing_at(&executable).map(|standing| standing.inode),
       executable,
       failed_build: None,
+      lines: false,
     }
   }
 
@@ -181,11 +202,20 @@ impl Preview {
     self.list.area("components", list).flex_none().w(px(LIST_WIDTH)).h_full().bg(rgb(PANEL)).border_r_1().border_color(rgb(LINE)).into_any_element()
   }
 
+  fn key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    if key == "g" {
+      self.lines = !self.lines;
+      return cx.notify();
+    }
+    self.show(stepped(self.shown, key, self.components.len()), window, cx);
+  }
+
   fn shown_states(&self, window: &mut Window, cx: &mut App) -> AnyElement {
     let component = &self.components[self.shown];
     let title = div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child(component.name);
     let files = component.files.iter().map(|file| format!("src/{}.rs", file)).collect::<Vec<String>>().join(", ");
     let head = div().flex_none().flex().flex_col().gap_1().child(title).child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(files));
+    let lines = self.lines;
     let states = component.states.iter().enumerate().map(|(index, state)| {
       let label = div()
         .flex()
@@ -207,7 +237,11 @@ impl Preview {
         Some(height) => frame.h(px(height)),
         None => frame,
       };
-      let edged = div().flex().border_1().border_color(rgb(LINE)).child(frame.child((state.draw)(window, cx)));
+      let edged = div()
+        .flex()
+        .border_1()
+        .border_color(rgb(LINE))
+        .child(frame.child((state.draw)(window, cx)).children(lines.then(|| grid_lines(index, state.width)).into_iter().flatten()));
       div().flex_none().flex().flex_col().items_start().gap_2().child(label).child(edged)
     });
     let body = div().size_full().p(px(24.)).flex().flex_col().items_start().gap(px(28.));
@@ -232,7 +266,7 @@ impl Render for Preview {
       .size_full()
       .flex()
       .track_focus(&self.focus)
-      .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.show(stepped(this.shown, &event.keystroke.key, this.components.len()), window, cx)))
+      .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.key(&event.keystroke.key, window, cx)))
       .bg(rgb(PANEL))
       .font_family(style::SANS_FAMILY)
       .font_features(style::tabular_figures())
@@ -270,7 +304,7 @@ mod tests {
     let files = source_files(&folder).into_iter().filter(|path| !path.ends_with("icons.rs") && !path.ends_with("preview/mod.rs"));
     let own: Vec<_> = files.filter(|path| std::fs::read_to_string(path).unwrap().contains("svg()")).collect();
 
-    assert_eq!((BIG_ICON.pixels(), SMALL_ICON.pixels()), (20., 16.));
+    assert_eq!((BIG_ICON.pixels(), SMALL_ICON.pixels()), (16., 12.));
     assert!(own.is_empty(), "{own:?} draws an icon past icons::icon");
   }
 
@@ -485,6 +519,34 @@ mod tests {
     let stepped = preview.read_with(cx, |preview, _| preview.shown);
 
     assert_eq!((clicked, stepped), (2, 3));
+  }
+
+  #[gpui::test]
+  fn g_lays_the_lines_of_the_grid_over_every_state_and_takes_them_away(cx: &mut TestAppContext) {
+    let (preview, cx) = cx.add_window_view(|window, cx| {
+      let preview = Preview::new(0, cx);
+      window.focus(&preview.focus, cx);
+      preview
+    });
+    cx.run_until_parked();
+    let states = preview.read_with(cx, |preview, _| preview.components[preview.shown].states.iter().map(|state| state.width).collect::<Vec<_>>());
+    let lines = |cx: &mut gpui::VisualTestContext, at: usize| {
+      let frame = cx.debug_bounds(format!("state-{at}").leak()).unwrap();
+      let names = ["edge", "behind-icon", "step-icon", "text", "under-text", "row-text", "right-edge"];
+      names.map(|name| cx.debug_bounds(format!("grid-{at}-{name}").leak()).map(|line| (f32::from(line.left() - frame.left()), line.size.height == frame.size.height)))
+    };
+    assert_eq!(lines(cx, 0), [None; 7]);
+
+    cx.simulate_keystrokes("g");
+    cx.run_until_parked();
+
+    for (at, width) in states.into_iter().enumerate() {
+      let within = |line: f32| (line < width).then_some((line, true));
+      assert_eq!(lines(cx, at), [12., 44., 56., 88., 120., 232., width - 12.].map(within), "state {at}, {width} wide");
+    }
+    cx.simulate_keystrokes("g");
+    cx.run_until_parked();
+    assert_eq!(lines(cx, 0), [None; 7]);
   }
 
   #[gpui::test]
