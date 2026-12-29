@@ -289,6 +289,24 @@ fn a_press_on_a_loop_shows_its_round_on_top_and_the_runs_before_it_below(cx: &mu
 }
 
 #[gpui::test]
+fn where_a_loop_stands_takes_one_line_over_its_name_and_its_button(cx: &mut TestAppContext) {
+  let read = running("decisions", "Decisions", MORNING, now() - 43 * MINUTE);
+  let standing = standing_words("Running for 43m / 0 of 2 passed");
+  let of = |width: f32, cx: &mut TestAppContext| {
+    let (_, cx) = window_of(width, vec![read.clone()], cx);
+    click(cx, "loop-field-0");
+    [standing.as_str(), "loop-title Decisions", "hold Stop after this check"].map(|part| drawn(cx, part))
+  };
+  let height = of(1000., cx)[0].size.height;
+  for width in [360., 393.] {
+    let [standing, title, button] = of(width, cx);
+
+    assert_eq!((standing.size.height, standing.right()), (height, px(width - 12.)), "{width}");
+    assert!(standing.bottom() <= title.top() && standing.bottom() <= button.top() && title.right() < button.left(), "{width}: {title:?} {button:?}");
+  }
+}
+
+#[gpui::test]
 fn a_loop_whose_review_rejects_says_what_it_found(cx: &mut TestAppContext) {
   let at = now();
   let mut rejected = failed("decisions", "Decisions", MORNING, at - 9 * MINUTE);

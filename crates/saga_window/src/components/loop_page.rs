@@ -133,30 +133,22 @@ pub fn loop_head(head: LoopHead) -> AnyElement {
   } = head;
   let words = words.to_uppercase();
   let (said, titled) = (format!("loop-standing {words}"), format!("loop-title {name}"));
+  let standing = div()
+    .debug_selector(move || said)
+    .text_size(px(12.))
+    .font_weight(FontWeight::SEMIBOLD)
+    .text_color(rgb(color))
+    .child(chapter_row::clipped(words, rgb(BACKGROUND)));
   let title = div()
+    .debug_selector(move || titled)
     .flex_1()
     .min_w(px(TITLE_LEAST))
-    .flex()
-    .flex_col()
-    .child(div().debug_selector(move || said).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(color)).child(words))
-    .child(
-      div()
-        .debug_selector(move || titled)
-        .text_size(px(22.))
-        .line_height(px(28.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(chapter_row::clipped(name, rgb(BACKGROUND))),
-    );
-  let top = div()
-    .flex_none()
-    .flex()
-    .items_end()
-    .gap_4()
-    .px(px(EDGE))
-    .pt(px(16.))
-    .pb(px(EDGE))
-    .child(title)
-    .children(button.map(|button| div().flex_shrink(1.).min_w(px(0.)).child(button)));
+    .text_size(px(22.))
+    .line_height(px(28.))
+    .font_weight(FontWeight::SEMIBOLD)
+    .child(chapter_row::clipped(name, rgb(BACKGROUND)));
+  let named = div().flex().items_end().gap_4().child(title).children(button.map(|button| div().flex_shrink(1.).min_w(px(0.)).child(button)));
+  let top = div().flex_none().flex().flex_col().px(px(EDGE)).pt(px(16.)).pb(px(EDGE)).child(standing).child(named);
   let fact = |(key, value): (&'static str, String)| {
     let known = format!("loop-fact {key}: {value}");
     div().flex().gap_2().child(key).child(div().debug_selector(move || known).text_color(rgb(TEXT)).child(value))
