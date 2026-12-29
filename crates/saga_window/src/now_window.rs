@@ -361,3 +361,14 @@ fn a_loop_stands_under_now_while_its_round_runs_and_not_while_it_waits(cx: &mut 
   drawn(cx, "now 0: Decisions | Collect it | Checking step 4, 4m");
   drawn(cx, "now: 1 at work");
 }
+
+#[gpui::test]
+fn a_failed_loop_is_not_at_work_though_its_agent_was_a_moment_ago(cx: &mut TestAppContext) {
+  let (window, cx) = opened(1000., SETTLED, cx);
+  loop_window::land(&window, std::path::Path::new("/p"), vec![loop_window::failed("decisions", "Decisions", ago(60), ago(4))], cx);
+
+  work(&window, "decisions", (1, 13), cx);
+  redraw(&window, cx);
+
+  assert!(no_now(cx));
+}

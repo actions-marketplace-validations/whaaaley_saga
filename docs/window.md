@@ -329,7 +329,7 @@ A group `Now` stands above the newest hour, with a line for each saga at work an
 - It began with the saga's newest event, whether the log has a line for that or not, so a review begins where the check before it ended. A question began when saga asked it, and shows no time while the window has read no event for it. Where its chapter began after that event, or the saga has none yet, it is when the chapter began. A line that knows neither shows no time.
 - Under a minute the words end in `just now`.
 - What waits for you comes first. Within both parts the one that began first is on top.
-- A saga that is paused, stopped, quiet, complete, stuck in its agent's hands or held by a [`when`](sagas.md#when) has no line. A loop follows the same rules, so one that waits for its next round has none.
+- A saga that is paused, stopped, quiet, complete, stuck in its agent's hands or held by a [`when`](sagas.md#when) has no line. A loop follows the same rules, so one that waits for its next round has none. Neither has one that failed, as the bar of the loops says.
 - A saga that asks something while it goes on has one line, for its question.
 - A click goes to that step on the saga's tab, as a click on a line of the log does.
 - A step that ends leaves the group and gets its line in the log. The log's line for a question that stands under `Now` is gray, and turns amber again once the group no longer shows it.

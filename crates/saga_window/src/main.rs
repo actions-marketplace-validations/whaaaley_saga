@@ -1520,6 +1520,9 @@ impl SagaWindow {
     let line = |(tab, _): &(SagaTab, Lifecycle)| {
       let run = *self.runs.get(tab)?;
       let (view, glance) = self.own_glance(tab)?;
+      if self.loops.contains(tab) && self.glance(tab)?.mood == glance::Mood::Failed {
+        return None;
+      }
       now::line(notices::RunKey { tab: tab.clone(), run }, view, self.states.get(tab)?.sign_off.as_ref(), &glance?, &self.log, epoch_millis())
     };
     now::sorted(self.listing.iter().filter_map(line).collect())

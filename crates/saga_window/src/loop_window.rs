@@ -84,7 +84,7 @@ pub(crate) fn running(saga: &'static str, name: &str, at: u64, began: u64) -> Re
 
 const FAILURE: &str = "Check failed on step 5: the list is empty (exit status: 1, expected 0)";
 
-fn failed(saga: &'static str, name: &str, at: u64, failed_at: u64) -> Read {
+pub(crate) fn failed(saga: &'static str, name: &str, at: u64, failed_at: u64) -> Read {
   let steps = format!(
     "{}  passed  4. Collect it\n  active  5. Commit it\n    stop     check failed: exit status: 1, expected 0\n",
     second_round(name, at, failed_at - 30 * MINUTE)
