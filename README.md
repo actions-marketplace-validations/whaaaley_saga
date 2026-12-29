@@ -467,37 +467,39 @@ Agents working on this repository start at [AGENTS.md](AGENTS.md).
 
 ```
 crates/
-  saga/                 the CLI in src/, and tests/ runs the built program
-  saga_window/          the window, with its pieces in src/components/
-  saga_format/          what the CLI and the window both read from disk
-  lib/                  parts that know nothing of saga, such as a command with a time limit
-docs/                   the documentation, which the code and the tests must match
-library/                the starter set
-  chapters/             feature, tdd, bugfix and the chapters they include
-  scripts/              the check template to fill in
-  via.toml              how via starts each agent
-assets/                 the logo, and the fonts and icons the window bundles
+  saga/             the CLI in src/, and tests/ runs the built program
+  saga_window/      the window, with its pieces in src/components/
+  saga_format/      what the CLI and the window both read from disk
+  lib/              parts that know nothing of saga, such as a command with a time limit
+docs/               the documentation, which the code and the tests must match
+library/            the starter set
+  chapters/         feature, tdd, bugfix and the chapters they include
+  scripts/          the check template to fill in
+  via.toml          how via starts each agent
+assets/             the logo, and the fonts and icons the window bundles
 scripts/
-  check                 runs the format, lint, test and coverage checks
-  screens               builds the window and takes pictures of it
-  loc.sh                draws results-size.svg
-  ci/                   builds the release archives
-  dev/                  previews the components, takes the pictures above, and makes the sounds
-SKILL.md                the agent skill for working a saga
-AGENTS.md, CLAUDE.md    where a coding agent working on saga starts
-.canon/                 saga's rules, which canon tests the repository against
-.canon-shared/          the canon rules shared word for word with the sibling projects
-.hooks/                 the maintainer's Git hooks
-.parity/                the files kept in step with our other projects, which parity compares
-countersign.toml        the checks and hooks only the maintainer may approve changes to
-.github/workflows/      the checks, and the release of main once they pass
-action.yaml             the action a GitHub workflow runs a saga with
-Cargo.toml, Cargo.lock  the workspace and its dependencies
-rustfmt.toml            the format settings
-tools.config.json       the target length of a file
-results-size.svg        the lines-of-code chart, written by scripts/loc.sh
-results.json            the times and memory the comparison measured
-results-*.svg           their charts
+  check             runs the format, lint, test and coverage checks
+  screens           builds the window and takes pictures of it
+  loc.sh            draws results-size.svg
+  ci/               builds the release archives
+  dev/              previews the components, takes the pictures above, and makes the sounds
+SKILL.md            the agent skill for working a saga
+AGENTS.md           where a coding agent working on saga starts
+CLAUDE.md           the same, for Claude Code
+.canon/             saga's rules, which canon tests the repository against
+.canon-shared/      the canon rules shared word for word with the sibling projects
+.hooks/             the maintainer's Git hooks
+.parity/            the files kept in step with our other projects, which parity compares
+countersign.toml    the checks and hooks only the maintainer may approve changes to
+.github/workflows/  the checks, and the release of main once they pass
+action.yaml         the action a GitHub workflow runs a saga with
+Cargo.toml          the workspace and its dependencies
+Cargo.lock          the version of each dependency
+rustfmt.toml        the format settings
+tools.config.json   the target length of a file
+results-size.svg    the lines-of-code chart, written by scripts/loc.sh
+results.json        the times and memory the comparison measured
+results-*.svg       their charts
 ```
 
 ## Testing instructions
