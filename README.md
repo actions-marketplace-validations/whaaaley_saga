@@ -389,7 +389,7 @@ In the chart, `saga` counts the CLI plus the small crate both programs share, an
 The others are counted whole, each with its web page.
 `scripts/loc.sh` counts the lines of code, tests included, without blanks, comments or generated code, and draws the chart.
 
-## Compared with other tools
+## Compared with others
 
 [Conductor](https://github.com/microsoft/conductor), [Archon](https://github.com/coleam00/Archon) and [Fabro](https://github.com/fabro-sh/fabro) also take coding agents through a file of steps, with commands that check the work and questions for you.
 They start the agents themselves, one for each step that needs one. Saga leads the agent you already talk to, and gives it one step at a time.

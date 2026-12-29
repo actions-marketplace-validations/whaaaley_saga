@@ -1,4 +1,10 @@
 [files]
+[files.".canon-shared/docs-lengths.toml"]
+
+[[files.".canon-shared/docs-lengths.toml".file]]
+why = "The rule on the three lengths comes to each project together with its docs in the new form, canon's first."
+verdict = "project"
+behavior = "which lengths canon check holds a project's docs to"
 [files.".canon-shared/edge-go.toml"]
 
 [[files.".canon-shared/edge-go.toml".file]]
@@ -93,10 +99,10 @@ verdict = "project"
 behavior = "aligning would point the install command at a release with no program yet"
 [files.".gitignore"]
 
-[[files.".gitignore".8f43c19eedc0]]
-why = "saga is Rust and builds into /target, with no go.work or node_modules"
+[[files.".gitignore".bec183319ac2]]
+why = "saga is Rust and builds into /target, with no go.work, notes, proposals, prototypes, poc or node_modules"
 verdict = "project"
-behavior = "aligning would ignore Go folders saga never has and stop ignoring its build output"
+behavior = "Cargo's build output would show up in every git status."
 [files."AGENTS.md"]
 
 [[files."AGENTS.md".2a674ce11439]]
@@ -109,24 +115,36 @@ behavior = "aligning would leave an agent to guess which of the docs files state
 why = "CLAUDE.md links to AGENTS.md, saga's index for agents, as the README no longer holds the contract"
 verdict = "project"
 behavior = "aligning would load the introduction for Claude in place of the index of the contract"
+[files."docs/about-comparing.md"]
+
+[[files."docs/about-comparing.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
+[files."docs/about-speed.md"]
+
+[[files."docs/about-speed.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/agent-interface.md"]
 
 [[files."docs/agent-interface.md".file]]
 why = "saga's agent interface shows the exact text saga prints to agents, which the Go tools have no counterpart for"
 verdict = "project"
 behavior = "aligning would drop the output contract saga's renderer is tested against"
+[files."docs/answer-a-difference.md"]
+
+[[files."docs/answer-a-difference.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/architecture.md"]
 
 [[files."docs/architecture.md".file]]
 why = "saga's two crates, the CLI and the window, need a map of how they fit"
 verdict = "project"
 behavior = "aligning would drop the map of saga's crates"
-[files."docs/benchmarks.md"]
-
-[[files."docs/benchmarks.md".file]]
-why = "saga has no benchmark suite to report"
-verdict = "project"
-behavior = "aligning would publish benchmarks saga has not measured"
 [files."docs/ci.md"]
 
 [[files."docs/ci.md".file]]
@@ -139,6 +157,12 @@ behavior = "aligning would leave a user to work out what a saga's exit codes mea
 why = "saga's contract is too long for a README someone new reads, so docs/commands.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
+[files."docs/compare-folders.md"]
+
+[[files."docs/compare-folders.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/config.md"]
 
 [[files."docs/config.md".file]]
@@ -163,12 +187,6 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's contract is too long for a README someone new reads, so docs/harness.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
-[files."docs/performance.md"]
-
-[[files."docs/performance.md".file]]
-why = "saga has no performance write-up yet; a later chapter weighs writing one as the Go tools do"
-verdict = "project"
-behavior = "aligning would add a document with nothing measured behind it"
 [files."docs/reference.md"]
 
 [[files."docs/reference.md".file]]
@@ -176,18 +194,36 @@ why = "saga's README is its whole contract, which agents read through CLAUDE.md,
 verdict = "project"
 behavior = "aligning would move saga's contract out of the README agents read"
 notes = "splitting the README into a short one and docs/reference.md is a chapter of the work saga for the user to decide"
+[files."docs/run-the-benchmarks.md"]
+
+[[files."docs/run-the-benchmarks.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/sagas.md"]
 
 [[files."docs/sagas.md".file]]
 why = "saga's contract is too long for a README someone new reads, so docs/sagas.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
+[files."docs/set-up-a-project.md"]
+
+[[files."docs/set-up-a-project.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/setup.md"]
 
 [[files."docs/setup.md".file]]
 why = "saga's setup lists the via targets and reviewer scripts a saga config runs"
 verdict = "project"
 behavior = "aligning would drop the reviewer setup saga needs"
+[files."docs/start.md"]
+
+[[files."docs/start.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/window.md"]
 
 [[files."docs/window.md".file]]
