@@ -150,19 +150,13 @@ const TITLE_LINE: f32 = 28.;
 
 pub const TITLE_LEAST: f32 = 72.;
 
-fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), going: TabState, hold: Option<AnyElement>) -> impl IntoElement {
-  let complete = word == header_state(Lifecycle::Complete).0;
-  let state = div().text_color(rgb(color)).child(word);
-  let name = chapter_row::clipped(status.name.clone(), rgb(BACKGROUND));
-  let eyebrow = div().debug_selector(|| String::from("eyebrow")).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(MUTED)).child(eyebrow);
-  let title = div()
-    .flex_1()
-    .min_w(px(TITLE_LEAST))
-    .child(div().text_size(px(22.)).line_height(px(TITLE_LINE)).font_weight(FontWeight::SEMIBOLD).debug_selector(|| String::from("title")).child(name));
+/// The name whole, with these parts wrapping beside it, or under it where the widest of them has no room there.
+fn beside(name: impl IntoElement, parts: impl IntoIterator<Item = AnyElement>) -> impl IntoElement {
+  let title = div().text_size(px(22.)).line_height(px(TITLE_LINE)).font_weight(FontWeight::SEMIBOLD);
+  let title = title.debug_selector(|| String::from("title")).child(chapter_row::clipped(name, rgb(BACKGROUND)));
   let side = div()
     .debug_selector(|| String::from("state"))
-    .flex_shrink(1.)
-    .min_w(px(0.))
+    .flex_1()
     .whitespace_nowrap()
     .flex()
     .flex_wrap()
@@ -170,8 +164,17 @@ fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), 
     .items_center()
     .gap_x_4()
     .gap_y_2()
-    .child(state.text_size(px(12.)).font_weight(FontWeight::SEMIBOLD))
-    .children(hold);
+    .children(parts);
+  div().flex().flex_wrap().items_end().gap_x_4().gap_y_2().child(div().max_w_full().child(title)).child(side)
+}
+
+fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), going: TabState, hold: Option<AnyElement>) -> impl IntoElement {
+  let complete = word == header_state(Lifecycle::Complete).0;
+  let state = div().text_color(rgb(color)).child(word);
+  let name = div().debug_selector(|| String::from("name")).child(status.name.clone());
+  let eyebrow = div().debug_selector(|| String::from("eyebrow")).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(MUTED)).child(eyebrow);
+  let state = state.text_size(px(12.)).font_weight(FontWeight::SEMIBOLD);
+  let top = beside(name, [state.into_any_element()].into_iter().chain(hold));
   div()
     .flex()
     .flex_col()
@@ -179,7 +182,7 @@ fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), 
     .px(px(EDGE))
     .pt(px(16.))
     .pb(px(20.))
-    .child(div().flex().flex_col().child(eyebrow).child(div().flex().justify_between().items_end().gap_4().child(title).child(side)))
+    .child(div().flex().flex_col().child(eyebrow).child(top))
     .child(segments(status, complete, going))
 }
 
@@ -297,5 +300,25 @@ mod tests {
     let status = parse::parse_status("Plan\nmilestone 1: Benchmarks\nchapter 1: Run\n  skipped 1. Run them\nmilestone 2: Work\nchapter 2: Build\n  passed  2. Build it\n");
 
     assert_eq!(folded_blocks(&status), [2]);
+  }
+
+  #[gpui::test]
+  fn nothing_cuts_a_name_that_has_room_beside_the_buttons_or_over_them(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    for (width, name, under) in [(336., 72., false), (336., 160., false), (336., 176., false), (336., 177., true), (336., 330., true), (876., 330., false)] {
+      let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+      let probe = seen.clone();
+      cx.draw(gpui::point(px(0.), px(0.)), gpui::size(px(width), px(900.)), move |_, _| {
+        let text = gpui::canvas(move |bounds, window, _| probe.set(Some((bounds, window.content_mask().bounds))), |_, _, _, _| {}).size_full();
+        let parts = [90., 144., 120.].map(|wide| div().flex_none().w(px(wide)).h(px(28.)).into_any_element());
+        div().w(px(width)).child(beside(div().w(px(name)).h(px(28.)).child(text), parts)).into_any_element()
+      });
+
+      let (text, mask) = seen.get().unwrap();
+      let state = cx.debug_bounds("state").unwrap();
+      assert_eq!((text.size.width, text.intersect(&mask)), (px(name), text), "{name} in {width}");
+      assert_eq!(text.bottom() <= state.top(), under, "{name} in {width}: {text:?} {state:?}");
+      assert!(under || text.right() + px(16.) <= state.left(), "{name} in {width}: {text:?} {state:?}");
+    }
   }
 }

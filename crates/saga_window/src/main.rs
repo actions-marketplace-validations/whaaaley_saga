@@ -287,6 +287,7 @@ struct SagaWindow {
   tab_scroll: components::tab_scroll::TabScroll,
   desk: title_bar::Desk,
   frame: Option<title_bar::Frame>,
+  title: String,
   held: components::window_buttons::Held,
   parts: Option<Parts>,
   clock: std::time::Instant,
@@ -480,6 +481,7 @@ impl SagaWindow {
         act: Rc::new(act_on_window),
       },
       frame: None,
+      title: String::new(),
       held: components::window_buttons::Held::default(),
       parts: None,
       clock: std::time::Instant::now(),
@@ -835,6 +837,16 @@ impl SagaWindow {
     }
     self.frame = frame;
     window.refresh();
+  }
+
+  /// Tells the desktop which saga the window shows, for its switcher and the frame it draws.
+  fn meet_title(&mut self, window: &mut Window) {
+    let name = self.shown_tab().map(|tab| format!("{} - Saga", self.saga_name(tab)));
+    let title = name.unwrap_or_else(|| String::from("Saga"));
+    if title != self.title {
+      window.set_window_title(&title);
+      self.title = title;
+    }
   }
 
   fn focus_pairs(&self) -> Vec<DialogTarget> {
@@ -2371,6 +2383,7 @@ impl Render for SagaWindow {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     animation::tick(std::time::Instant::now());
     self.meet_frame(window, cx);
+    self.meet_title(window);
     if self.animates() {
       animation::keep_moving(cx.entity_id(), window);
     }

@@ -209,3 +209,33 @@ fn a_loop_s_page_shows_a_set_point_which_one_press_takes_away(cx: &mut TestAppCo
   let _ = std::fs::remove_dir_all(&folder);
   assert_eq!(said, ["stop --hold --saga ship --after none"]);
 }
+
+#[gpui::test]
+fn a_saga_s_name_shows_whole_in_a_small_window(cx: &mut TestAppContext) {
+  for width in [360., 393., 420., 900.] {
+    for pauses in [None, Some(3)] {
+      for (name, long) in [("Bakery", false), ("Boat Rental", false), ("The autumn window", true)] {
+        let read = ship(WORKING, pauses);
+        let steps = chapters_one_passed_two_active_three_locked(pauses).replacen("Ship", name, 1);
+        let current = format!("{name}: {WORKING}\nprompt: Tie it\ncheck: command `true` must pass\nnext: fix it\n");
+        let (_, cx) = shown(
+          width,
+          Read {
+            view: plain("ship", &steps, &current).view,
+            ..read
+          },
+          cx,
+        );
+
+        let [text, title, state] = ["name", "title", "state"].map(|part| drawn(cx, part));
+
+        let at = format!("{name} at {width}, {pauses:?}: {text:?} {title:?} {state:?}");
+        assert!(text.size.width > px(40.) && text.right() <= title.right() && title.right() <= px(width), "{at}");
+        assert!(state.right() <= px(width), "{at}");
+        let (beside, under) = (title.right() <= state.left(), title.bottom() <= state.top());
+        assert!(beside || under, "{at}");
+        assert!(if name == "Bakery" { beside } else { !long || width > 500. || under }, "{at}");
+      }
+    }
+  }
+}

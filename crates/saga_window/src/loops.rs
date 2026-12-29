@@ -50,12 +50,35 @@ pub(crate) struct LoopRun {
 
 const LAST_RUNS: usize = 50;
 
-fn ended_at(events: &[Heard], steps: &[ChapterLine]) -> Option<u64> {
-  let of_these = |event: &&Heard| {
-    let step = event.text.strip_prefix("Step ").and_then(|rest| rest.split_once(" passed: ").or_else(|| rest.split_once(" skipped: ")));
-    step.and_then(|(number, _)| number.parse().ok()).is_some_and(|number: usize| steps.iter().any(|step| step.number == number))
-  };
-  events.iter().rev().find(of_these).map(|event| event.at)
+const MOMENT: u64 = 1_000;
+
+const EDITED: &str = "Took the edited saga";
+
+fn settled(event: &Heard) -> bool {
+  event.text.strip_prefix("Step ").is_some_and(|rest| rest.contains(" passed: ") || rest.contains(" skipped: "))
+}
+
+/// Whether the log tells here that a chapter is over. Its name may have been another one then.
+fn ends(event: &Heard) -> bool {
+  let told = event.text.strip_prefix("Chapter ").and_then(|rest| rest.split_once(": "));
+  told.is_some_and(|(chapter, _)| chapter.ends_with(" passed") || chapter.ends_with(" skipped"))
+}
+
+fn ended_at(own: &[&Heard]) -> Option<u64> {
+  own.iter().rev().find(|event| settled(event)).map(|event| event.at)
+}
+
+/// The step a line of the log speaks of, by the number it had then.
+fn numbered(text: &str) -> Option<usize> {
+  let rest = ["Step ", "Run ended on step ", "Review rejected on step "].iter().find_map(|start| text.strip_prefix(start))?;
+  rest.split([' ', ':']).next()?.parse().ok()
+}
+
+/// Where the lines of a chapter begin. The end of the chapter before it is told a moment after this one began, unless an edit began it.
+fn opens(events: &[Heard], began: u64) -> usize {
+  let first = events.partition_point(|event| event.at < began);
+  let ends = |event: &&Heard| event.at == events[first].at && event.at < began + MOMENT && !event.text.starts_with(EDITED);
+  first + events[first..].iter().take_while(ends).count()
 }
 
 fn failure(events: &[Heard], step: usize) -> Option<(u64, String)> {
@@ -70,22 +93,16 @@ fn failure(events: &[Heard], step: usize) -> Option<(u64, String)> {
 }
 
 /// How long the commands, builders and reviewers of these steps ran together, so a time in which nothing worked counts for none.
-fn worked(events: &[Heard], steps: &[ChapterLine]) -> Option<u64> {
-  let of_these = |event: &Heard| {
-    let (step, ran) = event.text.strip_prefix("Run ended on step ")?.split_once(": ")?;
-    let number: usize = step.parse().ok()?;
-    steps.iter().find(|step| step.number == number)?;
+fn worked(own: &[&Heard]) -> Option<u64> {
+  let ran = |event: &&Heard| {
+    let (_, ran) = event.text.strip_prefix("Run ended on step ")?.split_once(": ")?;
     ran.split(' ').find_map(|word| word.parse::<u64>().ok())
   };
-  events.iter().filter_map(of_these).reduce(|sum, time| sum + time)
+  own.iter().filter_map(ran).reduce(|sum, time| sum + time)
 }
 
-fn sent_back(events: &[Heard], steps: &[ChapterLine]) -> usize {
-  let rejected = |event: &&Heard| {
-    let step = event.text.strip_prefix("Review rejected on step ").and_then(|rest| rest.split_once(": "));
-    step.and_then(|(number, _)| number.parse().ok()).is_some_and(|number: usize| steps.iter().any(|step| step.number == number))
-  };
-  events.iter().filter(rejected).count()
+fn sent_back(own: &[&Heard]) -> usize {
+  own.iter().filter(|event| event.text.starts_with("Review rejected on step ")).count()
 }
 
 /// The one line a step's command printed. More than one is a command's own talk, and says nothing of the run.
@@ -170,9 +187,27 @@ impl<'a> Loop<'a> {
     self.ran(steps).filter(|run| run.outcome == Outcome::Failed || !self.waits(steps))
   }
 
+  /// The lines of the log that speak of these steps. An edit may give a step another number, so the lines before the last one are told by when the chapters began.
+  fn own(&self, steps: &[ChapterLine]) -> Vec<&'a Heard> {
+    let numbers = steps[0].number..=steps[steps.len() - 1].number;
+    let edited = self.events.iter().rposition(|event| event.text.starts_with(EDITED)).unwrap_or(0);
+    let Some(began) = steps[0].began.filter(|_| edited > 0) else {
+      return self.events.iter().filter(|event| numbered(&event.text).is_some_and(|number| numbers.contains(&number))).collect();
+    };
+    let others = self.status.chapters.iter().filter(|step| !numbers.contains(&step.number));
+    let next = others.filter_map(|step| step.began).filter(|at| *at > began).min();
+    let (old, new) = self.events.split_at(edited);
+    let end = next.map_or(old.len(), |at| opens(old, at));
+    let old = &old[opens(old, began).min(end)..end];
+    let old = &old[..old.iter().position(ends).unwrap_or(old.len())];
+    let new = new.iter().filter(|event| numbered(&event.text).is_some_and(|number| numbers.contains(&number)));
+    old.iter().filter(|event| numbered(&event.text).is_some()).chain(new).collect()
+  }
+
   fn ran(&self, steps: &[ChapterLine]) -> Option<LoopRun> {
     let first = &steps[0];
-    let began = first.began.or_else(|| ended_at(self.events, steps)).unwrap_or(self.now);
+    let own = self.own(steps);
+    let began = first.began.or_else(|| ended_at(&own)).unwrap_or(self.now);
     let named = first.group.as_ref().map_or(&first.title, |(_, label, _)| label).clone();
     let run = |outcome, at, text, took| {
       Some(LoopRun {
@@ -183,14 +218,14 @@ impl<'a> Loop<'a> {
         text,
         took,
         did: None,
-        sent_back: sent_back(self.events, steps),
+        sent_back: sent_back(&own),
       })
     };
     let since = |at: u64| Some(at.saturating_sub(began));
-    let took = |at: u64| worked(self.events, steps).or_else(|| since(at));
+    let took = |at: u64| worked(&own).or_else(|| since(at));
     let passed = steps.iter().any(|step| step.label == Label::Passed);
     let Some(active) = steps.iter().find(|step| matches!(step.label, Label::Active | Label::Waiting)) else {
-      let ended = ended_at(self.events, steps);
+      let ended = ended_at(&own);
       return if passed { run(Outcome::Passed, ended.unwrap_or(began), named, ended.and_then(took)) } else { None };
     };
     if self.failed() {
@@ -254,7 +289,7 @@ impl<'a> Loop<'a> {
       first: steps[0].number,
       last: steps[steps.len() - 1].number,
       outcome: Outcome::Skipped,
-      at: ended_at(self.events, steps).or(steps[0].began).unwrap_or(self.now),
+      at: ended_at(&self.own(steps)).or(steps[0].began).unwrap_or(self.now),
       text: String::new(),
       took: None,
       did: None,
@@ -417,5 +452,124 @@ mod tests {
     let _ = std::fs::remove_dir_all(&home);
 
     assert_eq!((chosen, sessions, unowned), ([true; 4], [false; 3], false));
+  }
+
+  const MINUTE: u64 = 60_000;
+
+  /// Two rounds of two steps, from minute 100 and 200, and a third under way. The last step of a round is told a moment after the next one began.
+  const TWO_ROUNDS: [(u64, &str); 9] = [
+    (110 * MINUTE, "Run ended on step 1: command passed 540000"),
+    (110 * MINUTE, "Step 1 passed: Collect it"),
+    (111 * MINUTE, "Review rejected on step 2: not yet"),
+    (200 * MINUTE + 3, "Run ended on step 2: command passed 60000"),
+    (200 * MINUTE + 3, "Step 2 passed: Commit it"),
+    (200 * MINUTE + 3, "Chapter 1 passed: Round 1"),
+    (230 * MINUTE, "Step 3 passed: Collect it"),
+    (300 * MINUTE + 3, "Run ended on step 4: command passed 120000"),
+    (300 * MINUTE + 3, "Step 4 passed: Commit it"),
+  ];
+
+  fn heard(lines: &[(u64, &str)]) -> Vec<Heard> {
+    let line = |(seq, (at, text)): (usize, &(u64, &str))| Heard {
+      seq: seq as u64,
+      at: *at,
+      text: String::from(*text),
+    };
+    lines.iter().enumerate().map(line).collect()
+  }
+
+  fn past(steps: &str, lines: &[(u64, &str)]) -> Vec<(String, u64, Option<u64>, usize)> {
+    let (status, events) = (parse::parse_status(steps), heard(lines));
+    let shown = Loop {
+      status: &status,
+      current: None,
+      state: Lifecycle::Running,
+      events: &events,
+      now: 400 * MINUTE,
+    };
+    shown.past().into_iter().map(|run| (run.text, run.at, run.took, run.sent_back)).collect()
+  }
+
+  fn round(chapter: usize, name: usize, began: u64, first: usize, label: &str) -> String {
+    let began = began * MINUTE;
+    format!("chapter {chapter}: Round {name}\n    began {began}\n  {label}  {first}. Collect it\n  {label}  {}. Commit it\n", first + 1)
+  }
+
+  fn rounds_as_they_ran() -> Vec<(String, u64, Option<u64>, usize)> {
+    vec![(String::from("Round 2"), 300 * MINUTE + 3, Some(2 * MINUTE), 0), (String::from("Round 1"), 200 * MINUTE + 3, Some(10 * MINUTE), 1)]
+  }
+
+  #[test]
+  fn a_past_run_keeps_its_time_and_length_once_an_edit_gave_its_steps_other_numbers() {
+    let steps = format!("Decisions\n{}{}{}", round(1, 1, 100, 1, "passed"), round(2, 2, 200, 3, "passed"), round(3, 3, 300, 5, "locked"));
+    assert_eq!(past(&steps, &TWO_ROUNDS), rounds_as_they_ran());
+
+    let edited = format!(
+      "Decisions\nchapter 1: Set up\n    began {}\n  passed  1. Set it up\n  passed  2. Look at it\n{}{}{}",
+      310 * MINUTE,
+      round(2, 1, 100, 3, "passed"),
+      round(3, 2, 200, 5, "passed"),
+      round(4, 3, 300, 7, "locked")
+    );
+    let set_up = [
+      (310 * MINUTE, "Took the edited saga"),
+      (311 * MINUTE, "Run ended on step 1: command passed 60000"),
+      (311 * MINUTE, "Step 1 passed: Set it up"),
+      (312 * MINUTE, "Step 2 passed: Look at it"),
+    ];
+    let lines: Vec<(u64, &str)> = TWO_ROUNDS.into_iter().chain(set_up).collect();
+
+    let shown = past(&edited, &lines);
+
+    assert_eq!(shown[..2], rounds_as_they_ran());
+    assert_eq!(shown[2], (String::from("Set up"), 312 * MINUTE, Some(MINUTE), 0));
+  }
+
+  /// The two rounds, the first under this name, once an edit took away the wait between them.
+  fn past_without_the_wait(first: &str) -> Vec<(String, u64, Option<u64>, usize)> {
+    let steps = format!("Decisions\n{}{}{}", round(1, 1, 100, 1, "passed"), round(2, 2, 200, 3, "passed"), round(3, 3, 300, 5, "locked"));
+    let steps = steps.replace("Round 1", first);
+    let mut lines = TWO_ROUNDS.to_vec();
+    lines[3..6].iter_mut().for_each(|(at, _)| *at = 120 * MINUTE);
+    let waited = [
+      (199 * MINUTE, "Run ended on step 3: check passed 1740000"),
+      (200 * MINUTE + 3, "Step 3 passed: Waited"),
+      (200 * MINUTE + 3, "Chapter 2 passed: Wait for round 2"),
+      (201 * MINUTE, "Took the edited saga"),
+    ];
+    lines.splice(6..6, waited);
+    lines.push((301 * MINUTE, "Took the edited saga"));
+
+    past(&steps, &lines)
+  }
+
+  #[test]
+  fn a_past_run_ends_where_its_chapter_did_and_not_with_a_later_chapter_an_edit_took_away() {
+    let shown = past_without_the_wait("Round 1");
+
+    assert_eq!(shown[0], (String::from("Round 2"), 300 * MINUTE + 3, Some(2 * MINUTE), 0));
+    assert_eq!(shown[1], (String::from("Round 1"), 120 * MINUTE, Some(10 * MINUTE), 1));
+  }
+
+  #[test]
+  fn a_past_run_ends_where_its_chapter_did_also_under_a_new_name() {
+    assert_eq!(past_without_the_wait("Round one")[1], (String::from("Round one"), 120 * MINUTE, Some(10 * MINUTE), 1));
+  }
+
+  #[test]
+  fn a_run_that_ends_after_a_later_one_began_keeps_its_own_lines() {
+    let steps = format!("Decisions\n{}{}{}", round(1, 1, 100, 1, "passed"), round(2, 2, 200, 3, "passed"), round(3, 3, 300, 5, "locked"));
+    let lines = [
+      (110 * MINUTE, "Step 1 passed: Collect it"),
+      (210 * MINUTE, "Run ended on step 3: command passed 60000"),
+      (210 * MINUTE, "Step 3 passed: Collect it"),
+      (220 * MINUTE, "Run ended on step 2: command passed 120000"),
+      (220 * MINUTE, "Step 2 passed: Commit it"),
+      (300 * MINUTE, "Step 4 passed: Commit it"),
+    ];
+
+    let shown: Vec<(u64, Option<u64>)> = past(&steps, &lines).into_iter().map(|(_, at, took, _)| (at, took)).collect();
+
+    assert_eq!(shown, [(300 * MINUTE, Some(MINUTE)), (220 * MINUTE, Some(2 * MINUTE))]);
   }
 }

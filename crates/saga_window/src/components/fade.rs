@@ -21,8 +21,10 @@ fn gradient(color: Rgba) -> gpui::Background {
 }
 
 struct Gate {
-  fade: AnyElement,
-  cut: Rc<Cell<bool>>,
+  content: AnyElement,
+  /// Whether it is left out where a part of it is cut off.
+  whole: bool,
+  shown: Rc<Cell<bool>>,
 }
 
 impl IntoElement for Gate {
@@ -46,17 +48,32 @@ impl Element for Gate {
   }
 
   fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
-    (self.fade.request_layout(window, cx), ())
+    (self.content.request_layout(window, cx), ())
   }
 
-  fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-    self.fade.prepaint(window, cx);
+  fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+    if self.whole {
+      let seen = window.content_mask().bounds;
+      self.shown.set(seen.left() <= bounds.left() && bounds.right() <= seen.right());
+    }
+    if !self.whole || self.shown.get() {
+      self.content.prepaint(window, cx);
+    }
   }
 
   fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-    if self.cut.get() {
-      self.fade.paint(window, cx);
+    if self.shown.get() {
+      self.content.paint(window, cx);
     }
+  }
+}
+
+/// Draws this only where all of it can be seen.
+pub fn whole(content: impl IntoElement) -> impl IntoElement {
+  Gate {
+    content: content.into_any_element(),
+    whole: true,
+    shown: Rc::default(),
   }
 }
 
@@ -88,8 +105,9 @@ pub fn trailing_pulse(content: impl IntoElement, shade: Shade, hovered: Option<(
 fn cut_by(content: impl IntoElement, fade: Div) -> Div {
   let cut = Rc::new(Cell::new(false));
   let gate = Gate {
-    fade: fade.into_any_element(),
-    cut: cut.clone(),
+    content: fade.into_any_element(),
+    whole: false,
+    shown: cut.clone(),
   };
   let measure = move |bounds: Vec<Bounds<Pixels>>, _: &mut Window, _: &mut App| {
     if let [text, fade] = bounds[..] {

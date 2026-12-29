@@ -402,6 +402,8 @@ Saga draws the window's frame itself where nobody else does:
 | Linux | the desktop, as sway, KDE and every X11 desktop do, or saga where the desktop leaves it to the program, as GNOME does |
 | macOS | macOS, above the row of the tabs |
 
+The window tells the desktop its title, for a title bar the desktop draws and for its list of windows: `<saga> - Saga`, by the name on the shown tab or loop, and `Saga` on the log.
+
 In a frame that saga draws:
 
 - The row of the tabs holds the window's buttons at its edge, each 46 pixels wide and as high as the row, 48. So a click at the very edge of a screen still hits one. Their marks are small icons, in the middle of the button and of the row.
@@ -475,7 +477,7 @@ A click on a loop, on its line in the log or on its row in the switcher shows it
   `Last good run` says when that ended, or `none yet`.
 - While a round is under way, a line says who works on it: `Command` with the command that runs, or `Reviewer` or `Builder` with its model, and since when. What the agent hasn't told yet is left out. So is what the run, the round or the step before told. A failed loop's line reads `Failed`, in red, with the reason.
 - The round itself follows as on a saga's page: its steps, each with [its gate](#step-list), and under a review its rounds, who reviewed and what they found. A loop that rests shows its next round there, with no step lit. A chapter of the kind `wait` never stands there if a round follows it.
-- `LAST RUNS` lists the runs before that round, the newest first and 50 at most, and a wait only when it failed: the time, an icon, the chapter's label with what the run did, and how long it worked. The time is `21:12` today, `Sat 21:12` in the six days before, and else the date, `Dec 14`. Click a run to open its steps and findings under it, and again to fold them.
+- `LAST RUNS` lists the runs before that round, the newest first and 50 at most, and a wait only when it failed: the time, an icon, the chapter's label with what the run did, and how long it worked. The time is `21:12` today, `Sat 21:12` in the six days before, and else the date, `Dec 14`. An edit that gives its steps other numbers changes neither its time nor how long it worked. Click a run to open its steps and findings under it, and again to fold them.
 - What a run did is the line its last step's command printed, as in `Round 3: Decisions added: 12, overruled: 1`. A command that printed more than one line says nothing there. In a window under 720 pixels wide it stands on lines of its own under the label, whole. After it stands how often a review sent the run back: `sent back once`, `sent back 2 times`.
 - How long a run worked is the time its commands, builders and reviewers ran, added up. Hours in which it stood still, as after a used-up limit, count for nothing. A run whose history doesn't hold those times shows the time from its beginning to its end.
 - Rounds one after another whose steps were all skipped stand in one line with the arrow for skipped, `2 rounds skipped, not due`, and a wait between them is left out. A click opens their steps.
@@ -496,6 +498,8 @@ The header shows the saga's name, `<passed> OF <total> PASSED`, a bar, and the s
 | `PAUSED`, in the muted color | `paused` |
 | `STOPPED BY YOU`, in the muted color | `held` |
 | `COMPLETE`, in green | `complete` |
+
+The name takes the width it needs. In a narrow window the state and its buttons stand under each other beside it, and under the name where even the widest of them has no room there.
 
 Beside the state stands a button which stops the saga or lets it go on:
 
@@ -1034,7 +1038,7 @@ A `RAW` toggle at the status bar's right swaps the step list and band for the pl
 - The issues button is at its left end, and the run log button at its right end, after `RAW`. Each is a Phosphor sidebar icon. It is filled and lit while its sidebar shows, and outlined and muted in the same place while it does not.
 - In a window too narrow for a sidebar its button is muted too. A press on it, or its key, then opens the sidebar once the window is wide enough.
 - A project with its run log off, and a preview, show no run log button.
-- It shows the last line of the shown saga's history, so it shows events from while the window was closed. After it comes `just now`, `<n>m ago`, `<n>h ago` or `<n>d ago` from its time. In a narrow window the line fades out where it is cut, and the time and the buttons stay whole. A saga with no history shows `No events yet`.
+- It shows the last line of the shown saga's history, so it shows events from while the window was closed. After it comes `just now`, `<n>m ago`, `<n>h ago` or `<n>d ago` from its time. In a narrow window the line fades out where it is cut, and the time and the buttons stay whole. A time that has no room left is not shown. A saga with no history shows `No events yet`.
 - The last event stays while a project shows stderr or `Saga not found`.
 
 ### When something is missing

@@ -41,8 +41,8 @@ pub struct Pauses {
   pub press: Pause,
 }
 
-pub fn clipped(text: impl Into<SharedString>, background: Rgba) -> Div {
-  fade::trailing(text.into(), Fill { background, hovered: None }).w_full()
+pub fn clipped(text: impl IntoElement, background: Rgba) -> Div {
+  fade::trailing(text, Fill { background, hovered: None }).w_full()
 }
 
 fn detail_path(label: &StepLabel) -> Option<&'static str> {
