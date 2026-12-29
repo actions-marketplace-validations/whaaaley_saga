@@ -214,7 +214,7 @@ fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   gates::attempt::present(guard, &job.id, answer)
 }
 
-const SAGA_KEYS: [&str; 11] = [
+const SAGA_KEYS: [&str; 13] = [
   features::APPROVE_FOR_ME,
   crate::config::READ,
   crate::config::READ_NAME,
@@ -223,6 +223,8 @@ const SAGA_KEYS: [&str; 11] = [
   "round_cap",
   "remind_after",
   "features",
+  crate::config::AFTER_READ,
+  crate::config::AFTER_WRITE,
   crate::config::ISSUES,
   crate::config::REMIND,
   "kinds",
@@ -244,7 +246,15 @@ pub(crate) fn tools_config_of(path: &Path, read: &std::io::Result<String>) -> an
   if let Some(unknown) = tools.keys().find(|key| !SAGA_KEYS.contains(&key.as_str())) {
     return Err(anyhow::Error::msg(unreadable(&format!("saga.{} is not a saga setting", unknown))));
   }
-  for (key, allowed) in [(crate::config::READ, &["review_dir"][..]), (crate::config::WRITE, &["build_dir"]), (crate::config::ISSUES, &[]), (crate::config::REMIND, &[])] {
+  let hooks = [
+    (crate::config::READ, &["review_dir"][..]),
+    (crate::config::WRITE, &["build_dir"]),
+    (crate::config::AFTER_READ, &[]),
+    (crate::config::AFTER_WRITE, &[]),
+    (crate::config::ISSUES, &[]),
+    (crate::config::REMIND, &[]),
+  ];
+  for (key, allowed) in hooks {
     let refused = match tools.get(key) {
       None => None,
       Some(serde_json::Value::String(command)) => placeholders::refused(command, key, allowed),
@@ -671,6 +681,7 @@ mod tests {
       held: None,
       unquoted: None,
       asked_for_quotes: false,
+      wrote: false,
     }
   }
 

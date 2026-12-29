@@ -99,6 +99,7 @@ fn working(state: State, counted: bool) -> State {
     held: None,
     unquoted: None,
     asked_for_quotes: false,
+    wrote: false,
     counted,
   };
   machine::started(state, attempt)

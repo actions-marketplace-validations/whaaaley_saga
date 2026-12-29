@@ -32,7 +32,7 @@ pub(crate) fn remind() -> Outcome {
   for name in status::listed()? {
     let Some((session, reminder)) = due(&name, after.saturating_mul(MINUTE))? else { continue };
     let env = [("SAGA_NAME", OsStr::new(&name)), ("SAGA_SESSION", OsStr::new(&session))];
-    match hook::run(command, Some(&reminder), &env, Stdio::null()) {
+    match hook::run(command, Some(&reminder), &env, Stdio::null(), hook::HOOK_TIMEOUT) {
       Ok(_) => println!("reminded: {}", name),
       Err(why) => failures.push(format!("saga.hooks.remind failed for {}: {}", name, why)),
     }

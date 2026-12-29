@@ -142,12 +142,12 @@ hooks.read = "via claude --read-only --add-dir {review_dir}"
 ```
 
 - Each placeholder is the lowercased name of a `SAGA_*` variable the command's run is given, in braces.
-  `hooks.read` takes `{review_dir}`, `hooks.write` takes `{build_dir}`, and `hooks.issues` and `hooks.remind` take none.
+  `hooks.read` takes `{review_dir}`, `hooks.write` takes `{build_dir}`, and `hooks.after_read`, `hooks.after_write`, `hooks.issues` and `hooks.remind` take none.
 - Saga expands a placeholder only as a run starts, to that run's own value: `review/<saga>/` or `.saga/build/<saga>/`. The value is written single-quoted as one word, then the command runs through `sh -c`.
 - Every other command reading the saga config, `saga init` and `saga issues` included, reads each configured command as written, since the values differ by saga.
 
 Each mistake exits 2 at any command reading the saga config.
-`<key>` is `hooks.read`, `hooks.write`, `hooks.issues` or `hooks.remind`:
+`<key>` is `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues` or `hooks.remind`:
 
 | Mistake | It prints |
 | --- | --- |

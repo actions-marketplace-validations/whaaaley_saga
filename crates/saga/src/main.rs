@@ -57,6 +57,7 @@ mod requests {
   pub(crate) mod request;
 }
 mod gates {
+  pub(crate) mod after;
   pub(crate) mod attempt;
   pub(crate) mod build;
   pub(crate) mod changes;
@@ -155,6 +156,7 @@ fn main() {
   let outcome = match words.as_slice() {
     ["window", ..] => window::window(args[1..].to_vec()),
     ["watch", ..] => watch::watch(&args[1..]),
+    ["after-run", name, step, key, command, line, limit] => gates::after::run(name, step, key, command, line, limit),
     ["review-timer", output, deadline, group, start] => gates::review::timer(output, deadline, group, start),
     ["init"] if std::env::var_os("SAGA_CHECK").is_some() => Err(anyhow::Error::msg(IN_CHECK)),
     ["init"] => init::init(),

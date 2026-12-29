@@ -45,7 +45,7 @@ In `[saga]`:
 
 | Key | Holds |
 | --- | --- |
-| `hooks.read`, `hooks.write`, `hooks.issues`, `hooks.remind` | the commands saga runs for you, as [Hooks](#hooks) states |
+| `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues`, `hooks.remind` | the commands saga runs for you, as [Hooks](#hooks) states |
 | `round_cap` | how many failures a step may have before it is stuck, as [The round cap](commands.md#the-round-cap) states |
 | `remind_after` | after how many minutes without movement [`saga remind`](commands.md#saga-remind) runs `hooks.remind`; `60` unless set |
 | `kinds` | the project's chapter kinds and their colors, as [Chapter kinds](#chapter-kinds) states |
@@ -116,7 +116,7 @@ Each setting takes its whole value from the most specific place that sets it. Fr
 
 ### Where a command's script is looked for
 
-- A command, `hooks.read`, `hooks.write`, `hooks.issues` or `hooks.remind`, runs through `sh -c` in the project folder.
+- A command, `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues` or `hooks.remind`, runs through `sh -c` in the project folder.
 - A script it names by a relative path is run from the folder of the file that set the command: `$XDG_CONFIG_HOME/saga/` for the global file, top-level or a `[project]` table, and the project folder for `.saga/config.toml`.
 - So `sh scripts/issues.sh` set globally runs `~/.config/saga/scripts/issues.sh` in every project, with no copy in any tree.
 - A command named without a `/`, such as `via`, is looked up on `PATH`, as in any shell.
@@ -151,6 +151,8 @@ A hook is a named point at which saga runs one project command from the saga con
 [saga.hooks]
 read = "via claude --read-only"
 write = "via codex --write"
+after_read = "sh scripts/after-review.sh"
+after_write = "sh scripts/after-build.sh"
 issues = "sh scripts/issues.sh"
 remind = "sh scripts/remind.sh"
 ```
@@ -159,6 +161,8 @@ remind = "sh scripts/remind.sh"
 | --- | --- | --- | --- |
 | `read` | an agent review gate | the brief on standard input | [its verdict line](gates.md#the-answer) |
 | `write` | an agent builder gate | its brief on standard input | its edits to the working tree |
+| `after_read` | once a review has ended | [one JSON line](#after-an-agents-run) on standard input | nothing saga reads |
+| `after_write` | once a build and the check after it have ended | [one JSON line](#after-an-agents-run) on standard input | nothing saga reads |
 | `issues` | [`saga issues`](commands.md#saga-issues) | nothing | one issue per line |
 | `remind` | [`saga remind`](commands.md#saga-remind), once nothing has moved for `remind_after` minutes | the reminder on standard input | nothing saga reads |
 
@@ -175,8 +179,26 @@ remind = "sh scripts/remind.sh"
 - A hook set to anything else, a list included, exits 2 with `cannot read <path>: saga.hooks.<key> is not a command`.
 - Set in the global file, `issues` runs `~/.config/saga/scripts/issues.sh`, one script for every project.
 - A check's `run` is not a hook. Saga runs it as a step's check and judges it by its exit status and, when the step sets `output`, its standard output.
-- `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these four with `cannot read <path>: saga.hooks.<key> is not a hook`.
+- `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these six with `cannot read <path>: saga.hooks.<key> is not a hook`.
 - `agents`, `agent_review`, `agent_build` and `issues` directly in `[saga]` are no saga setting, refused as any unknown key is.
+
+### After an agent's run
+
+`after_read` runs after each review and `after_write` after each build, once the step has its answer. A script there can tidy up, such as shortening the agent's conversation before its next run.
+Each reads one JSON line:
+
+```json
+{"project":"/home/ada/work/shop","saga":"checkout","step":12,"hook":"read","passed":true}
+```
+
+`hook` is `read` after a review and `write` after a build, and `passed` says whether the step has passed now.
+
+- It runs once, however the run ended: approved, rejected, failed, timed out or interrupted. A run counts from the moment saga records it, so one interrupted before its command could begin is told too, as the log tells it. A review that saga sent back for a missing answer or quote is still one run.
+- `saga go` answers without waiting for it.
+- The next review or build in the project waits until it is over, in any saga there. Checks go on meanwhile, and so does a review or build that another saga has already begun: it runs beside the hook.
+- It is stopped after 10 minutes, and when its saga is ended or started again.
+- It changes no step. When it fails or runs out of time, the saga's log gets one line, such as `saga.hooks.after_read failed after step 12: exited 1: <the first line it printed on standard error>`.
+- Without it nothing changes.
 
 ## Chapter kinds
 

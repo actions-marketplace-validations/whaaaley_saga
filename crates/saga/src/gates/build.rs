@@ -4,7 +4,7 @@ use crate::format::saga::{Chapter, Check, Saga};
 use crate::gates::check::{Launched, OUTPUT_GRACE, Printed, RELEASE};
 use crate::gates::findings::last_words;
 use crate::gates::outcome::Answer;
-use crate::gates::{check, keys, review, router};
+use crate::gates::{after, check, keys, review, router};
 use crate::output::message::{self, BuildBrief, Message};
 use crate::progression::machine;
 use crate::progression::types::{Attempt, Gate, State};
@@ -129,6 +129,18 @@ fn built(exit: Option<Option<ExitStatus>>, printed: &str, errors: &str) -> Built
   }
 }
 
+/// The project's lock once no hook of an agent before runs, since one may have begun after the last look.
+fn lock_without_hook() -> anyhow::Result<std::fs::File> {
+  loop {
+    let guard = store::lock()?;
+    if !after::runs() {
+      return Ok(guard);
+    }
+    drop(guard);
+    after::wait();
+  }
+}
+
 fn run_builder(builder: &str, brief: String, name: &str, hash: &str, log: &Log) -> anyhow::Result<Built> {
   let folder = std::env::current_dir().map_err(anyhow::Error::from)?.join(".saga/build").join(name);
   std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
@@ -142,8 +154,11 @@ fn run_builder(builder: &str, brief: String, name: &str, hash: &str, log: &Log) 
   let error_output = child.stderr.take().map(|err| log.follow(err, Some(Arc::clone(&errors))));
   let readers: Vec<_> = output.into_iter().chain(error_output).collect();
   let identity = process::identity(child.id());
-  let guard = store::lock()?;
-  let start = |attempt: &mut Attempt| attempt.runner = identity.clone();
+  let guard = lock_without_hook()?;
+  let start = |attempt: &mut Attempt| {
+    attempt.runner = identity.clone();
+    attempt.wrote = true;
+  };
   let named = store::read_state(name).ok().and_then(|state| machine::with_attempt(state, hash, start));
   let Some(named) = named else {
     process::stop_group(child.id());

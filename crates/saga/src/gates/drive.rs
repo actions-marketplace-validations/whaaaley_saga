@@ -1,3 +1,4 @@
+use crate::features;
 use crate::format::saga::{Check, Saga};
 use crate::gates::review::Reviewed;
 use crate::progression::machine::{self, Decision, Ready, Stop};
@@ -24,6 +25,9 @@ pub(crate) trait Gates {
   fn review(&self, guard: Self::Guard, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed>;
   fn write(&self, guard: Self::Guard, name: &str, state: State, events: Vec<String>) -> anyhow::Result<()>;
   fn note(&self, events: Vec<String>);
+  /// Whether the hook after an agent's run is still running in this project.
+  fn hooked(&self) -> bool;
+  fn wait_for_hook(&self);
   /// Refuses where nobody reads what this drive prints, so findings nobody has read don't count as shown.
   fn shows(&self, name: &str) -> anyhow::Result<()>;
 }
@@ -55,6 +59,17 @@ impl<'a, G: Gates> Live<'a, G> {
     self.decided.take().ok_or_else(|| anyhow::Error::msg("the run acted without deciding"))
   }
 
+  /// Waits, without the lock, for the hook of the agent before, and answers whether it did, since the saga may have changed meanwhile.
+  fn waited(&mut self) -> bool {
+    let next = self.decided.as_ref().is_some_and(|(_, saga, state)| !state.unshown && starts_agent(saga, state));
+    if !next || !self.gates.hooked() {
+      return false;
+    }
+    self.decided = None;
+    self.gates.wait_for_hook();
+    true
+  }
+
   fn review(&mut self, (guard, saga, state): (G::Guard, Saga, State)) -> anyhow::Result<Acted> {
     let at = state.at(&saga);
     let rounds = state.rejected() + 1;
@@ -80,6 +95,18 @@ impl<'a, G: Gates> Live<'a, G> {
     let fixes = told.iter().filter(|line| line.starts_with("passed fix ") || line.starts_with("skipped step")).cloned();
     let passed = fixes.chain(passed.map(|at| format!("passed {}. {}", at + 1, saga.chapter[at].title))).collect();
     Ok(Acted { told, passed })
+  }
+}
+
+fn starts_agent(saga: &Saga, state: &State) -> bool {
+  if machine::pending(saga, state).is_some() {
+    return false;
+  }
+  let chapter = &saga.chapter[state.at(saga)];
+  match state.fixing().map_or(&chapter.check, |index| &chapter.steps[index].check) {
+    Check::Verdict { .. } => true,
+    Check::Build { .. } => features::enabled(features::BUILDER).unwrap_or(false),
+    _ => false,
   }
 }
 
@@ -123,6 +150,9 @@ impl<G: Gates> Driver for Live<'_, G> {
   }
 
   fn act(&mut self, ready: Ready) -> anyhow::Result<Acted> {
+    if self.waited() {
+      return Ok(Acted::default());
+    }
     let taken = self.taken()?;
     match ready {
       Ready::Check | Ready::When => self.check(taken, false),
@@ -131,6 +161,12 @@ impl<G: Gates> Driver for Live<'_, G> {
   }
 
   fn answer(&mut self) -> anyhow::Result<Option<Acted>> {
+    while self.waited() {
+      if !matches!(self.decide()?, Decision::Stop(stop) if stop.agent() && !matches!(stop, Stop::Unmet(_))) {
+        self.decided = None;
+        return Ok(None);
+      }
+    }
     let (guard, saga, state) = self.taken()?;
     if state.unshown {
       self.gates.shows(self.name)?;
@@ -167,7 +203,7 @@ mod tests {
   use super::*;
   use crate::progression::machine::{Event, Progression};
   use crate::progression::run::{Mode, Run, Step};
-  use std::cell::RefCell;
+  use std::cell::{Cell, RefCell};
 
   const CHECK: &str = "{ gate = \"command_succeed\", run = \"true\" }";
   const REVIEW: &str = "{ gate = \"agent_review\" }";
@@ -190,6 +226,8 @@ mod tests {
     log: RefCell<Vec<String>>,
     passes: bool,
     just_paused: bool,
+    hooks: Cell<usize>,
+    changes: bool,
   }
 
   fn begun(check: &str) -> State {
@@ -205,6 +243,8 @@ mod tests {
         log: RefCell::new(Vec::new()),
         passes,
         just_paused: false,
+        hooks: Cell::new(0),
+        changes: false,
       }
     }
 
@@ -262,6 +302,16 @@ mod tests {
     }
     fn note(&self, events: Vec<String>) {
       self.log.borrow_mut().extend(events);
+    }
+    fn hooked(&self) -> bool {
+      self.hooks.get() > 0
+    }
+    fn wait_for_hook(&self) {
+      self.hooks.set(self.hooks.get() - 1);
+      self.log.borrow_mut().push(String::from("wait for the hook"));
+      if self.hooks.get() == 0 && self.changes {
+        *self.state.borrow_mut() = begun(self.check);
+      }
     }
     fn shows(&self, name: &str) -> anyhow::Result<()> {
       anyhow::ensure!(self.passes, "nobody reads {}", name);
@@ -326,6 +376,59 @@ mod tests {
     assert_eq!(acted.told, ["passed step 1"]);
     assert_eq!(acted.passed, ["reviewed 1. Write a (approved, 2 rounds)"]);
     assert_eq!(*second.log.borrow(), ["lock 1", "Findings answered on step 1", "review 1 0 open"]);
+  }
+
+  #[test]
+  fn a_review_waits_for_the_hook_without_the_lock_and_decides_anew() {
+    let fake = Fake::new(REVIEW, true);
+    fake.hooks.set(1);
+    let mut live = Live::new(&fake, "drive");
+    live.decide().unwrap();
+
+    assert_eq!(live.act(Ready::Review).unwrap(), Acted::default());
+    assert!(live.decided.is_none());
+    live.decide().unwrap();
+    live.act(Ready::Review).unwrap();
+
+    assert_eq!(*fake.log.borrow(), ["lock 1", "wait for the hook", "lock 2", "review 2 0 open"]);
+  }
+
+  #[test]
+  fn a_check_waits_for_no_hook() {
+    let fake = Fake::new(CHECK, true);
+    fake.hooks.set(1);
+    let mut live = Live::new(&fake, "drive");
+    live.decide().unwrap();
+
+    live.act(Ready::Check).unwrap();
+
+    assert_eq!(*fake.log.borrow(), ["lock 1", "check 1 false false"]);
+  }
+
+  #[test]
+  fn an_answer_waits_for_every_hook_and_still_counts_as_the_answer() {
+    let fake = Fake::rejected(REVIEW);
+    fake.hooks.set(2);
+    let mut live = Live::new(&fake, "drive");
+    live.decide().unwrap();
+
+    assert!(live.answer().unwrap().is_some());
+
+    let log = ["lock 1", "wait for the hook", "lock 2", "wait for the hook", "lock 3", "Findings answered on step 1", "review 3 0 open"];
+    assert_eq!(*fake.log.borrow(), log);
+  }
+
+  #[test]
+  fn an_answer_to_a_stop_that_is_gone_after_the_hook_starts_nothing_by_itself() {
+    let fake = Fake { changes: true, ..Fake::rejected(REVIEW) };
+    fake.hooks.set(1);
+    let mut live = Live::new(&fake, "drive");
+    live.decide().unwrap();
+
+    assert_eq!(live.answer().unwrap(), None);
+
+    assert!(live.decided.is_none());
+    assert_eq!(*fake.log.borrow(), ["lock 1", "wait for the hook", "lock 2"]);
   }
 
   #[test]

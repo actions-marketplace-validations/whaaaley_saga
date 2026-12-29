@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 pub(crate) const LOCAL_CONFIG: &str = ".saga/config.toml";
 pub(crate) const READ: &str = "hooks.read";
 pub(crate) const WRITE: &str = "hooks.write";
+pub(crate) const AFTER_READ: &str = "hooks.after_read";
+pub(crate) const AFTER_WRITE: &str = "hooks.after_write";
 pub(crate) const ISSUES: &str = "hooks.issues";
 pub(crate) const REMIND: &str = "hooks.remind";
 pub(crate) const READ_NAME: &str = "hooks.read.name";
 pub(crate) const WRITE_NAME: &str = "hooks.write.name";
-const COMMAND_KEYS: [&str; 4] = [READ, WRITE, ISSUES, REMIND];
-const HOOKS: [&str; 4] = ["read", "write", "issues", "remind"];
+const COMMAND_KEYS: [&str; 6] = [READ, WRITE, AFTER_READ, AFTER_WRITE, ISSUES, REMIND];
+const HOOKS: [&str; 6] = ["read", "write", "after_read", "after_write", "issues", "remind"];
 
 type Table = serde_json::Map<String, serde_json::Value>;
 type Failure = (PathBuf, std::io::Result<String>);
@@ -32,7 +34,7 @@ fn home() -> Option<PathBuf> {
   std::env::var_os("HOME").filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
-fn project() -> PathBuf {
+pub(crate) fn project() -> PathBuf {
   fs::canonicalize(".").unwrap_or_else(|_| PathBuf::from("."))
 }
 
@@ -84,7 +86,7 @@ fn flatten_hooks(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
       return Err(refused(shown, format!("saga.hooks.{} is not a hook", hook)));
     }
     let key = format!("hooks.{}", hook);
-    let nameless = [ISSUES, REMIND].contains(&key.as_str());
+    let nameless = [AFTER_READ, AFTER_WRITE, ISSUES, REMIND].contains(&key.as_str());
     let (command, name) = if nameless {
       (set.clone(), None)
     } else {

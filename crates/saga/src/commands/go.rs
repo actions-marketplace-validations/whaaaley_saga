@@ -3,7 +3,7 @@ use crate::commands::edit;
 use crate::format::saga::{Check, Saga};
 use crate::gates::drive::{Gates, Live, Manner};
 use crate::gates::outcome::Answer;
-use crate::gates::{attempt, build, check, outcome, review};
+use crate::gates::{after, attempt, build, check, outcome, review};
 use crate::output::message::{self, Block, Message};
 use crate::output::print::{self, Shown};
 use crate::output::{texts, warn};
@@ -243,6 +243,14 @@ impl Gates for Real {
 
   fn note(&self, events: Vec<String>) {
     history::record(&events);
+  }
+
+  fn hooked(&self) -> bool {
+    after::runs()
+  }
+
+  fn wait_for_hook(&self) {
+    after::wait();
   }
 
   fn shows(&self, name: &str) -> anyhow::Result<()> {
