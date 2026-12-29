@@ -2088,6 +2088,12 @@ mod past_a_question {
     String::from(line.rsplit_once('(').unwrap().1.trim_end_matches(')'))
   }
 
+  // How often the history says that step 1 waits for the user, each of which rings in the window.
+  fn questions(project: &Project) -> usize {
+    let history = fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap();
+    history.matches("Step 1 waits for the user").count()
+  }
+
   #[test]
   fn a_chapter_that_writes_no_needs_waits_behind_the_question() {
     let project = started(&[entry("show", None, USER), entry("next", None, RAN), entry("told", Some("\"next\""), RAN)]);
@@ -2187,6 +2193,49 @@ mod past_a_question {
 
     has(&note.text, "noted on step 1: make it blue\n");
     has(&project.saga(&["status", "--saga", "ship"]).text, "finding: 1. make it blue\n");
+  }
+
+  #[test]
+  fn a_reject_of_the_first_of_two_questions_is_shown_before_it_is_asked_again() {
+    for carried in [false, true] {
+      let project = started(&[entry("show", None, USER), entry("ask", Some(""), USER), entry("docs", None, RAN)]);
+      project.saga(&["go"]);
+      let (first, second) = (asked(&project), project.id("ship"));
+      project.saga(&["reject", "--id", &first, "make it blue"]);
+
+      let accept = project.saga(&["accept", "--id", &second]);
+      let after = project.status("ship");
+      let carried = carried.then(|| project.saga(&["go", "--saga", "ship", "--carry-on"]));
+      let go = project.saga(&["go"]);
+      let asked_once = questions(&project);
+      let again = project.saga(&["go"]);
+
+      has(&accept.text, "passed step 2\n");
+      assert_eq!((asked_once, questions(&project)), (1, 2));
+      let carried = carried.map(|ran| ran.text);
+      for shown in [&accept.text, &after, &go.text].into_iter().chain(&carried) {
+        has(shown, "Ship: stopped at step 1 of 3, round 2, for the agent\n");
+        has(shown, "finding: 1. make it blue\n");
+      }
+      assert_eq!(go.code, 2, "{}", go.text);
+      has(&again.text, "Ship: stopped at step 1 of 3, round 2, for the user\n");
+      assert_eq!(project.lines("runs.txt"), 0);
+    }
+  }
+
+  #[test]
+  fn an_accept_of_the_first_of_two_questions_counts_as_soon_as_the_second_is_accepted() {
+    let project = started(&[entry("show", None, USER), entry("ask", Some(""), USER), entry("docs", None, RAN)]);
+    project.saga(&["go"]);
+    let (first, second) = (asked(&project), project.id("ship"));
+    project.saga(&["accept", "--id", &first]);
+
+    let accept = project.saga(&["accept", "--id", &second]);
+
+    has(&accept.text, "passed step 2\npassed step 1\nShip: running step 3 of 3\n");
+    has(&project.saga(&["status", "--steps"]).text, "  passed  1. Work show\n  passed  2. Work ask\n  active  3. Work docs\n");
+    assert_eq!(questions(&project), 1);
+    has(&project.saga(&["go"]).text, "Ship: complete\n");
   }
 
   #[test]

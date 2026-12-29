@@ -468,7 +468,7 @@ needs = []
 
 - While a `user_review` step waits, the run goes on with the first later entry that writes a `needs` of its own whose entries have all passed. One that writes none waits, so a saga without `needs` runs as it always did.
 - The question stays open for the user the whole time, and the agent still has one step at a time. Its block names the question in a `meanwhile:` line.
-- An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
+- An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. A rejection taken up so is shown to the agent before the question is asked again. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
 - Only one question is passed at a time. A second one, a failed check, a rejected review, `saga stop` and the user's own stop all stop the run as ever.
 - Files may change while the user looks at them, so commit the work before the step that asks. `saga lint` warns when an entry would go on past a question before the commit that follows it.
 - `SAGA_STATE` goes by the entries' order in the file and by their needs, whichever ran first.

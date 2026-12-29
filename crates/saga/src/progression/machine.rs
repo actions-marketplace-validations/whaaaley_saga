@@ -86,7 +86,7 @@ fn moved(saga: &Saga, passed: Applied) -> Applied {
     return Applied { state, events, ..passed };
   }
   let (state, asks) = asked(saga, state);
-  events.extend(asks);
+  events.extend(asks.into_iter().filter(|_| state.reply.is_none()));
   Applied { state, events, ..passed }
 }
 
@@ -197,11 +197,17 @@ pub(crate) fn asked(saga: &Saga, state: State) -> (State, Vec<String>) {
   (stopped(state, failures, Stopped::SignOff), vec![event])
 }
 
+/// Takes up the reply the user gave while the saga went on. A rejection counts as findings nobody has read, so the next run shows it before it asks again.
+pub(crate) fn taken_up(saga: &Saga, state: &State) -> anyhow::Result<Option<Applied>> {
+  let Some(reply) = state.reply.clone() else { return Ok(None) };
+  let unshown = matches!(reply, Reply::Rejected { .. });
+  let state = State { reply: None, unshown, ..state.clone() };
+  Progression::new(saga, state).apply(Event::from(reply)).map(Some)
+}
+
 /// Past a question of the user: takes up the reply they gave while the saga went on, or else goes on with a chapter that needs nothing from it.
 pub(crate) fn past_question(saga: &Saga, state: &State) -> anyhow::Result<Option<Applied>> {
-  if let Some(reply) = state.reply.clone() {
-    let state = State { reply: None, ..state.clone() };
-    let mut applied = Progression::new(saga, state).apply(Event::from(reply))?;
+  if let Some(mut applied) = taken_up(saga, state)? {
     applied.events.extend(pause_event(saga, &applied.state));
     return Ok(Some(applied));
   }

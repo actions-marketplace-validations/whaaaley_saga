@@ -2,7 +2,7 @@ use crate::Outcome;
 use crate::commands::edit;
 use crate::output::message::{self, Message};
 use crate::output::print;
-use crate::progression::machine::{self, Event, Progression};
+use crate::progression::machine::{self, Applied, Decision, Event, Progression, Stop};
 use crate::progression::types::Reply;
 use crate::requests::question::{self, Question, Rejected};
 use crate::state::{history, signed, store};
@@ -40,12 +40,24 @@ fn answer(question: &Question, reply: Reply) -> anyhow::Result<()> {
   let name = question.name.as_str();
   edit::keep(name)?;
   let (saga, before) = store::load(name)?;
-  let applied = match question.aside {
+  let mut applied = match question.aside {
     true => machine::replied(&saga, before.clone(), reply),
     false => Progression::new(&saga, before.clone()).apply(Event::from(reply))?,
   };
   if let Some(index) = machine::passed_by(&saga, &before, &applied.state) {
     signed::keep(name, &saga, &applied.state, index);
+  }
+  if question::decision(&saga, &applied.state) == Decision::Stop(Stop::Asks)
+    && let Some(kept) = machine::taken_up(&saga, &applied.state)?
+  {
+    if let Some(index) = machine::passed_by(&saga, &applied.state, &kept.state) {
+      signed::keep(name, &saga, &kept.state, index);
+    }
+    applied = Applied {
+      state: kept.state,
+      line: [applied.line, kept.line].join("\n"),
+      events: applied.events.into_iter().chain(kept.events).collect(),
+    };
   }
   let paused = machine::pause_event(&saga, &applied.state).filter(|_| !before.paused && before.held.is_none());
   history::record(&applied.events.into_iter().chain(paused).collect::<Vec<_>>());
