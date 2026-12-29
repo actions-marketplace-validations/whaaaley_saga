@@ -96,7 +96,7 @@ Saga reads two files and no others:
 - Every started saga of a project reads the same merged settings.
 - A change to either file applies at the next command, needing no Accept. `saga status --inputs` lists both, each whether or not it exists, so the window watches each.
 - After its `state:` line, `saga start` prints one `config: <path>` line per config file it read, the global file first, and one `found: <path>` line per saga or chapter file read from the global folder, so the run shows where its settings came from.
-- Saga writes to a config file only in `saga init`, and only the reviewer you give it when none is set.
+- Saga writes to a config file only in `saga init`, and only the reviewer you give it when none is set. `saga init` also writes [`prompts.toml`](#prompts), once.
 - The window's saved tabs sit beside the global file in `tabs.toml`, as [What it remembers](window.md#what-it-remembers) states, so `config.toml` holds only settings.
 
 ### How the places combine
@@ -199,6 +199,60 @@ Each reads one JSON line:
 - It is stopped after 10 minutes, and when its saga is ended or started again.
 - It changes no step. When it fails or runs out of time, the saga's log gets one line, such as `saga.hooks.after_read failed after step 12: exited 1: <the first line it printed on standard error>`.
 - Without it nothing changes.
+
+## Prompts
+
+Every word saga sends an agent stands in one file, `prompts.toml` beside the global `config.toml`. `saga init` writes it once, and from then on it is yours: saga adds nothing to it, never changes it and keeps no copy to fall back on.
+
+```toml
+[reviewer]
+brief = '''
+Review step {step} of the saga {saga} in {project}: {prompt}
+
+Settled decisions the work follows:
+{decisions}
+
+End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when nothing is wrong
+'''
+```
+
+- A name in braces is a place, which saga fills with a fact.
+- Blank lines divide a text into paragraphs. A paragraph with a place saga has nothing for is left out with the blank lines after it, such as the decisions of a project that has none.
+- A paragraph with `{id}` always stays, since saga could not read an answer without the id. A place with nothing to say is empty there.
+- Saga does nothing else to a text, so all other blank lines and spaces reach the agent. A fact goes in as it is, once, without the line end after it: braces and blank lines in a step's prompt stay what they are.
+
+| Entry | Who reads it, and when | Its places |
+| --- | --- | --- |
+| `reviewer.brief` | the reviewer, as each review starts | `{step}`, `{saga}`, `{project}`, `{prompt}`, `{changes}`, `{for_the_user}`, `{points}`, `{decisions}`, `{id}` |
+| `reviewer.for_the_user` | goes into `{for_the_user}` on a `user_review` step, with `approve_for_me` set | none |
+| `reviewer.no_verdict` | the reviewer, when saga could not read its reply | `{brief}` |
+| `reviewer.quote_not_found` | the reviewer, when quoted lines are not in the file | `{findings}`, `{brief}` |
+| `reviewer.points_missing` | the reviewer, when it left points without an answer | `{missing}`, `{brief}` |
+| `builder.brief` | the builder, as each build starts | `{step}`, `{saga}`, `{prompt}`, `{chapter}`, `{check}`, `{failed}`, `{decisions}`, `{findings}` |
+| `agent.rule`, and `hint` and `next` in `agent.<stop>` | the working agent, under what a command prints, as [The hint block](commands.md#the-hint-block) states | `{go}`, `{name}` |
+| `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
+
+`{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again.
+
+A step writes a brief of its own with `reviewer_brief` or `builder_brief`, as [A brief of its own](sagas.md#a-brief-of-its-own) states.
+
+[`saga status --brief`](commands.md#what-a-step-will-send) prints what the current step will send, before it is sent.
+
+### When the wording is missing
+
+A review or build whose text saga can't find or use never starts. The command exits 2, the step stays where it is, no failure is counted and nobody is asked. Once the file is right, `saga go` goes on.
+
+| What is wrong | It prints |
+| --- | --- |
+| there is no file | `no <path>: run saga init, which writes it` |
+| an entry is missing | `<path> has no <entry>` |
+| the file is not valid TOML | `cannot read <path>: <reason>` |
+| saga knows no such entry | `cannot read <path>: <entry> is not an entry saga knows` |
+| an entry is not a text | `cannot read <path>: <entry> is not a text` |
+| a text names a place its entry doesn't have | `cannot read <path>: <entry> uses {<name>}, and takes <names>` |
+| `reviewer.brief` has no `{id}` | `<path>: reviewer.brief has no {id}, so saga could not read the reviewer's answer` |
+
+The lines under a stop start nobody, so a command goes on without them and prints that reason as its `hint:` line.
 
 ## Chapter kinds
 

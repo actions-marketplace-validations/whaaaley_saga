@@ -1,8 +1,9 @@
 use crate::commands::{accept, costs, go, init, issues, registry, remind, scores, start, status, stop, watch, window, worked};
 use crate::format::lint;
 use crate::gates::{end, restore};
-use crate::output::texts::{IN_CHECK, REFUSED_HINT};
+use crate::output::texts::IN_CHECK;
 use crate::output::warn::WARNINGS;
+use crate::output::wording::Said;
 use crate::output::{print, warn};
 use crate::requests::question;
 use crate::state::store;
@@ -80,6 +81,7 @@ mod output {
   pub(crate) mod print;
   pub(crate) mod texts;
   pub(crate) mod warn;
+  pub(crate) mod wording;
 }
 mod progression {
   mod answers;
@@ -102,7 +104,7 @@ mod state {
   pub(crate) mod store;
 }
 
-const FORMS: [&str; 26] = [
+const FORMS: [&str; 27] = [
   "--version",
   "init",
   "lint <saga>",
@@ -121,6 +123,7 @@ const FORMS: [&str; 26] = [
   "status [--saga <name>] --marks",
   "status --saga <name> --screens <n>",
   "status --saga <name> --tokens",
+  "status [--saga <name>] --brief",
   "status [--saga <name>] --costs",
   "status --scores",
   "status --preview [--marks | --inputs] <saga>",
@@ -174,7 +177,7 @@ fn main() {
     Err(error) => {
       eprintln!("saga: {:#}", error);
       if !is_read {
-        for line in print::hint_lines(REFUSED_HINT) {
+        for line in print::hint_lines(Said::Refused) {
           eprintln!("{}", line);
         }
       }
@@ -249,6 +252,7 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["status", "--costs"] => chosen.map_or_else(costs::everything, |name| costs::saga(&name)),
     ["status", "--scores"] if bare => scores::scores(),
     ["status", "--tokens"] if !bare => status::status(chosen, status::View::Tokens),
+    ["status", "--brief"] => status::brief(chosen),
     ["status", "--events-after", cursor] => status::events(chosen, cursor),
     ["status", "--inputs"] => status::inputs(chosen),
     ["status", "--features"] if bare => features::list(),

@@ -1,18 +1,17 @@
 use crate::features;
 use crate::format::include::folder_of;
-use crate::format::saga::{Chapter, Check, Saga};
-use crate::gates::check::{Launched, OUTPUT_GRACE, Printed, RELEASE};
+use crate::format::saga::{Check, Saga};
+use crate::gates::check::{Launched, OUTPUT_GRACE, Printed};
 use crate::gates::findings::last_words;
 use crate::gates::outcome::Answer;
 use crate::gates::{after, check, keys, review, router};
-use crate::output::message::{self, BuildBrief, Message};
+use crate::output::wording::{self, Sent};
 use crate::progression::machine;
 use crate::progression::types::{Attempt, Gate, State};
 use crate::state::agents::Log;
 use crate::state::{runners, store};
 use anyhow::Context;
 use lib::process;
-use std::io::Write;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
@@ -24,23 +23,42 @@ pub(crate) fn builder_of(path: &Path, read: &std::io::Result<String>) -> anyhow:
   review::hook_of(path, read, crate::config::WRITE)?.ok_or_else(|| anyhow::anyhow!("no write hook set: add saga.hooks.write to {}", path.display()))
 }
 
-pub(crate) fn brief(saga: &Saga, at: usize, working: &Chapter, failed: Option<&str>, fixed: &[String]) -> String {
+/// How much of a failed check's output the builder is given.
+const SHOWN_LINES: usize = 40;
+
+/// What the builder of the step under way is sent.
+pub(crate) fn brief(saga: &Saga, state: &State) -> anyhow::Result<Sent> {
+  let at = state.at(saga);
+  let chapter = &saga.chapter[at];
+  let working = state.fixing().map_or(chapter, |index| &chapter.steps[index]);
+  let wording = wording::load()?.builder(working.texts.builder_brief.as_ref())?;
   let entry = saga.entries.iter().find(|entry| entry.first <= at && at < entry.first + entry.count);
-  message::text(&Message::BuildBrief(BuildBrief {
-    step: at + 1,
-    saga: saga.name.clone(),
-    prompt: working.prompt.clone(),
-    chapter: entry.and_then(|entry| entry.group.clone()),
-    check: router::describe(&working.check, false),
-    failed: failed.map(String::from),
-    decisions: std::fs::read_to_string(".saga/decisions.md").ok().map(|decisions| decisions.lines().map(String::from).collect()),
-    fixes: fixed.to_vec(),
-  }))
+  let open = state.findings().iter().enumerate().filter(|(_, finding)| state.fixing().is_some() && !finding.answered);
+  let findings: Vec<String> = open.map(|(index, finding)| format!("{}. {}", index + 1, finding.text)).collect();
+  let facts = [
+    ("step", (at + 1).to_string()),
+    ("saga", saga.name.clone()),
+    ("prompt", working.prompt.clone()),
+    ("chapter", entry.and_then(|entry| entry.group.clone()).unwrap_or_default()),
+    ("check", router::describe(&working.check, false)),
+    ("failed", state.failed().map(last_shown).unwrap_or_default()),
+    ("decisions", std::fs::read_to_string(review::DECISIONS).unwrap_or_default()),
+    ("findings", findings.join("\n")),
+  ];
+  Ok(wording.filled(&facts.each_ref().map(|(place, fact)| (*place, fact.as_str()))))
+}
+
+/// The reason of a failure with the last lines printed under it.
+fn last_shown(why: &str) -> String {
+  let (reason, printed) = why.split_once('\n').unwrap_or((why, ""));
+  let printed: Vec<&str> = printed.lines().collect();
+  let last = &printed[printed.len().saturating_sub(SHOWN_LINES)..];
+  std::iter::once(reason).chain(last.iter().copied()).collect::<Vec<_>>().join("\n")
 }
 
 pub(crate) struct Prepared {
   builder: review::Hook,
-  brief: String,
+  brief: Sent,
   step: usize,
   counted: Option<(String, usize, usize)>,
   title: String,
@@ -55,9 +73,7 @@ pub(crate) fn prepare(saga: &Saga, state: &State) -> anyhow::Result<Option<Prepa
   }
   let (path, read) = crate::config::load();
   let builder = builder_of(&path, &read)?;
-  let numbered = state.findings().iter().enumerate().filter(|(_, finding)| state.fixing().is_some() && !finding.answered);
-  let fixed: Vec<String> = numbered.map(|(index, finding)| format!("{}. {}", index + 1, finding.text)).collect();
-  let brief = brief(saga, state.at(saga), working, state.failed(), &fixed);
+  let brief = brief(saga, state)?;
   let prepared = Prepared {
     builder,
     brief,
@@ -77,7 +93,7 @@ pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launche
   let pid = launched.pid();
   let log = Log::begin(name, "builder", prepared.step, &prepared.title, None, prepared.counted.clone(), false).named(prepared.builder.name);
   let moved = format!("step {} changed while the builder ran", prepared.step);
-  let answer = match run_builder(&prepared.builder.command, prepared.brief, name, &hash, &log) {
+  let answer = match run_builder(&prepared.builder.command, &prepared.brief, name, &hash, &log) {
     Ok(Built::Exited { failed }) => {
       let guard = store::lock()?;
       let checking = store::read_state(name).ok().and_then(|now| machine::with_phase(now, &hash, Gate::Check, pid.and_then(process::identity)));
@@ -141,7 +157,7 @@ fn lock_without_hook() -> anyhow::Result<std::fs::File> {
   }
 }
 
-fn run_builder(builder: &str, brief: String, name: &str, hash: &str, log: &Log) -> anyhow::Result<Built> {
+fn run_builder(builder: &str, brief: &Sent, name: &str, hash: &str, log: &Log) -> anyhow::Result<Built> {
   let folder = std::env::current_dir().map_err(anyhow::Error::from)?.join(".saga/build").join(name);
   std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
   let build_dir = format!("{}/", folder.display());
@@ -170,9 +186,7 @@ fn run_builder(builder: &str, brief: String, name: &str, hash: &str, log: &Log) 
     runners::record_runner(name, identity)?;
   }
   drop(guard);
-  if let Some(mut input) = child.stdin.take() {
-    std::thread::spawn(move || input.write_all(&[RELEASE, brief.as_bytes()].concat()));
-  }
+  brief.hand(&mut child, true);
   let waited = lib::spawn::wait(&mut child, BUILD_TIMEOUT, Duration::from_millis(100));
   lib::spawn::drain(readers, OUTPUT_GRACE);
   Ok(built(waited.ok().map(|waited| waited.exit), &check::take(&printed), &check::take(&errors)))

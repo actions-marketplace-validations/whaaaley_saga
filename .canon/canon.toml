@@ -8,9 +8,19 @@ uses = [".canon-shared/owner.toml", ".canon-shared/rust.toml", ".canon-shared/sh
 # The rules file
 
 [patterns.saga-states-the-work-and-calls-a-hook]
-regex = '--(model|effort|agent)[^-\w]|"(model|effort|agents|brief|goal)"'
+regex = '--(model|effort|agent)[^-\w]|"(model|effort|agents|goal)"'
 hits = ["words.position(|word| word == \"--model\")\n", "tools.get(\"agents\")\n"]
 misses = ["such as via claude --read-only): \"\n", "tools.get(\"hooks\")\n"]
+
+[patterns.only-the-wording-module-hands-text-to-a-hook]
+regex = 'stdin\.take\(\)|\bSent\(|\bWording(\(|::)|\bWording>*\s*= |::<[^>\n]*\bWording\b'
+hits = ["  if let Some(mut input) = child.stdin.take() {\n", "  Sent(String::from(\"Read it\"))\n", "  let wording: Wording = toml::Value::from(\"Read it\").try_into().unwrap();\n", "  text.try_into::<Wording>()\n", "  Wording::deserialize(text)\n"]
+misses = ["  brief.hand(&mut child, true);\n", "  let sent = wording.filled(&facts);\n", "  pub(crate) next: Option<Wording>,\n"]
+
+[patterns.tells-an-agent-what-to-do]
+regex = '"[^"\n]*\b([Rr]esend|[Pp]rove each|[Jj]udge only|never loosen|then stop|then run saga go|fix (each|what)|[Yy]our reply|[Rr]ead what|you (should|must)|(show|tell) the user)\b'
+hits = ["\"fix what failed, then run saga go\"", "\"Your reply did not end with\"", "\"Read what changed in {}\""]
+misses = ["\"no write hook set: add saga.hooks.write to {}\"", "\"{} waits for the user: sign-off\""]
 
 [patterns.rules-sit-under-a-category-comment]
 regex = '\A[^#]*\[\[rule\]\]'
@@ -93,9 +103,9 @@ hits = ["  active: Vec<usize>,\n"]
 misses = ["  active: Option<usize>,\n"]
 
 [patterns.exit-codes-hint-and-next]
-regex = 'let mut lines = vec!\[String::new\(\), format!\("hint: \{\}", guide\.hint\), String::from\(RULE_LINE\)\];\s*lines\.extend\(guide\.next\.iter\(\)\.map\(\|next\| format!\("next: \{\}", next\)\)\);'
-hits = ["  let mut lines = vec![String::new(), format!(\"hint: {}\", guide.hint), String::from(RULE_LINE)];\n  lines.extend(guide.next.iter().map(|next| format!(\"next: {}\", next)));\n"]
-misses = ["  let mut lines = vec![String::new(), format!(\"hint: {}\", guide.hint), String::from(RULE_LINE)];\n  lines.push(next);\n"]
+regex = 'let lines = \[\("hint", hint\), \("rule", rule\), \("next", next\)\];'
+hits = ["      let lines = [(\"hint\", hint), (\"rule\", rule), (\"next\", next)];\n"]
+misses = ["      let lines = [(\"next\", next), (\"hint\", hint)];\n"]
 
 [patterns.a-cargo-workspace]
 regex = '^\[package\]'
@@ -757,7 +767,7 @@ Modeled on canon's rule of the same name.
 title = "Output that directs the agent"
 paths = ["crates/saga/src/output/message.rs"]
 claims = [
-  { op = "contains", value = "lines.extend(guide.next.iter().map(|next| format!(\"next: {}\", next)));" },
+  { op = "matches", pattern = "exit-codes-hint-and-next" },
 ]
 why = """
 Every printed step ends with a `next:` line naming the agent's next action, so a hook handing that output to the agent tells it what to do rather than only what state it is in.
@@ -1250,10 +1260,37 @@ claims = [
   { op = "contains", value = "saga.hooks.write to {}" },
 ]
 why = """
-Saga says what to do, calls a hook, and checks the result. It has two hooks for agents, read and write, each one command, and one prompt for each step.
+Saga says what to do, calls a hook, and checks the result. It has two hooks for agents, read and write, each one command, and one prompt for each step. The words around that prompt stand in prompts.toml.
 Which agent runs, on which model and at which effort, is the user's choice, made inside that command, so saga never reads a command to find it.
-It rejects named agents, lists of reviewers, a prompt kept in another file, and an agent, a model or an effort as a key of a step or of the config.
+It rejects named agents, lists of reviewers, and an agent, a model or an effort as a key of a step or of the config. A step's own reviewer_brief or builder_brief is allowed since 2026-12-29: it replaces the text of prompts.toml and adds nothing to a text of saga's.
 Decided on 2026-12-24.
+"""
+
+[[rule]]
+title = "Every word an agent is sent stands in a toml"
+paths = ["crates/saga/src/**"]
+claims = [
+  { op = "not matches", pattern = "tells-an-agent-what-to-do" },
+]
+why = """
+A saga exists so that its user can configure it, so saga has no say in what an agent is told. Every brief, follow-up, reminder, hint, rule and next line comes from prompts.toml or the saga file, which the user can read and change.
+Saga fills facts into named places and leaves out a paragraph it has no fact for. It adds no word of its own and knows no text to fall back on: when the wording is missing it names the entry and starts no agent.
+An error message about a refused command, a state and a result are saga's own words, since they say what is and not how to work.
+The test module the_wording in crates/saga/tests/stop_and_go.rs compares what each hook reads with the toml, byte for byte.
+It rejects instructions held in the code, a default text used in silence, and a step's text that is only added to saga's own.
+Decided on 2026-12-29.
+"""
+
+[[rule]]
+title = "One way hands a text to a hook"
+paths = ["crates/saga/src/**", "!crates/saga/src/output/wording.rs", "!crates/saga/src/gates/check.rs", "!crates/saga/src/gates/changes.rs"]
+claims = [
+  { op = "not matches", pattern = "only-the-wording-module-hands-text-to-a-hook" },
+]
+why = """
+Sent is the one type a hook's standard input takes. It is made from a Wording, and only reading a toml makes a Wording, so an instruction written in the code has no way to an agent.
+The two other files write to a check's own shell and to git, and to no agent.
+Decided on 2026-12-29.
 """
 
 [[rule]]

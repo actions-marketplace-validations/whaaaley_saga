@@ -328,9 +328,11 @@ To approve edits to certain files, such as a saga's own TOML, [set up countersig
 
 ```
 saga init                        asks for your reviewer command, saves it for every project,
+                                 writes the words agents are sent, for you to change,
                                  and shows the stop hook to set
 saga start <saga>                starts the project's saga at step 1, and refuses a second one
 saga status                      prints the step each saga is at
+saga status --brief              prints what the current step will send its agent
 saga status --costs              lists what costs the most time, tokens, CPU and memory,
                                  across all your projects
 saga go                          runs every gate it can, until one needs the agent or you

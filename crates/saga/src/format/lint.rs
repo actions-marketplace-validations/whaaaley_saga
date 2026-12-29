@@ -3,6 +3,7 @@ use crate::commands::status;
 use crate::format::include;
 use crate::format::saga::{Chapter, Check, Saga};
 use crate::output::print;
+use crate::output::wording::Said;
 use crate::progression::machine;
 use crate::state::store;
 
@@ -25,7 +26,7 @@ pub(crate) fn lint(name: &str) -> Outcome {
     1
   };
   warnings.extend(errors.into_iter().map(|error| format!("error: {}", error).replace('\n', " ")));
-  warnings.extend(print::hint_lines("saga lint names checks an empty or untouched file would pass; strengthen each in the saga file before starting it"));
+  warnings.extend(print::hint_lines(Said::Lint));
   print::print_lines(warnings);
   Ok(code)
 }

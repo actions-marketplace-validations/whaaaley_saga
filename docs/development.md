@@ -62,7 +62,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/saga/src/requests/` | the user's requests and the saga's hash |
 | `crates/saga/src/gates/` | the gates: command checks, reviews, builds and outcomes |
 | `crates/saga/src/state/` | the state: its types, its store, progression through the steps, the runner record and the history log |
-| `crates/saga/src/output/` | what commands print: the step, its hints and warnings |
+| `crates/saga/src/output/` | what commands print, and in `wording.rs` the one way from `prompts.toml` to an agent |
 | `crates/saga_window/src/` | the window, built as `saga-window`, with its reusable pieces in `crates/saga_window/src/components/` |
 | `crates/saga_window/src/preview/` | the window preview, built as `saga-window-preview` from `window_preview.rs`: its component list, each component's states, and the made-up sagas they draw |
 | `crates/saga_format/src/` | the facts both binaries read about files on disk: the project registry's path and the saga format version |

@@ -10,7 +10,7 @@ pub(crate) use crate::progression::next::{Decision, Ready, Stop};
 use crate::progression::passing;
 use crate::progression::point;
 use crate::progression::progress;
-pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, why_skipped, with_attempt, with_phase, without_attempt};
+pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, stands_in, why_skipped, with_attempt, with_phase, without_attempt};
 use crate::progression::types::{Active, Aside, Attempt, Reply, State, Stopped};
 use crate::requests::question;
 

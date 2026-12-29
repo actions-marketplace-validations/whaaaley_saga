@@ -156,15 +156,12 @@ Each mistake exits 2 at any command reading the saga config.
 
 ### The brief
 
-The reviewer reads its brief on standard input. Saga writes it in this order:
+The reviewer reads its brief on standard input. It is `reviewer.brief` of [`prompts.toml`](config.md#prompts), or the step's own `reviewer_brief`, with saga's facts in its places. Saga adds no word to it.
 
-1. a line naming the step, the saga and the project, then the step's `prompt`;
-2. which files hold the changes, or that the reviewer finds them in the working tree when there are none, what a finding holds and what each level means, then the points to answer when the step lists `answers`;
-3. the settled decisions, how to answer, and the last line, `unlock id: <id>`.
+A reply can be read only with the unlock id, so a brief without `{id}` starts no reviewer. Everything else, where to look, how to judge and what an answer looks like, is the text's, and yours to change.
+When the review rejects, saga gives the findings to the working agent, so the brief says nothing to that agent.
 
-So a review step's `prompt` says what to read and how to judge it, and saga adds the rest. When the review rejects, saga gives the findings to the working agent, so the prompt says nothing to that agent.
-
-The brief names no place to start reading, such as `git diff --stat`. Three reviews of one passed step's brief in fresh sessions with such a line took a median of 90,197 input tokens, new and cached together, against 67,400 for three without it, so it was left out.
+The text `saga init` writes names no place to start reading, such as `git diff --stat`. Three reviews of one passed step's brief in fresh sessions with such a line took a median of 90,197 input tokens, new and cached together, against 67,400 for three without it, so it was left out.
 
 ### The changes file
 
@@ -200,7 +197,7 @@ The reviewer prints its reply on standard output and ends it with one JSON line,
 
 Anything else is no answer: text, a code fence after the JSON line, a JSON line that does not parse, one naming another id, a verdict, level or harm saga does not know, a missing key or an extra one, or a finding with a blank part. Saga then asks once more:
 
-- It runs the same `hooks.read` command again, and standard input says the reply could not be read, then holds the whole brief again with the same id. So a reviewer that remembers nothing can answer as well as one that resumes its session. Saga reads that reply's last line the same way.
+- It runs the same `hooks.read` command again with `reviewer.no_verdict` on standard input, which holds the whole brief again with the same id. So a reviewer that remembers nothing can answer as well as one that resumes its session. Saga reads that reply's last line the same way.
 - Only when the follow-up also gives no answer, or `REVIEW_TIMEOUT`, in `crates/saga/src/gates/check.rs`, passes first, does saga present `escalate` with `the reviewer gave no answer`.
 - When that last run also exited with a failure, the reviewer itself broke, and the reason says so: `the reviewer failed: <line>`. `<line>` is the last thing it printed, such as `There's an issue with the selected model`, or the last line of its standard error when it printed nothing else, or `it printed nothing`. Blank lines and lines that open with `{` are passed over. The window's log shows the same reason.
 
@@ -229,7 +226,7 @@ The brief lists the points, and the reviewer's JSON line answers each one, also 
 An answer is complete once every point the step lists has both `checked` and `found`, neither of them blank. Saga sees that they are there, not that they are true.
 When a point has no such answer, saga asks again:
 
-1. It runs the same `hooks.read` command again. Standard input names only the points still missing, and the brief under it lists only those.
+1. It runs the same `hooks.read` command again. Standard input is `reviewer.points_missing`, which names only the points still missing, as does the brief in it.
 2. What the reviewer answered before is kept, so the next reply needs only the missing points. The findings of every reply count together: an `approve` that follows a `reject` drops none of them.
 3. It repeats this until every point has an answer. Then the verdict counts, a `reject` with its findings and an `approve` as a pass.
 4. After `ANSWER_CAP` follow-ups, set in `crates/saga/src/gates/points.rs`, saga stops asking. The step is [stuck](commands.md#stuck-steps) with `no answer to <points>`, and the findings so far after it, which the agent tells the user. It never passes.
@@ -282,7 +279,7 @@ A reviewer shows its evidence, so a finding that cites a line that is not there,
 | `medium` | some case misbehaves or misleads, or a promised test or document is missing |
 | `low` | nobody using it would notice: wording, style or tidiness |
 
-- The brief states these tables in a few lines, so every reviewer learns them from saga. It says that a finding about something missing quotes the lines where it belongs and is `likely` at most.
+- The reviewer learns these words from the brief in [`prompts.toml`](config.md#prompts). Saga itself reads only the six keys and the values in the two tables.
 - Saga writes a finding as one line wherever it shows one, `<harm> harm, <level>: <at>: <problem> (rule: <rule>)`, a newline inside a part joined into a space. The harm and level come first, in saga's own words, so a reader finds them whatever the reviewer wrote.
 - Saga orders the findings that stand by harm, `high` first and `low` last, and keeps the reviewer's order within each. Numbers follow that order.
 - Skipped findings are listed in the order saga set them aside: the `doubtful` ones, then those whose quote was not found, each group by harm the same way.
@@ -294,7 +291,7 @@ Only findings that stand reach the agent. Saga decides on each in this order:
 
 1. A `doubtful` one is skipped, its reason `doubtful`.
 2. Saga looks for the quoted lines in the file `at` names: the same lines in the same order, one after the other. It compares each without the spaces at its start and end, and passes over blank lines on both sides. The line number is not compared, since it may be off.
-3. A quote it cannot find sends the review back to the same reviewer, by the same `hooks.read` command, with a follow-up naming each such finding. The answer to it replaces the first one whole.
+3. A quote it cannot find sends the review back to the same reviewer, by the same `hooks.read` command, with `reviewer.quote_not_found` naming each such finding. The answer to it replaces the first one whole.
 4. A finding whose quote is still not found is skipped, its reason `the quoted lines are not in <file>`. When the follow-up gives no answer, the first answer counts and its findings with no quote found are skipped so.
 5. Every other one stands, `certain` or `likely`. The level goes with it, so the agent knows which to look at twice.
 
@@ -317,9 +314,9 @@ hooks.write = 'opencode run "$(cat)"'
 
 - A run reaching the step, or on a running fix of one, hands it to the `hooks.write` command before running its check, so the working agent never writes that step's code itself.
 - The command runs through `sh -c` in the project folder with `SAGA_BUILD_DIR` set to `.saga/build/<saga>/`. Saga creates that folder and clears it whenever the saga starts over, so a builder keeps its own session there as a reviewer does in `SAGA_REVIEW_DIR`.
-- The builder reads its brief on standard input: the step's prompt, its chapter's label when it has one, its check as the `check:` line words it, and each line of `.saga/decisions.md` when that file exists.
-- After a failed build it also reads `Its last build failed: <reason>`, the reason of that stop with the last 40 lines under it, or `builder timed out`. The first build of a step or of a fix doesn't, also when a `when` or another check of that step failed before.
-- A builder briefed on a fix step also reads that fix's findings under `Findings to fix:`, one `<k>. <finding>` per open finding of the review the fix answers.
+- The builder reads its brief on standard input: `builder.brief` of [`prompts.toml`](config.md#prompts), with these facts in it: the step's prompt, its chapter's label when it has one, its check as the `check:` line words it, and `.saga/decisions.md` when that file exists.
+- After a failed build `{failed}` holds the reason of that stop with the last 40 lines under it, or `builder timed out`. The first build of a step or of a fix doesn't, also when a `when` or another check of that step failed before.
+- On a fix step `{findings}` holds one `<k>. <finding>` per open finding of the review the fix answers.
 - While it runs, `saga status` prints `running: build` for the step, and every command that would change its entry exits 2 with `a build of step <n> is running; wait for it to finish`, as a running check refuses.
 
 The check alone decides:

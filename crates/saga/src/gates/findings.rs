@@ -383,7 +383,7 @@ mod tests {
 
   #[test]
   fn the_lines_the_brief_teaches_are_the_ones_read() {
-    let taught = crate::output::message::verdict_instruction("k1", &[]);
+    let taught = crate::output::wording::STARTER.replace("{id}", "k1");
     let approve = "{\"verdict\": \"approve\", \"id\": \"k1\"}";
     let from = taught.find("{\"verdict\": \"reject\"").unwrap();
     let to = taught[from..].find("]}").unwrap() + from + 2;

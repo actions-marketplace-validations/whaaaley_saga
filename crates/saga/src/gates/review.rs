@@ -1,12 +1,12 @@
 use crate::features;
 use crate::format::saga::{Check, Saga};
 use crate::gates;
-use crate::gates::check::{OUTPUT_GRACE, RELEASE, REVIEW_TIMEOUT};
+use crate::gates::check::{OUTPUT_GRACE, REVIEW_TIMEOUT};
 use crate::gates::findings;
 use crate::gates::outcome::Answer;
-use crate::gates::points::{self, Hearing, Next};
+use crate::gates::points::{self, Again, Hearing, Next};
 use crate::gates::{changes, keys, placeholders};
-use crate::output::message::{self, Message, ReviewBrief};
+use crate::output::wording::{self, Reviewer, Sent};
 use crate::progression::machine;
 use crate::progression::types::{Attempt, Gate, Judged, Receipt, Skipped, State, Vote};
 use crate::requests::request;
@@ -29,6 +29,7 @@ pub(crate) struct Reviewed {
 
 pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed> {
   let at = state.at(saga);
+  let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
   let settled = settled()?;
   let (config_path, config_read) = crate::config::load();
   let by_user = saga.chapter[at].by_user;
@@ -52,7 +53,7 @@ pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> 
   };
   let log = run_log(&job);
   let lease = take_driver_lease(name)?;
-  let brief = brief(saga, job.number, &job.id, &settled, &changes::write(name)?);
+  let brief = Brief::of(saga, job.number, &job.id, (settled, &changes::write(name)?), wording);
   let launched = launch(&reviewer.command, &session, &log, &output_path(name)?)?;
   let state = store::with_checkpoint(name, machine::review_begun(state))?;
   let runner = lib::process::identity(launched.0.id());
@@ -108,14 +109,14 @@ fn run_log(job: &Reviewing) -> Log {
   Log::begin(job.name, agents::REVIEWER, job.number, job.title, Some(&job.id), job.counted.clone(), false).named(job.reviewer.name.clone())
 }
 
-fn run_reviewer(job: &Reviewing, mut brief: ReviewBrief, started: u64, mut log: Log, launched: Launched) -> anyhow::Result<()> {
+fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, launched: Launched) -> anyhow::Result<()> {
   let (mut child, mut gathered, mut at_end, mut readers) = launched;
   let mut exited_at: Option<u64> = None;
   let watch = lib::spawn::Watch::new(started, REVIEW_TIMEOUT, OUTPUT_GRACE);
   let mut output_ended = false;
   let mut failed = false;
   let mut hearing = Hearing::of(brief.points.clone());
-  release(&mut child, &message::text(&Message::ReviewBrief(brief.clone())));
+  brief.sent().hand(&mut child, true);
   let vote = loop {
     let exited = watch.newly_exited(exited_at, &child);
     let late = !exited && exited_at.is_none() && watch.stop_if_timed_out(&child);
@@ -142,8 +143,7 @@ fn run_reviewer(job: &Reviewing, mut brief: ReviewBrief, started: u64, mut log: 
       (child, gathered, at_end, readers) = launch(&job.reviewer.command, job.session, &log, &output_path(job.name)?)?;
       renew_runner(job, &mut child, &hearing)?;
       brief.points = hearing.missing();
-      let again = message::text(&Message::ReviewBrief(brief.clone()));
-      release(&mut child, &format!("{}\n\n{}", message::text(&follow_up).trim_end(), again));
+      brief.again(&follow_up).hand(&mut child, true);
       exited_at = None;
       output_ended = false;
       continue;
@@ -161,11 +161,6 @@ fn run_reviewer(job: &Reviewing, mut brief: ReviewBrief, started: u64, mut log: 
 
 fn printed(gathered: &std::sync::Mutex<Vec<u8>>) -> String {
   gathered.lock().map(|held| String::from_utf8_lossy(&held).into_owned()).unwrap_or_default()
-}
-
-fn release(child: &mut std::process::Child, brief: &str) {
-  use std::io::Write;
-  let _ = child.stdin.take().map(|mut released| released.write_all(&[RELEASE, brief.as_bytes()].concat()));
 }
 
 fn note_skipped(log: &Log, skipped: &[Skipped]) {
@@ -397,36 +392,83 @@ pub(crate) fn whole_number(path: &Path, tools: &serde_json::Map<String, serde_js
   tools.get(key).map(|set| set.as_u64().filter(|number| *number >= 1).with_context(refusal)).transpose()
 }
 
-const DECISIONS: &str = ".saga/decisions.md";
+pub(crate) const DECISIONS: &str = ".saga/decisions.md";
 
-fn settled() -> anyhow::Result<Vec<String>> {
-  let mut lines = Vec::new();
-  if Path::new(DECISIONS).exists() {
-    let decisions = fs::read_to_string(DECISIONS).with_context(|| format!("cannot read {}", DECISIONS))?;
-    lines.push(String::from("Settled decisions the work follows:"));
-    lines.extend(decisions.lines().map(String::from));
+fn settled() -> anyhow::Result<String> {
+  if !Path::new(DECISIONS).exists() {
+    return Ok(String::new());
   }
-  Ok(lines)
+  fs::read_to_string(DECISIONS).with_context(|| format!("cannot read {}", DECISIONS))
 }
 
 fn project_folder() -> String {
   fs::canonicalize(".").map(|path| path.display().to_string()).unwrap_or_default()
 }
 
-pub(crate) fn brief(saga: &Saga, number: usize, id: &str, settled: &[String], changes: &[String]) -> ReviewBrief {
-  let step = &saga.chapter[number - 1];
-  let prompt = if step.by_user { format!("{}\n{}", step.prompt, message::FOR_THE_USER) } else { step.prompt.clone() };
-  let points = if let Check::Verdict { answers } = &step.check { answers.clone() } else { Vec::new() };
-  ReviewBrief {
-    step: number,
-    saga: saga.name.clone(),
-    project: project_folder(),
-    prompt,
-    changes: changes.to_vec(),
-    settled: settled.to_vec(),
-    points,
-    id: String::from(id),
+/// The facts of one review and the wording they go into.
+struct Brief {
+  step: usize,
+  saga: String,
+  prompt: String,
+  changes: String,
+  by_user: bool,
+  decisions: String,
+  points: Vec<String>,
+  id: String,
+  wording: Reviewer,
+}
+
+fn listed(items: &[String]) -> String {
+  items.iter().map(|item| format!("- {}", item)).collect::<Vec<_>>().join("\n")
+}
+
+impl Brief {
+  fn of(saga: &Saga, number: usize, id: &str, (decisions, changes): (String, &[String]), wording: Reviewer) -> Brief {
+    let step = &saga.chapter[number - 1];
+    Brief {
+      step: number,
+      saga: saga.name.clone(),
+      prompt: step.prompt.clone(),
+      changes: if changes.is_empty() { String::from("the working tree") } else { changes.join(", ") },
+      by_user: step.by_user,
+      decisions,
+      points: if let Check::Verdict { answers } = &step.check { answers.clone() } else { Vec::new() },
+      id: String::from(id),
+      wording,
+    }
   }
+
+  fn sent(&self) -> Sent {
+    let for_the_user = self.by_user.then(|| self.wording.for_the_user.filled(&[]));
+    self.wording.brief.filled(&[
+      ("step", &self.step.to_string()),
+      ("saga", &self.saga),
+      ("project", &project_folder()),
+      ("prompt", &self.prompt),
+      ("changes", &self.changes),
+      ("for_the_user", for_the_user.as_ref().map(Sent::as_str).unwrap_or_default()),
+      ("points", &listed(&self.points)),
+      ("decisions", &self.decisions),
+      ("id", &self.id),
+    ])
+  }
+
+  fn again(&self, why: &Again) -> Sent {
+    let brief = self.sent();
+    let brief = ("brief", brief.as_str());
+    match why {
+      Again::NoVerdict => self.wording.no_verdict.filled(&[brief]),
+      Again::QuoteNotFound(findings) => self.wording.quote_not_found.filled(&[("findings", &listed(findings)), brief]),
+      Again::PointsMissing(points) => self.wording.points_missing.filled(&[("missing", &listed(points)), brief]),
+    }
+  }
+}
+
+/// What the reviewer of the step under way is sent, but for its id, which each review gets anew.
+pub(crate) fn preview(name: &str, saga: &Saga, state: &State) -> anyhow::Result<Sent> {
+  let at = state.at(saga);
+  let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
+  Ok(Brief::of(saga, at + 1, "<id>", (settled()?, &changes::names(name)?), wording).sent())
 }
 
 type Launched = (std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<()>, Vec<std::thread::JoinHandle<()>>);

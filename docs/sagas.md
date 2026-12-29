@@ -125,7 +125,7 @@ mkdir -p "$config"
 cp -rn library/. "$config/"
 ```
 
-Saga never reads `library/` itself and `saga init` copies none of it, so a copy is yours to change.
+Saga never reads `library/` itself, and `saga init` copies only `prompts.toml` from it, so a copy is yours to change.
 
 | Chapter | Holds |
 | --- | --- |
@@ -142,8 +142,9 @@ Saga never reads `library/` itself and `saga init` copies none of it, so a copy 
 - A gate waiting for a failing test stays shut when the test command itself cannot run, its exit status 126 or 127.
 - `commit` opens once nothing in the tree is left uncommitted, new files included. It stays shut while unfinished files of other work sit in the same tree, so work one saga in a tree at a time, or give each its own git worktree.
 
-Its other two files, and how to use them:
+Its other files, and how to use them:
 
+- `library/prompts.toml` holds every word saga sends an agent, as [Prompts](config.md#prompts) states.
 - `library/via.toml` holds the targets [Gates](gates.md#reviewers-that-work) describes.
 - `library/scripts/check` is a template a project copies to its own `scripts/check`. It holds `lint`, `test` and `cov`, each one line reading `unfilled` until the project puts its own command there. A project without a linter or a coverage tool puts `true` in `lint` or `cov`.
 - `test` needs a real command, since `tdd`, `bugfix` and `prove` wait for a test that fails. It must exit 0 when it finds no test to run, which some runners do not, pytest exiting 5.
@@ -240,6 +241,27 @@ check = { gate = "command_succeed", run = "cargo test", cwd = "../components" }
 - That file is the saga's current work checkpoint, under `.saga/checkpoints/`. Saga selects a fresh one whenever the work changes: a new active step, fix, review round, start or restart. It never does for a check's own attempt. The one it replaces is removed, and the last one goes when the run ends. A restored run gets a fresh one. In a `when` it is an earlier date, as [`when`](#when) states.
 - An edit to the saga selects a new checkpoint only when it removes the active entry, so a file written before any other edit still counts.
 - It stays an absolute path in every folder. A `file_updated` check with `cwd` compares against the project's own checkpoint, so a file in that folder written before the step began fails and one written during it passes.
+
+## A brief of its own
+
+What a reviewer or builder is sent comes from [`prompts.toml`](config.md#prompts). A step can bring a text of its own, which replaces that brief whole:
+
+```toml
+[[step]]
+prompt = "Review the change"
+reviewer_brief = '''
+{prompt}. The changes are in {changes}.
+
+End your reply with one JSON line: {"verdict": "approve", "id": "{id}"}, or {"verdict": "escalate", "id": "{id}", "reason": "what is wrong"}
+'''
+check = { gate = "agent_review" }
+```
+
+- `reviewer_brief` goes on an `agent_review` or a `user_review` step, and takes the places of `reviewer.brief`. It needs `{id}`.
+- `builder_brief` goes on an `agent_build` step, and takes the places of `builder.brief`.
+- At the top of a file either one counts for each of its steps that has none. An included chapter takes only its own file's, never those of the saga that includes it.
+- One on another gate, without `{id}` where it is needed, or with a place its entry doesn't have exits 2 at any command and names the step or the file.
+- The follow-ups of a review stay those of `prompts.toml`, with this brief in them.
 
 ## `when`
 
@@ -536,7 +558,7 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 ### Noticing an edit
 
 - `saga start` records one SHA-256 of the saga as it runs, with every include spliced in: every step's prompt, check and `when`, and every entry's id, label, kind, milestone and `needs`. Each field goes in after its length.
-- A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check, such as `run`, `path`, `sections` and `cwd`. A `next` text is left out, so a change to guidance alone is no edit.
+- A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check, such as `run`, `path`, `sections` and `cwd`. A `next` text and a brief of a step's own are left out, so a change to guidance alone is no edit.
 - Every command that reads the saga compares the hash. When it differs, saga works from the edited saga at once: `status` shows its steps and numbers without writing anything, and the next command that writes the run keeps the edit.
 - Keeping an edit records the new hash and leaves every entry the edit kept as it was: passed steps stay passed, the active step stays active, and round counts and findings stay.
 - An edit put back before any such command leaves nothing behind.

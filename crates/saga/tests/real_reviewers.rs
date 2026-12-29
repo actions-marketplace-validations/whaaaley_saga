@@ -19,8 +19,8 @@ const REVIEWER: &str = r#"mkdir -p .saga/heard .saga/replied
 n=$(($(ls .saga/heard | wc -l) + 1))
 cat > .saga/heard/$n
 cp .saga/heard/$n .saga/brief
-if [ -f .saga/hidden ] && ! grep -q '^no answer: ' .saga/brief; then
-  sed -E -e '/^- (Correctness|Bad input|Security|Tests|Documentation|Simplicity)$/d' -e '/^Answer each of these points/d' -e 's/, "answers": \[[^]]*\]//g' -e 's/ Give answers one object for each point\.//' .saga/heard/$n > .saga/brief
+if [ -f .saga/hidden ] && ! grep -q '^Your reply left points' .saga/brief; then
+  sed -E -e '/^- (Correctness|Bad input|Security|Tests|Documentation|Simplicity)$/d' -e '/^Answer each of these points/d' -e '/^To approve or reject, the JSON line below/d' .saga/heard/$n > .saga/brief
 fi
 sh -c "$(cat .saga/hook)" < .saga/brief | tee .saga/replied/$n
 "#;
@@ -60,6 +60,7 @@ fn review(hook: &str, hidden: bool, number: usize) -> Asked {
     &format!("version = 1\nname = \"Real\"\n\n[[step]]\nprompt = \"{}\"\ncheck = {{ gate = \"agent_review\", answers = [{}] }}\n", prompt, listed),
   );
   write(".saga/config.toml", "[saga]\nhooks.read = \"sh .saga/reviewer.sh\"\n");
+  write("config-home/saga/prompts.toml", include_str!("../../../library/prompts.toml"));
   write(".saga/reviewer.sh", REVIEWER);
   write(".saga/hook", hook);
   write("total.sh", TOTAL);
@@ -83,7 +84,7 @@ fn review(hook: &str, hidden: bool, number: usize) -> Asked {
   let timed_out = heard == 1 && run.contains("review timed out");
   let readable_at_first = !timed_out && first_ended.is_some_and(|outcome| outcome != "no verdict");
   let complete_at_first = readable_at_first && answers_every_point(&kept(String::from("replied/1")));
-  let follow_ups = (2..=heard).filter(|number| kept(format!("heard/{}", number)).contains("\nno answer: ")).count();
+  let follow_ups = (2..=heard).filter(|number| kept(format!("heard/{}", number)).starts_with("Your reply left points")).count();
   let answered = POINTS.iter().filter(|point| log.contains(&format!("\nsaga: answer: \"{}\": ", point))).count();
   let complete = answered == POINTS.len();
   if !complete {

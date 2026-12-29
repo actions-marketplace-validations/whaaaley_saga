@@ -1,3 +1,4 @@
+use crate::output::wording::Wording;
 use serde::Deserialize;
 
 pub(crate) const INCLUDE_DEPTH: usize = 64;
@@ -17,8 +18,10 @@ pub(crate) struct SagaFile {
 #[derive(Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Texts {
-  pub(crate) next: Option<String>,
-  pub(crate) next_dirty: Option<String>,
+  pub(crate) next: Option<Wording>,
+  pub(crate) next_dirty: Option<Wording>,
+  pub(crate) reviewer_brief: Option<Wording>,
+  pub(crate) builder_brief: Option<Wording>,
 }
 
 #[derive(Deserialize)]

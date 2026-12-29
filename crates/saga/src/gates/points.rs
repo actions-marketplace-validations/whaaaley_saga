@@ -1,5 +1,4 @@
 use crate::gates::findings::{self, Answered};
-use crate::output::message::Message;
 use crate::progression::types::{Attempt, Raised, Vote};
 use std::path::Path;
 
@@ -50,8 +49,16 @@ fn joined(held: Option<Vote>, vote: Vote) -> Vote {
   }
 }
 
+/// Why a review goes back to its reviewer.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Again {
+  NoVerdict,
+  QuoteNotFound(Vec<String>),
+  PointsMissing(Vec<String>),
+}
+
 pub(crate) enum Next {
-  Ask(&'static str, Message),
+  Ask(&'static str, Again),
   Done(Vote),
   Silent,
 }
@@ -102,14 +109,14 @@ impl Hearing {
         if !not_found.is_empty() && !self.asked_for_quotes {
           self.asked_for_quotes = true;
           self.unquoted = Some(vote);
-          return Next::Ask("sent back", Message::Unquoted { missing: not_found });
+          return Next::Ask("sent back", Again::QuoteNotFound(not_found));
         }
         self.unquoted = None;
         Some(vote)
       }
       None if !late && !self.asked_for_a_reply && self.follow_ups == 0 => {
         self.asked_for_a_reply = true;
-        return Next::Ask("no verdict", Message::FollowUp);
+        return Next::Ask("no verdict", Again::NoVerdict);
       }
       None => self.unquoted.take(),
     };
@@ -129,7 +136,7 @@ impl Hearing {
     }
     self.follow_ups += 1;
     self.held = Some(held);
-    Next::Ask("sent back", Message::Unanswered { missing })
+    Next::Ask("sent back", Again::PointsMissing(missing))
   }
 
   /// The answers as saga writes them to the log, each point in quotes since its name may hold a colon, then the findings the last reply no longer named.
@@ -190,7 +197,7 @@ mod tests {
   #[test]
   fn a_review_out_of_time_with_points_missing_is_left_to_the_user() {
     let mut hearing = listed();
-    assert!(matches!(hearing.next(Some((Vote::Approve, answered(&["Security"]))), false), Next::Ask("sent back", Message::Unanswered { .. })));
+    assert!(matches!(hearing.next(Some((Vote::Approve, answered(&["Security"]))), false), Next::Ask("sent back", Again::PointsMissing(_))));
 
     assert_eq!(reason(hearing.next(None, true)).as_deref(), Some("no answer to Correctness"));
   }

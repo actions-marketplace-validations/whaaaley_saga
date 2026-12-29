@@ -430,7 +430,8 @@ fn the_usage_line_leaves_watch_out() {
 
   let said = words(&place.run(&["nonsense"]));
 
-  assert!(said.contains("usage: saga") && !said.contains("watch"), "{}", said);
+  let usage = said.lines().next().unwrap();
+  assert!(usage.contains("usage: saga") && !usage.contains("watch"), "{}", said);
 }
 
 // The folder is reached through a link, as a temporary folder may be, while the process's own folder is the real one.

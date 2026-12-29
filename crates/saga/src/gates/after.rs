@@ -3,12 +3,13 @@ use crate::commands::hook;
 use crate::config::{self, AFTER_READ, AFTER_WRITE};
 use crate::gates::review;
 use crate::output::warn;
+use crate::output::wording::Sent;
 use crate::progression::types::{Attempt, Gate};
 use crate::requests::request;
 use crate::state::{history, runners, store};
 use anyhow::Context;
 use lib::process;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -30,12 +31,12 @@ pub(crate) struct Ran {
 }
 
 /// The line a hook reads.
-#[derive(Serialize)]
-struct Line<'a> {
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Line {
   project: PathBuf,
-  saga: &'a str,
+  saga: String,
   step: usize,
-  hook: &'a str,
+  hook: String,
   passed: bool,
 }
 
@@ -71,9 +72,9 @@ pub(crate) fn start(name: &str, ran: Ran, passed: bool) {
   };
   let line = Line {
     project: config::project(),
-    saga: name,
+    saga: String::from(name),
     step: ran.step,
-    hook,
+    hook: String::from(hook),
     passed,
   };
   if let Err(problem) = begin(key, &line) {
@@ -88,17 +89,18 @@ fn begin(key: &str, line: &Line) -> anyhow::Result<()> {
   let held = held_by_hooks()?;
   held.lock_shared().context("cannot lock the file its hooks hold")?;
   let mut command = std::process::Command::new(lib::process::this_program().context("cannot find the running saga")?);
-  command.args(["after-run", line.saga, &line.step.to_string(), key, &set.command, &serde_json::to_string(line)?, &AFTER_LIMIT.to_string()]);
+  command.args(["after-run", &line.saga, &line.step.to_string(), key, &set.command, &serde_json::to_string(line)?, &AFTER_LIMIT.to_string()]);
   command.process_group(0).stdin(Stdio::null()).stdout(Stdio::from(held)).stderr(Stdio::null());
   let mut child = command.spawn()?;
-  let recorded = process::identity(child.id()).map_or(Ok(()), |hook| runners::record_hook(line.saga, &hook));
+  let recorded = process::identity(child.id()).map_or(Ok(()), |hook| runners::record_hook(&line.saga, &hook));
   std::thread::spawn(move || child.wait());
   recorded
 }
 
 pub(crate) fn run(name: &str, step: &str, key: &str, command: &str, line: &str, limit: &str) -> Outcome {
   let limit = Duration::from_millis(limit.parse().context("after-run takes its limit in milliseconds")?);
-  let Err(why) = hook::run(command, Some(&format!("{}\n", line)), &[], Stdio::null(), limit) else { return Ok(0) };
+  let line = Sent::record(&serde_json::from_str(line).context("after-run takes the line of its hook")?)?;
+  let Err(why) = hook::run(command, Some(&line), &[], Stdio::null(), limit) else { return Ok(0) };
   let _guard = store::lock()?;
   let state = store::read_state(name)?;
   history::record(&[format!("saga.{} failed after step {}: {}", key, step, why)]);

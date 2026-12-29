@@ -2,6 +2,7 @@ use crate::features;
 use crate::format::saga::{Asks, Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, Texts, When, WrittenCheck};
 use crate::format::version::SAGA_VERSION;
 use crate::gates::points;
+use crate::output::wording::is_one_line;
 use anyhow::Context;
 use lib::local_time::Moment;
 use std::borrow::Cow;
@@ -240,12 +241,12 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
     check_when(entry.when.as_deref(), check.as_ref(), by_user, number, path)?;
     let not_before = entry.not_before.as_deref().map(|time| read_time(time, number, path)).transpose()?;
     check_texts(&entry.texts, path)?;
-    let written = [&entry.texts.next, &entry.texts.next_dirty];
+    let written = [&entry.texts.next, &entry.texts.next_dirty, &entry.texts.reviewer_brief, &entry.texts.builder_brief];
     let holds_text = written.iter().any(|text| text.is_some());
     match (entry.saga, entry.prompt, check) {
       (Some(included), prompt, None) => {
         let plain = entry.on_dirty.is_none() && !holds_text;
-        anyhow::ensure!(plain, "step {} of {} includes a saga, so it takes no on_dirty or next text", number, path);
+        anyhow::ensure!(plain, "step {} of {} includes a saga, so it takes no on_dirty, next text or brief", number, path);
         let mut chapters = spliced_chapters(&included, inside.clone())?;
         if let Some(prompt) = &prompt {
           chapters.iter_mut().for_each(|chapter| open_with(chapter, prompt.trim()));
@@ -259,6 +260,10 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
         let allowed = !is_agent || entry.texts.next.is_none();
         anyhow::ensure!(allowed, "step {} of {} holds next, which an agent step takes as next_dirty", number, path);
         anyhow::ensure!(is_agent || !review_text, "step {} of {} holds next_dirty, which only an agent step takes", number, path);
+        let reviewed = matches!(check, Check::Verdict { .. });
+        anyhow::ensure!(reviewed || entry.texts.reviewer_brief.is_none(), "step {} of {} holds reviewer_brief, which only a reviewed step takes", number, path);
+        let built = matches!(check, Check::Build { .. });
+        anyhow::ensure!(built || entry.texts.builder_brief.is_none(), "step {} of {} holds builder_brief, which only an agent_build step takes", number, path);
         let steps = match entry.on_dirty {
           None => Vec::new(),
           Some(_) if !is_agent => return Err(anyhow::anyhow!("step {} of {} holds on_dirty, which only an agent step takes", number, path)),
@@ -267,6 +272,8 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
         let texts = Texts {
           next: entry.texts.next.or(file.texts.next.clone()),
           next_dirty: entry.texts.next_dirty.or(file.texts.next_dirty.clone()),
+          reviewer_brief: entry.texts.reviewer_brief.or(file.texts.reviewer_brief.clone()),
+          builder_brief: entry.texts.builder_brief.or(file.texts.builder_brief.clone()),
         };
         let chapter = Chapter {
           title: titled(entry.label.as_deref().filter(|_| !open.is_empty()), &prompt),
@@ -306,7 +313,7 @@ fn milestone_label(entry: &ChapterEntry, value: &toml::Value, number: usize, pat
   let label = value
     .as_str()
     .with_context(|| format!("step {} of {}: milestone is a label now: write milestone = \"<label>\" on its own entry before the chapters it holds", number, path))?;
-  let texts = [&entry.texts.next, &entry.texts.next_dirty];
+  let texts = [&entry.texts.next, &entry.texts.next_dirty, &entry.texts.reviewer_brief, &entry.texts.builder_brief];
   let others = [&entry.id, &entry.label, &entry.kind, &entry.prompt, &entry.saga, &entry.on_dirty, &entry.when, &entry.not_before];
   let alone = others.iter().all(|other| other.is_none()) && texts.iter().all(|text| text.is_none()) && entry.check.is_none() && entry.needs.is_none();
   anyhow::ensure!(alone, "step {} of {}: a milestone entry holds only its label", number, path);
@@ -383,12 +390,9 @@ fn ask_first(chapters: &mut [Chapter], not_before: Option<u64>, run: Option<Stri
 
 pub(crate) fn check_texts(texts: &Texts, path: &str) -> anyhow::Result<()> {
   let written = [&texts.next, &texts.next_dirty];
-  anyhow::ensure!(
-    !written.iter().any(|text| text.as_deref().is_some_and(|line| line.contains('\n'))),
-    "{} holds a next text with a newline, which must stay one line",
-    path
-  );
-  Ok(())
+  anyhow::ensure!(written.iter().all(|text| text.as_ref().is_none_or(is_one_line)), "{} holds a next text with a newline, which must stay one line", path);
+  texts.reviewer_brief.iter().try_for_each(|brief| brief.check_reviewer(&format!("reviewer_brief in {}", path)))?;
+  texts.builder_brief.iter().try_for_each(|brief| brief.check_builder(&format!("builder_brief in {}", path)))
 }
 
 fn titled(label: Option<&str>, prompt: &str) -> String {

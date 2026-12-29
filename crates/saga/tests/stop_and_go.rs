@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+const PROMPTS: &str = include_str!("../../../library/prompts.toml");
+
 static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
 
 const PASS: &str = r#"{ gate = "command_succeed", run = "exit 0" }"#;
@@ -71,6 +73,7 @@ impl Project {
     let _ = fs::remove_dir_all(&root);
     let project = Project { root };
     project.write("quoted.txt", "a quoted line\n");
+    project.write("config-home/saga/prompts.toml", PROMPTS);
     project.write("reviewer.sh", REVIEWER);
     project.write("builder.sh", "cat > build-brief.txt\necho run >> builds.txt\n");
     project.cap(5);
@@ -947,10 +950,10 @@ mod approving_for_the_user {
       "Ship: stopped at step 2 of 2, for the agent\nsince your last answer:\n  reviewed 1. Show it (approved for the user)\nstop: check failed: ",
     );
     let brief = fs::read_to_string(project.root.join("brief.txt")).unwrap();
-    let said: Vec<&str> = brief.lines().take(2).collect();
+    let said: Vec<&str> = brief.lines().take(3).collect();
     assert!(said[0].starts_with("Review step 1 of the saga Ship in ") && said[0].ends_with(": Show it"), "{}", said[0]);
     let role = "The user signs off this step and is away, so you answer for them: approve only what they would plainly accept, reject what is wrong, and escalate when it is a matter of taste, cannot be undone or you are unsure, which leaves it to them.";
-    assert_eq!(said[1], role);
+    assert_eq!(said[2], role);
     has(&history(&project), "Step 1 passed: Show it (approved for the user)\n");
     lacks(&history(&project), "waits for the user");
     assert_eq!(project.requests(), 0);
@@ -2751,7 +2754,7 @@ mod evidence {
 
     has(&run, "finding: 1. high harm, certain: quoted.txt:1: three (rule: it works)\n\nhint: ");
     let sent = read(&project, "sent-back.txt");
-    has(&sent, "\nnot found: high harm, certain: quoted.txt:1: one (rule: it works)\nThe brief again:\n\nReview step 1");
+    has(&sent, "\n- high harm, certain: quoted.txt:1: one (rule: it works)\n\nThe brief again:\n\nReview step 1");
     assert!(!sent.contains("two"), "{}", sent);
     has(&log(&project), " sent back\n");
   }
@@ -4545,10 +4548,11 @@ after_write = "{ printf \"built $MARK \"; cat; } >> after.txt"
     fs::create_dir_all(&folder).unwrap();
     let held = fs::File::create(folder.join("after-run.lock")).unwrap();
     held.lock_shared().unwrap();
+    let line = r#"{"project":"/p","saga":"Ship","step":1,"hook":"hooks.read","passed":true}"#;
     let hangs = "touch began; while [ -f began ]; do sleep 0.05; done";
     // The command itself goes at once, since it holds the lock for as long as it is kept.
     let mut hook = project
-      .command(&["after-run", "ship", "1", "hooks.after_read", hangs, "{}", "1000"])
+      .command(&["after-run", "ship", "1", "hooks.after_read", hangs, line, "1000"])
       .stdin(Stdio::null())
       .stdout(held)
       .stderr(Stdio::null())
@@ -4688,7 +4692,7 @@ sed "s/ID/$id/" replies/$n
     has(&run, "  reviewed 1. Review it (approved)\n");
     assert_eq!(asked(&project), 1);
     has(&heard(&project, 1), "\n- Correctness\n- Security\n- Tests\n");
-    has(&heard(&project, 1), r#""answers": [{"point": "Correctness", "checked": "#);
+    has(&heard(&project, 1), r#""answers": [{"point": "the point", "checked": "#);
     has(
       &log(&project),
       "\nsaga: answer: \"Correctness\": opened a.rs; nothing on Correctness\nsaga: answer: \"Security\": opened a.rs; nothing on Security\nsaga: answer: \"Tests\": opened a.rs; nothing on Tests\n",
@@ -4704,7 +4708,7 @@ sed "s/ID/$id/" replies/$n
     has(&run, "  reviewed 1. Review it (approved)\n");
     assert_eq!(asked(&project), 2);
     let sent = heard(&project, 2);
-    has(&sent, "\nno answer: Security\nno answer: Tests\nThe brief again:\n\nReview step 1");
+    has(&sent, "\n- Security\n- Tests\n\nThe brief again:\n\nReview step 1");
     has(&sent, "\n- Security\n- Tests\n");
     lacks(&sent, "Correctness");
     has(&log(&project), " sent back\n");
@@ -4722,12 +4726,12 @@ sed "s/ID/$id/" replies/$n
 
     has(&run, "  reviewed 1. Review it (approved)\n");
     assert_eq!(asked(&project), 6);
-    has(&heard(&project, 2), "\nno answer: Correctness\nno answer: Security\nno answer: Tests\n");
+    has(&heard(&project, 2), "\n- Correctness\n- Security\n- Tests\n");
     for number in [3, 4] {
-      has(&heard(&project, number), "\nno answer: Correctness\nno answer: Security\nThe brief");
+      has(&heard(&project, number), "\n- Correctness\n- Security\n\nThe brief");
     }
     for number in [5, 6] {
-      has(&heard(&project, number), "\nno answer: Correctness\nThe brief");
+      has(&heard(&project, number), "\n- Correctness\n\nThe brief");
     }
   }
 
@@ -4786,8 +4790,8 @@ sed "s/ID/$id/" replies/$n
     let run = go(&project);
 
     assert_eq!(asked(&project), 3);
-    has(&heard(&project, 2), "\nnot found: high harm, certain: quoted.txt:1: one (rule: it works)\n");
-    has(&heard(&project, 3), "\nno answer: Tests\nThe brief");
+    has(&heard(&project, 2), "\n- high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&heard(&project, 3), "\n- Tests\n\nThe brief");
     has(&run, "finding: 1. high harm, certain: quoted.txt:1: two (rule: it works)\n");
     lacks(&run, "finding: 2.");
   }
@@ -4810,7 +4814,7 @@ sed "s/ID/$id/" replies/$n
     let run = go(&project);
 
     has(&run, "  reviewed 1. Review it (approved)\n");
-    has(&heard(&project, 2), "\nno answer: Security\nno answer: Tests\nThe brief");
+    has(&heard(&project, 2), "\n- Security\n- Tests\n\nThe brief");
     lacks(&log(&project), r#"saga: answer: "Style""#);
   }
 
@@ -4908,5 +4912,538 @@ sed "s/ID/$id/" replies/$n
     let run = finished(running);
 
     has(&run.text, "changed during the review");
+  }
+}
+
+/// Every word an agent is sent comes from the toml. Each entry here holds words that stand nowhere in the code, so a word that comes out beside them and the facts is saga's own.
+mod the_wording {
+  use super::*;
+
+  const FILE: &str = "config-home/saga/prompts.toml";
+
+  const MADE_UP: &str = r#"
+[reviewer]
+brief = """
+azure {step} | {saga} | {project} | {prompt} | {"id": "{id}"}
+
+amber {changes}
+
+beige {for_the_user}
+
+coral {points}
+under coral
+
+denim {decisions}
+
+unlock id: {id}
+"""
+for_the_user = "ebony"
+no_verdict = "fawn\n\n{brief}"
+quote_not_found = "Your reply did not quote ivory {findings}\n\n{brief}"
+points_missing = "jade {missing}\n\n{brief}"
+
+[builder]
+brief = """
+khaki {step} | {saga} | {prompt} | {check}
+
+lilac {chapter}
+
+mauve {failed}
+
+navy {decisions}
+
+ochre {findings}
+"""
+
+[agent]
+rule = "pearl {go}"
+reminder.text = "quartz {saga} {minutes}\n\n{status}"
+"#;
+
+  /// The stops, each with two made-up words.
+  const STOPS: [&str; 21] = [
+    "running",
+    "ready",
+    "check_failed",
+    "review_rejected",
+    "fix",
+    "fix_failed",
+    "user_rejected",
+    "when_failed",
+    "needs",
+    "stuck",
+    "asks_the_user",
+    "waits_until",
+    "paused",
+    "stopped_by_the_user",
+    "complete",
+    "ended",
+    "refused",
+    "lint",
+    "not_started",
+    "set_up",
+    "owned_elsewhere",
+  ];
+
+  fn made_up() -> String {
+    let stops = STOPS.map(|stop| format!("[agent.{stop}]\nhint = \"violet {stop}\"\nnext = \"walnut {stop}\"\n"));
+    format!("{}\n{}", MADE_UP, stops.join("\n"))
+  }
+
+  /// A review step whose every hook run keeps what it read, with the made-up words in place.
+  fn hearing(check: &str, prompt: &str) -> Project {
+    let project = Project::new();
+    project.write(FILE, &made_up());
+    project.write(
+      "reviewer.sh",
+      "n=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; cat > sent-$n\nid=$(tail -n 1 sent-$n | sed -n 's/^unlock id: //p')\nif [ -f reply-$n ]; then sed \"s/ID/$id/\" reply-$n; else sed \"s/ID/$id/\" reply; fi\n",
+    );
+    project.write("reply", "{\"verdict\": \"approve\", \"id\": \"ID\"}\n");
+    project.write(
+      "sagas/ship.toml",
+      &format!("version = 1\nname = \"Ship\"\n\n[[step]]\nlabel = \"Harbor\"\nprompt = \"\"\"{}\"\"\"\ncheck = {}\n", prompt, check),
+    );
+    project.write(".saga/repos", "");
+    let start = project.saga(&["start", "ship"]);
+    assert_eq!(start.code, 0, "{}", start.text);
+    project
+  }
+
+  fn sent(project: &Project, number: usize) -> String {
+    fs::read_to_string(project.root.join(format!("sent-{}", number))).unwrap()
+  }
+
+  fn id_in(text: &str) -> String {
+    String::from(text.lines().last().and_then(|line| line.strip_prefix("unlock id: ")).unwrap_or_else(|| panic!("no id in {}", text)))
+  }
+
+  fn folder(project: &Project) -> String {
+    fs::canonicalize(&project.root).unwrap().display().to_string()
+  }
+
+  #[test]
+  fn a_review_and_each_of_its_follow_ups_are_the_toml_s_text_byte_for_byte() {
+    let project = hearing(r#"{ gate = "agent_review", answers = ["Hull", "Mast"] }"#, "Look {id}\n\n{points} and {nothing}");
+    project.write(".saga/decisions.md", "one {prompt}\n\ntwo\n");
+    project.write("reply-1", "no answer at all\n");
+    let finding = r#"{"rule": "r", "at": "quoted.txt:1", "lines": "never there", "problem": "p", "level": "certain", "harm": "low"}"#;
+    project.write("reply-2", &format!("{{\"verdict\": \"reject\", \"id\": \"ID\", \"findings\": [{}]}}\n", finding));
+    let answer = |point: &str| format!("{{\"verdict\": \"approve\", \"id\": \"ID\", \"answers\": [{{\"point\": \"{}\", \"checked\": \"c\", \"found\": \"f\"}}]}}\n", point);
+    project.write("reply-3", &answer("Hull"));
+    project.write("reply-4", &answer("Mast"));
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 0, "{}", go.text);
+    let id = id_in(&sent(&project, 1));
+    let brief = |points: &str| {
+      let first = format!("azure 1 | Ship | {} | Look {{id}}\n\n{{points}} and {{nothing}} | {{\"id\": \"{}\"}}", folder(&project), id);
+      format!("{}\n\namber the working tree\n\ncoral {}\nunder coral\n\ndenim one {{prompt}}\n\ntwo\n\nunlock id: {}\n", first, points, id)
+    };
+    let both = brief("- Hull\n- Mast");
+    assert_eq!(sent(&project, 1), both);
+    assert_eq!(sent(&project, 2), format!("fawn\n\n{}", both));
+    assert_eq!(sent(&project, 3), format!("Your reply did not quote ivory - low harm, certain: quoted.txt:1: p (rule: r)\n\n{}", both));
+    assert_eq!(sent(&project, 4), format!("jade - Mast\n\n{}", brief("- Mast")));
+  }
+
+  #[test]
+  fn a_review_for_the_user_holds_that_paragraph_and_leaves_out_the_empty_ones() {
+    let project = Project::new();
+    project.write("config-home/saga/config.toml", "[saga]\napprove_for_me = true\n");
+    project.write(FILE, &made_up());
+    project.write("reviewer.sh", "cat > sent-1\nprintf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$(tail -n 1 sent-1 | cut -c 12-)\"\n");
+    project.start("ship", &saga_of("Ship", &[("Show it", USER)]));
+    let repository = Command::new("git").args(["init", "-q"]).current_dir(&project.root).status().unwrap();
+    assert!(repository.success());
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 0, "{}", go.text);
+    let text = sent(&project, 1);
+    let id = id_in(&text);
+    let changes = format!(".saga/review/ship/1-{}.diff", project.root.file_name().unwrap().to_string_lossy());
+    assert_eq!(
+      text,
+      format!("azure 1 | Ship | {} | Show it | {{\"id\": \"{}\"}}\n\namber {}\n\nbeige ebony\n\nunlock id: {}\n", folder(&project), id, changes, id)
+    );
+  }
+
+  #[test]
+  fn a_build_is_the_toml_s_text_byte_for_byte_before_and_after_a_failure() {
+    let project = hearing(r#"{ gate = "agent_build", run = "echo torn; echo; echo again; test -f ok" }"#, "Mend {step}\n\nall of it");
+    project.write("builder.sh", "n=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; cat > sent-$n\n");
+
+    let failed = project.saga(&["go"]);
+    project.write(".saga/decisions.md", "blue sails\n");
+    let shown = project.saga(&["status", "--brief"]);
+    project.saga(&["go"]);
+
+    assert_eq!(shown.text, sent(&project, 2));
+    let check = "command `echo torn; echo; echo again; test -f ok` must pass";
+    let first = format!("khaki 1 | Ship | Mend {{step}}\n\nall of it | {}\n\nlilac Harbor", check);
+    assert_eq!(sent(&project, 1), format!("{}\n", first), "{}", failed.text);
+    assert_eq!(sent(&project, 2), format!("{}\n\nmauve exit status: 1, expected 0\ntorn\n\nagain\n\nnavy blue sails\n", first));
+  }
+
+  #[test]
+  fn a_reminder_is_the_toml_s_text_with_the_saga_s_status_in_it() {
+    let project = shipping(&[("Build", NEEDS_OK)]);
+    project.write(FILE, &made_up());
+    project.write(".saga/config.toml", "[saga]\nhooks.remind = \"cat > reminder\"\n");
+    let path = ".saga/state/ship.toml";
+    let text = fs::read_to_string(project.root.join(path)).unwrap();
+    let run = text.lines().find(|line| line.starts_with("run = ")).unwrap();
+    let hours_ago = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap() - Duration::from_secs(90 * 60 + 5);
+    project.write(path, &text.replace(run, &format!("run = {}", hours_ago.as_nanos())));
+    let _ = fs::remove_file(project.root.join(".saga/history/ship.log"));
+
+    let run = project.saga(&["remind"]);
+
+    assert_eq!((run.code, run.text.as_str()), (0, "reminded: ship\n"));
+    let status = project.status("ship");
+    assert_eq!(fs::read_to_string(project.root.join("reminder")).unwrap(), format!("quartz Ship 90\n\n{}", status));
+  }
+
+  /// All a command prints: the facts as they stand here, then the toml's three lines and nothing else.
+  fn says(run: &Run, stop: &str, facts: &str) {
+    assert_eq!(run.text, format!("{facts}\nhint: violet {stop}\nrule: pearl saga go\nnext: walnut {stop}\n"));
+  }
+
+  /// A stop's facts: its first line, what stopped it and the step.
+  fn at(place: &str, stop: &str, step: &str, more: &str) -> String {
+    format!("Ship: {place}\nstop: {stop}\nprompt: {step}\n{more}")
+  }
+
+  #[test]
+  fn every_stop_says_the_toml_s_lines_and_nothing_else() {
+    let fixes = "version = 1\nname = \"Fixes\"\n\n[[step]]\nprompt = \"Prove it\"\ncheck = { gate = \"command_succeed\", run = \"test -f fixed\" }\n";
+    let project = |steps: &str| {
+      let project = Project::new();
+      project.write(FILE, &made_up());
+      project.write("chapters/prove.toml", fixes);
+      project.write("sagas/ship.toml", &format!("version = 1\nname = \"Ship\"\n{}", steps));
+      project
+    };
+    let step = |more: &str| format!("\n[[step]]\nprompt = \"Do it\"\n{}\n", more);
+    let command = step(&format!("check = {}", NEEDS_OK));
+
+    let failing = project(&command);
+    says(&failing.saga(&["status", "--preview", "ship"]), "not_started", "Ship\n  locked  1. Do it\n");
+    says(&failing.saga(&["lint", "ship"]), "lint", "");
+    let root = failing.root.display();
+    let files = format!("state: {root}/.saga/state/ship.toml\nwindow: saga window {root}\nconfig: {root}/.saga/config.toml\n");
+    let ready = format!("Ship: running step 1 of 1\n{files}prompt: Do it\ncheck: command `test -f ok` must pass\n");
+    says(&failing.saga(&["start", "ship"]), "ready", &ready);
+    says(
+      &failing.saga(&["go"]),
+      "check_failed",
+      &at("stopped at step 1 of 1, for the agent", "check failed: exit status: 1, expected 0", "Do it", "check: command `test -f ok` must pass\n"),
+    );
+    says(&failing.saga(&["stop"]), "paused", "Ship: paused at step 1 of 1\n");
+    says(&failing.saga(&["stop", "--hold"]), "stopped_by_the_user", "Ship: stopped by the user at step 1 of 1\n");
+    failing.write("ok", "");
+    failing.saga(&["resume"]);
+    says(&failing.saga(&["go"]), "complete", "passed step 1\nShip: complete\nsince your last answer:\n  passed 1. Do it\n");
+    says(&failing.saga(&["end", "--reason", "done", "ship"]), "ended", "ended ship\n");
+    let nowhere = format!("saga: no saga nowhere: looked in {root}/sagas, {root}/config-home/saga/sagas\n");
+    says(&failing.saga(&["start", "nowhere"]), "refused", &nowhere);
+
+    let finding = "finding: 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n";
+    let rejected = project(&step("check = { gate = \"agent_review\" }"));
+    rejected.saga(&["start", "ship"]);
+    rejected.rejects(&["wrong"]);
+    says(
+      &rejected.saga(&["go"]),
+      "review_rejected",
+      &at("stopped at step 1 of 1, round 2, for the agent", "review rejected", "Do it", &format!("check: the reviewer approves\n{finding}")),
+    );
+    rejected.escalates("ask");
+    says(&rejected.saga(&["go"]), "stuck", &at("stopped at step 1 of 1, round 2, for the agent", "stuck: ask", "Do it", "check: the reviewer approves\n"));
+
+    let fixing = project(&step("check = { gate = \"agent_review\" }\non_dirty = \"prove\""));
+    fixing.saga(&["start", "ship"]);
+    fixing.rejects(&["wrong"]);
+    let fix = "stopped at step 1 of 1, fix 1 of 1, round 2, for the agent";
+    let proof = format!("check: command `test -f fixed` must pass\n{finding}");
+    says(&fixing.saga(&["go"]), "fix", &at(fix, "review rejected", "Prove it", &proof));
+    says(&fixing.saga(&["go"]), "fix_failed", &at(fix, "check failed: exit status: 1, expected 0", "Prove it", &proof));
+
+    let asked = project(&step(&format!("check = {}", USER)));
+    asked.saga(&["start", "ship"]);
+    let go = asked.saga(&["go"]);
+    let sign_off = format!("sign-off: Do it\nid: {}", asked.id("ship"));
+    says(&go, "asks_the_user", &at("stopped at step 1 of 1, for the user", &sign_off, "Do it", "check: the user signs off\n"));
+    asked.saga(&["reject", "no"]);
+    says(
+      &asked.saga(&["status"]),
+      "user_rejected",
+      &at("stopped at step 1 of 1, round 2, for the agent", "rejected by the user", "Do it", "check: the user signs off\nfinding: 1. no\n"),
+    );
+
+    let timed = project(&step(&format!("not_before = \"2099-01-01 00:00\"\ncheck = {}", PASS)));
+    timed.saga(&["start", "ship"]);
+    says(
+      &timed.saga(&["go"]),
+      "waits_until",
+      &at("waiting at step 1 of 1", "waits until 2099-01-01 00:00", "Do it", "check: command `exit 0` must pass\n"),
+    );
+
+    let when = project(&step(&format!("when = \"sh -c 'exit 7'\"\ncheck = {}", PASS)));
+    when.saga(&["start", "ship"]);
+    says(
+      &when.saga(&["go"]),
+      "when_failed",
+      &at(
+        "stopped at step 1 of 1, for the agent",
+        "when failed: `sh -c 'exit 7'` exited with exit status: 7, expected 0",
+        "Do it",
+        "check: command `exit 0` must pass\n",
+      ),
+    );
+  }
+
+  #[test]
+  fn a_running_gate_a_need_and_a_saga_of_another_session_say_the_toml_s_lines() {
+    let project = Project::new();
+    project.write(FILE, &made_up());
+    project.start("ship", &saga_of("Ship", &[("Wait", &format!("{{ gate = \"command_succeed\", run = \"{}\" }}", WAITS))]));
+    let going = project.spawn(&["go"]);
+    assert!(eventually(|| project.root.join("asking").exists()));
+    let check = format!("prompt: Wait\ncheck: command `{WAITS}` must pass\n");
+    says(&project.saga(&["status"]), "running", &format!("Ship: running step 1 of 1\nrunning: check\n{check}"));
+    project.write("ok", "");
+    finished(going);
+
+    let owned = Project::new();
+    owned.write(FILE, &made_up());
+    owned.start("ship", &saga_of("Ship", &[("Wait", NEEDS_OK)]));
+    owned.saga(&["go", "--saga", "ship", "--session", "first"]);
+    assert_eq!(owned.saga(&["status", "--session", "second"]).text, "owned by first: ship\n\nnext: walnut owned_elsewhere\n");
+  }
+
+  #[test]
+  fn without_the_file_no_agent_starts_nothing_is_counted_and_nobody_is_asked() {
+    for (check, hook) in [(REVIEW, "reviews.txt"), (USER, "reviews.txt"), (r#"{ gate = "agent_build", run = "true" }"#, "builds.txt")] {
+      let project = Project::new();
+      project.write("config-home/saga/config.toml", "[saga]\napprove_for_me = true\n");
+      project.start("ship", &saga_of("Ship", &[("Do it", check)]));
+      let before = fs::read_to_string(project.root.join(".saga/state/ship.toml")).unwrap();
+      project.remove(FILE);
+
+      for _ in 0..7 {
+        let go = project.saga(&["go"]);
+        assert_eq!(go.code, 2, "{}", go.text);
+        has(&go.text, "/config-home/saga/prompts.toml: run saga init, which writes it\n");
+      }
+
+      assert!(!project.root.join(hook).exists());
+      assert_eq!(fs::read_to_string(project.root.join(".saga/state/ship.toml")).unwrap(), before);
+      assert_eq!(project.requests(), 0);
+      project.write(FILE, PROMPTS);
+      let go = project.saga(&["go"]);
+      assert_eq!(go.code, 0, "{}", go.text);
+      assert_eq!(project.lines(hook), 1);
+    }
+  }
+
+  #[test]
+  fn a_missing_entry_is_named_and_a_check_still_runs() {
+    let project = shipping(&[("Build", PASS), ("Review", REVIEW)]);
+    project.write(FILE, "[agent]\nrule = \"r\"\n");
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 2, "{}", go.text);
+    has(&go.text, "passed step 1\n");
+    has(&go.text, "/config-home/saga/prompts.toml has no reviewer.brief\n");
+    let status = project.status("ship");
+    has(&status, "\nhint: ");
+    has(&status, "/config-home/saga/prompts.toml has no agent.ready.hint\n");
+    lacks(&status, "\nnext: ");
+
+    project.remove(FILE);
+    fs::create_dir(project.root.join(FILE)).unwrap();
+    let go = project.saga(&["go"]);
+    assert_eq!(go.code, 2, "{}", go.text);
+    has(&go.text, "saga: cannot read ");
+    has(&go.text, "/config-home/saga/prompts.toml: ");
+  }
+
+  #[test]
+  fn a_file_saga_cannot_use_says_which_entry_is_wrong() {
+    let id = "[reviewer]\nbrief = \"b\"\nfor_the_user = \"f\"\nno_verdict = \"n\"\nquote_not_found = \"q\"\npoints_missing = \"p\"\n";
+    let cases = [
+      ("[reviewer]\nbreif = \"b {id}\"\n", "prompts.toml: reviewer.breif is not an entry saga knows"),
+      ("[agent.gone]\nhint = \"b\"\n", "prompts.toml: agent.gone.hint is not an entry saga knows"),
+      (
+        "[reviewer]\nbrief = \"{id} {idea}\"\n",
+        "prompts.toml: reviewer.brief uses {idea}, and takes step, saga, project, prompt, changes, for_the_user, points, decisions, id",
+      ),
+      ("[reviewer]\nfor_the_user = \"{id}\"\n", "prompts.toml: reviewer.for_the_user uses {id}, and takes nothing"),
+      ("[reviewer]\nbrief = 3\n", "prompts.toml: reviewer.brief is not a text"),
+      ("[reviewer\n", "prompts.toml: "),
+      (id, "prompts.toml: reviewer.brief has no {id}, so saga could not read the reviewer's answer"),
+    ];
+    for (text, wanted) in cases {
+      let project = shipping(&[("Review", REVIEW)]);
+      project.write(FILE, text);
+
+      let go = project.saga(&["go"]);
+
+      assert_eq!(go.code, 2, "{}", go.text);
+      has(&go.text, wanted);
+      assert_eq!(project.lines("reviews.txt"), 0);
+    }
+  }
+
+  /// The made-up words, with a review's brief of one paragraph.
+  fn compact(brief: &str) -> String {
+    let file = made_up();
+    let (before, rest) = file.split_once("brief = ").unwrap();
+    let after = rest.split_once("for_the_user = ").unwrap().1;
+    format!("{before}brief = \"{brief}\"\nfor_the_user = {after}")
+  }
+
+  /// A reviewer that finds its id at the end of a brief of one line.
+  const COMPACT_REVIEWER: &str = "cat > brief.txt\nprintf '{\"verdict\": \"approve\", \"id\": \"%s\"}\\n' \"$(sed 's/.*ID //' brief.txt)\"\n";
+
+  #[test]
+  fn an_id_keeps_its_paragraph_where_there_are_no_decisions() {
+    let project = shipping(&[("Review", REVIEW)]);
+    project.write("reviewer.sh", COMPACT_REVIEWER);
+    project.write(FILE, &compact("{prompt}; decisions: {decisions}; ID {id}"));
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 0, "{}", go.text);
+    has(&fs::read_to_string(project.root.join("brief.txt")).unwrap(), "Review; decisions: ; ID ");
+  }
+
+  #[test]
+  fn an_id_keeps_its_paragraph_in_a_saga_without_a_name() {
+    let project = Project::new();
+    project.start("ship", &saga_of("", &[("Review", REVIEW)]));
+    project.write("reviewer.sh", COMPACT_REVIEWER);
+    project.write(FILE, &compact("Review {saga}: {prompt}. ID {id}"));
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 0, "{}", go.text);
+    has(&fs::read_to_string(project.root.join("brief.txt")).unwrap(), "Review : Review. ID ");
+  }
+
+  #[test]
+  fn blank_lines_at_the_end_reach_the_hook_too() {
+    let project = shipping(&[("Build", r#"{ gate = "agent_build", run = "true" }"#)]);
+    let brief = "[builder]\nbrief = \"First\\n\\n\\n\"\n[agent]\n";
+    let file = made_up();
+    let (before, rest) = file.split_once("[builder]\n").unwrap();
+    project.write(FILE, &format!("{before}{brief}{}", rest.split_once("[agent]\n").unwrap().1));
+
+    let shown = project.saga(&["status", "--brief"]);
+    project.saga(&["go"]);
+
+    assert_eq!(shown.text, "First\n\n\n");
+    assert_eq!(fs::read_to_string(project.root.join("build-brief.txt")).unwrap(), "First\n\n\n");
+  }
+
+  #[test]
+  fn blank_lines_reach_the_hook_as_the_toml_has_them() {
+    let project = shipping(&[("Build", r#"{ gate = "agent_build", run = "true" }"#)]);
+    let brief = "brief = \"\"\"\n\n  First {prompt}  \n\n\nnone {failed}\n\n\n\nSecond\n \n\nnone {decisions}\n\n\"\"\"\n";
+    let file = made_up();
+    let (before, rest) = file.split_once("[builder]\n").unwrap();
+    let after = rest.split_once("[agent]\n").unwrap().1;
+    project.write(FILE, &format!("{before}[builder]\n{brief}[agent]\n{after}"));
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 0, "{}", go.text);
+    assert_eq!(fs::read_to_string(project.root.join("build-brief.txt")).unwrap(), "\n  First Build  \n\n\nSecond\n");
+  }
+
+  #[test]
+  fn a_step_or_its_chapter_replaces_the_whole_brief() {
+    let project = Project::new();
+    project.write("builder.sh", "cat > built\n");
+    let step = |more: &str| format!("\n[[step]]\nprompt = \"Do it\"\n{}\n", more);
+    let own = step(&format!("reviewer_brief = \"own {{prompt}} {{id}}\\nunlock id: {{id}}\"\ncheck = {}", REVIEW));
+    let of_the_file = step("check = { gate = \"agent_build\", run = \"true\" }");
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\nbuilder_brief = \"for all: {{prompt}}\"\n{}{}", own, of_the_file));
+
+    let go = project.saga(&["go"]);
+
+    assert_eq!(go.code, 0, "{}", go.text);
+    let brief = fs::read_to_string(project.root.join("brief.txt")).unwrap();
+    let id = id_in(&brief);
+    assert_eq!(brief, format!("own Do it {}\nunlock id: {}\n", id, id));
+    assert_eq!(fs::read_to_string(project.root.join("built")).unwrap(), "for all: Do it\n");
+  }
+
+  #[test]
+  fn a_brief_a_step_cannot_use_is_refused_before_it_starts() {
+    let cases = [
+      (format!("reviewer_brief = \"b {{id}}\"\ncheck = {}", PASS), "step 1 of sagas/ship.toml holds reviewer_brief, which only a reviewed step takes"),
+      (format!("builder_brief = \"b\"\ncheck = {}", REVIEW), "step 1 of sagas/ship.toml holds builder_brief, which only an agent_build step takes"),
+      (
+        format!("reviewer_brief = \"b\"\ncheck = {}", REVIEW),
+        "reviewer_brief in sagas/ship.toml has no {id}, so saga could not read the reviewer's answer",
+      ),
+      (
+        String::from("builder_brief = \"{id}\"\ncheck = { gate = \"agent_build\", run = \"true\" }"),
+        "builder_brief in sagas/ship.toml uses {id}, and takes step, saga, prompt, chapter, check, failed, decisions, findings",
+      ),
+    ];
+    for (step, wanted) in cases {
+      let project = Project::new();
+      project.write("sagas/ship.toml", &format!("version = 1\nname = \"Ship\"\n\n[[step]]\nprompt = \"Do it\"\n{}\n", step));
+
+      let start = project.saga(&["start", "ship"]);
+
+      assert_eq!(start.code, 2, "{}", start.text);
+      has(&start.text, wanted);
+    }
+  }
+
+  #[test]
+  fn init_writes_the_file_once_and_never_changes_it() {
+    let project = Project::new();
+    project.remove(FILE);
+
+    let first = project.saga(&["init"]);
+    let written = fs::read_to_string(project.root.join(FILE)).unwrap();
+    project.write(FILE, &made_up());
+    let second = project.saga(&["init"]);
+
+    has(&first.text, "/config-home/saga/prompts.toml\n");
+    assert_eq!(written, PROMPTS);
+    lacks(&second.text, "prompts.toml");
+    assert_eq!(fs::read_to_string(project.root.join(FILE)).unwrap(), made_up());
+    assert!(second.text.ends_with("\n\nhint: violet set_up\nrule: pearl saga go\nnext: walnut set_up\n"), "{}", second.text);
+  }
+
+  #[test]
+  fn status_brief_prints_what_the_step_then_sends() {
+    let project = shipping(&[("Check", PASS), ("Review", REVIEW), ("Build", r#"{ gate = "agent_build", run = "true" }"#)]);
+    project.write(".saga/decisions.md", "blue sails\n");
+
+    let nothing = project.saga(&["status", "--brief"]);
+    project.write("answer", "no verdict\n");
+    project.write("reviewer.sh", "cat > brief.txt; echo ok\n");
+    project.saga(&["go"]);
+    let shown = project.saga(&["status", "--brief"]);
+    project.remove("answer");
+    project.write("reviewer.sh", REVIEWER);
+    project.saga(&["go"]);
+
+    assert_eq!((nothing.code, nothing.text.as_str()), (0, "step 1 of ship sends nothing: command `exit 0` must pass\n"));
+    let brief = fs::read_to_string(project.root.join("brief.txt")).unwrap();
+    assert_eq!(shown.text, brief.replace(&id_in(&brief), "<id>"));
+
+    let building = shipping(&[("Build", r#"{ gate = "agent_build", run = "true" }"#)]);
+    let shown = building.saga(&["status", "--brief"]);
+    building.saga(&["go"]);
+    assert_eq!(shown.text, fs::read_to_string(building.root.join("build-brief.txt")).unwrap());
   }
 }

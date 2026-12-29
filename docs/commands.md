@@ -95,11 +95,13 @@ A saga file can word the line itself:
 - A step's own key wins over its saga file's top-level default of the same name. An included step takes only its own file's defaults.
 - `next` on an `agent_review` step, `next_dirty` on any other, and a text holding a newline exit 2 at any command.
 
-Whenever more than one saga is started, each `saga go` in a `next:` or `hint:` line reads `saga go --saga <name>`, so the command it gives never refuses. A `saga go` in a text the saga file wrote itself is left as written when `--saga ` already follows it.
+Whenever more than one saga is started, `{go}` in a `next:` or `hint:` text stands for `saga go --saga <name>`, so the command it gives never refuses, and else for `saga go`. A `next` in a saga file takes `{go}` and `{name}` too, and is otherwise printed as written.
 
 ### The hint block
 
-Output ends with a hint block for the agent reading it, after one blank line: one `hint: <text>` line saying what to know or read for the step ahead, then `rule: never loosen a check, and leave saga accept and saga reject to the user`, then the `next:` line where there is one. An agent reading from the bottom meets the next step first. The block names no file to read, so an agent that has only the command knows what to do.
+Output ends with a hint block for the agent reading it, after one blank line: one `hint: <text>` line saying what to know or read for the step ahead, then a `rule: <text>` line, then the `next:` line. An agent reading from the bottom meets the next step first.
+
+Its words come from `[agent]` in [`prompts.toml`](config.md#prompts), a `hint` and a `next` for each stop. An empty text leaves its line out. The lines here and in the tables below are the ones `saga init` writes there.
 
 - Every command prints it but `window`, `--version`, and `status` with any flag but `--saga` and `--session`, whose output the window, hooks and scripts read. Output that is only `<Name>: complete` has none either.
 - Output holding several sagas' blocks gives each its own hint block, directly above its `next:` line.
@@ -127,7 +129,8 @@ The hint follows the state the output leaves, refusals and failures included:
 
 ### One renderer
 
-- Every line saga prints for an agent, and every brief it hands a reviewer or builder, is rendered by one renderer from one message per block. Each block therefore reads the same wherever it prints, byte for byte as [agent-interface.md](agent-interface.md) shows.
+- What an agent is told to do comes from [`prompts.toml`](config.md#prompts) or the saga file alone. In the code one type stands for such a text. It can only be made from a toml, and only it reaches a hook's standard input.
+- Every line saga prints for an agent is rendered by one renderer from one message per block. Each block therefore reads the same wherever it prints, byte for byte as [agent-interface.md](agent-interface.md) shows.
 
 ## Stops
 
@@ -249,7 +252,7 @@ A run is known to be alive the same way while it runs a check, a build or a [`wh
 ### Findings the agent will not fix
 
 - An agent that will not fix a finding, because a settled decision or a later step already answers it, writes why into `.saga/decisions.md`.
-- Every review brief carries each line of that file, when it exists, under `Settled decisions the work follows:`, the heading the builder's brief has too. The lines are the working agent's claims for the reviewer to check, never rulings.
+- Every review brief carries that file, when it exists, in the place `{decisions}`. The lines are the working agent's claims for the reviewer to check, never rulings.
 - A `.saga/decisions.md` that exists but cannot be read stops the run with `cannot read .saga/decisions.md: <reason>` before any id is issued, counting nothing, so no reviewer runs without the decisions it was promised.
 
 ### Skipped findings
@@ -359,6 +362,7 @@ stop hook: saga go --session <id>
 
 It sets up nothing else:
 
+- When there is no [`prompts.toml`](config.md#prompts) beside the global config, it writes one and prints `wrote <path>`. It never changes one that is there.
 - `saga init` writes no chapters, sagas, scores or scripts, and `saga` embeds none. The ones to start from are in this repository's `library/`, as [The starter set](sagas.md#the-starter-set) states.
 - `scripts/check` goes into each project and is filled in there, since chapters run `scripts/check lint`, `test` and `cov` from the project folder.
 - The targets in `library/via.toml` go into `~/.config/via/via.toml`, where via finds them from every project.
@@ -641,6 +645,15 @@ The numbers come from the system as the command ends, so measuring slows nothing
 
 - The CPU time covers the command and every process it started and waited for. One it left behind, or that was still at work when the check timed out, is not in it.
 - The memory is the most that any single one of those processes held, not all of them together.
+
+#### What a step will send
+
+`saga status --brief` prints the text the current step sends its reviewer or builder, before it is sent, and exits 0. `--saga <name>` picks the saga when several are started.
+
+- It is made by the same code that hands the text over, from the same [`prompts.toml`](config.md#prompts), so the two can't differ. Only the unlock id reads `<id>`, since each review gets a new one.
+- After a stop it is the text the next `saga go` sends, but for facts that change until then, such as a finding a new check brings.
+- For a step that starts no agent it prints `step <n> of <saga> sends nothing: <its check>`.
+- When the wording is missing it exits 2 with what the review itself would print.
 
 #### `--list`
 

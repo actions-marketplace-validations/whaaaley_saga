@@ -10,7 +10,7 @@ use crate::progression::types::State;
 use crate::requests::question;
 use crate::state::{history, owners, store};
 
-fn named(chosen: Option<String>) -> anyhow::Result<String> {
+pub(crate) fn named(chosen: Option<String>) -> anyhow::Result<String> {
   if let Some(name) = chosen {
     store::check_started(&name)?;
     return Ok(name);

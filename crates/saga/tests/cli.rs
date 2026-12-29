@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const PROMPTS: &str = include_str!("../../../library/prompts.toml");
+
 static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
 
 // The round cap each test project's saga config sets: the failing advance that brings a step's count to it holds the step.
@@ -125,6 +127,7 @@ impl Project {
     fs::create_dir_all(root.join("sagas")).unwrap();
     let project = Project { root };
     project.write("quoted.txt", "a quoted line\n");
+    project.write("config-home/saga/prompts.toml", PROMPTS);
     project.write_reviewer();
     project.write_config("{ \"saga\": { \"hooks\": { \"read\": \"sh scripts/review\" }, \"round_cap\": 5 } }");
     project
@@ -4404,7 +4407,7 @@ on_dirty = "steps"
   }
 
   #[test]
-  fn several_started_sagas_name_theirs_in_every_written_command() {
+  fn a_written_text_names_its_saga_where_it_has_the_place() {
     let project = Project::new();
     project.write(
       "sagas/one.toml",
@@ -4414,7 +4417,7 @@ name = "One"
 [[step]]
 prompt = "Write it"
 check = { gate = "file_exists", path = "a.txt" }
-next = "have it run saga go, then saga go again"
+next = "have it run {go}, then {go} again"
 "#,
     );
     project.write("sagas/two.toml", "version = 1\nname = \"Two\"\n\n[[step]]\nprompt = \"Write it\"\ncheck = { gate = \"file_exists\", path = \"b.txt\" }\n");
@@ -4428,7 +4431,7 @@ next = "have it run saga go, then saga go again"
   }
 
   #[test]
-  fn a_written_command_already_naming_its_saga_is_left_as_written() {
+  fn a_written_text_is_printed_as_it_stands() {
     let project = Project::new();
     project.write(
       "sagas/one.toml",
@@ -4438,7 +4441,7 @@ name = "One"
 [[step]]
 prompt = "Write it"
 check = { gate = "file_exists", path = "a.txt" }
-next = "have it run saga go --saga one, then saga go"
+next = "have it run saga go --saga one, then saga go in {folder}"
 "#,
     );
     project.write("sagas/two.toml", "version = 1\nname = \"Two\"\n\n[[step]]\nprompt = \"Write it\"\ncheck = { gate = \"file_exists\", path = \"b.txt\" }\n");
@@ -4447,7 +4450,7 @@ next = "have it run saga go --saga one, then saga go"
 
     let run = project.advance(&["--saga", "one"]);
 
-    let expected = "\nnext: have it run saga go --saga one, then saga go --saga one\n";
+    let expected = "\nnext: have it run saga go --saga one, then saga go in {folder}\n";
     assert!(run.text.ends_with(expected), "{}", run.text);
   }
 
@@ -8847,7 +8850,7 @@ mod lint {
   fn an_empty_prompt_and_an_include_with_a_next_text_are_refused() {
     let refused = [
       ("prompt = \"  \"\ncheck = { gate = \"file_exists\", path = \"a\" }", "the prompt of step entry 1 in sagas/one.toml is empty"),
-      ("saga = \"write\"\nnext = \"go on\"", "step 1 of sagas/one.toml includes a saga, so it takes no on_dirty or next text"),
+      ("saga = \"write\"\nnext = \"go on\"", "step 1 of sagas/one.toml includes a saga, so it takes no on_dirty, next text or brief"),
     ];
     for (step, said) in refused {
       let project = Project::new();
@@ -14715,7 +14718,7 @@ mod config_search {
       format!("[saga]\nhooks.read = \"sh {}\"\nhooks.issues = \"sh scripts/review\"\n", shared.join("scripts/review").display()),
     )
     .unwrap();
-    fs::create_dir_all(project.root.join("config-home")).unwrap();
+    fs::remove_dir_all(project.root.join("config-home/saga")).unwrap();
     std::os::unix::fs::symlink(&shared, project.root.join("config-home/saga")).unwrap();
 
     let run = project.saga(&["status", "--features"]);
@@ -16836,7 +16839,7 @@ mod changes_under_review {
     let run = project.review("approve");
 
     assert_eq!(run.code, 0, "{}", run.text);
-    assert!(project.read(".brief").contains("Find what this step changed in the working tree yourself"));
+    assert!(project.read(".brief").contains("Read what changed in the working tree: "));
     assert!(!project.root.join(".saga/review/reviews").exists());
   }
 

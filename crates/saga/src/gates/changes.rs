@@ -70,12 +70,21 @@ fn parse(text: &str) -> Vec<Repo> {
 
 fn write_one(name: &str, folder: &Path, at: usize, repo: &Repo) -> anyhow::Result<String> {
   let gathered = gather(repo, &folder.join("index")).with_context(|| format!("cannot read the changes of {}", repo.path.display()))?;
-  let root = fs::canonicalize(&repo.path).with_context(|| format!("cannot find {}", repo.path.display()))?;
-  let called = root.file_name().map_or_else(|| String::from("root"), |name| name.to_string_lossy().into_owned());
-  let file = format!("{}-{}.diff", at, called);
+  let file = file_name(at, repo)?;
   let path = folder.join(&file);
   fs::write(&path, gathered).with_context(|| format!("cannot write {}", path.display()))?;
   Ok(format!(".saga/review/{}/{}", name, file))
+}
+
+fn file_name(at: usize, repo: &Repo) -> anyhow::Result<String> {
+  let root = fs::canonicalize(&repo.path).with_context(|| format!("cannot find {}", repo.path.display()))?;
+  let called = root.file_name().map_or_else(|| String::from("root"), |name| name.to_string_lossy().into_owned());
+  Ok(format!("{}-{}.diff", at, called))
+}
+
+/// The files the next review is given, before any of them is written.
+pub(crate) fn names(name: &str) -> anyhow::Result<Vec<String>> {
+  repos()?.iter().enumerate().map(|(at, repo)| Ok(format!(".saga/review/{}/{}", name, file_name(at + 1, repo)?))).collect()
 }
 
 fn gather(repo: &Repo, index: &Path) -> anyhow::Result<Vec<u8>> {

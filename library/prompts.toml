@@ -1,0 +1,176 @@
+# Every word saga sends an agent. Change any of it, or take it out: saga adds nothing of its own.
+#
+# A name in braces, such as {prompt}, is a place saga fills with a fact.
+# Blank lines divide a text into paragraphs. A paragraph with a place saga has nothing for is left out.
+# A chapter or a step replaces a whole brief with its own `reviewer_brief` or `builder_brief`.
+
+[reviewer]
+
+# What each review starts with. {changes} names the files with the changes, or the working tree.
+# {for_the_user}, {points} and {decisions} are often empty. The reply is read only with the {id}.
+brief = '''
+Review step {step} of the saga {saga} in {project}: {prompt}
+
+{for_the_user}
+
+Read what changed in {changes}: edits and new files not committed, then commits not pushed. Judge only this step's, read what else you need, and prove each finding against the code.
+
+Each finding holds six parts: rule, what the lines break, a rule of the project, what the step asks for, or what the code must do; at, the path:line; lines, the lines it rests on, copied from that file as they stand; problem, what is wrong with them; level; and harm.
+The level says how sure you are, not how much it matters: certain when the quoted lines alone show it, likely when it follows from them and something else you read or worked out, doubtful when you could not confirm it. A finding about something missing quotes the lines where it belongs and is likely at most.
+The harm says what happens if you are right, not how sure you are: high when work or data is lost, a result is wrong, it crashes or it is open to attack, medium when some case misbehaves or misleads or a promised test or document is missing, low when nobody using it would notice.
+
+Answer each of these points in answers, with what you opened or ran for it and what you found, also when you found nothing:
+{points}
+To approve or reject, the JSON line below also holds "answers": [{"point": "the point", "checked": "what you opened or ran", "found": "what you found, or nothing"}], one object for each point.
+
+Settled decisions the work follows:
+{decisions}
+
+End your reply with one JSON line and nothing after it, without a code fence around it: {"verdict": "approve", "id": "{id}"} when nothing is wrong, {"verdict": "reject", "id": "{id}", "findings": [{"rule": "...", "at": "path:line", "lines": "...", "problem": "...", "level": "certain, likely or doubtful", "harm": "high, medium or low"}]} with one object for each finding, or {"verdict": "escalate", "id": "{id}", "reason": "..."} with the reason only the user can decide.
+unlock id: {id}
+'''
+
+# Goes into {for_the_user} when the reviewer answers for the user, with approve_for_me on.
+for_the_user = "The user signs off this step and is away, so you answer for them: approve only what they would plainly accept, reject what is wrong, and escalate when it is a matter of taste, cannot be undone or you are unsure, which leaves it to them."
+
+# When the reply ends with no JSON line saga can read. {brief} is the whole brief above.
+no_verdict = '''
+Your reply did not end with a JSON line saga could read, so resend your review. The JSON line comes last, and a code fence after it hides it. The brief again:
+
+{brief}
+'''
+
+# When quoted lines are not in the file. {findings} lists those findings.
+quote_not_found = '''
+Your reply did not quote lines saga could find, so resend your whole review with these copied exactly as they stand in the file, or without a finding that was wrong. Not found:
+{findings}
+
+The brief again:
+
+{brief}
+'''
+
+# When a point has no answer. {missing} lists those points, and the brief again asks only for them.
+points_missing = '''
+Your reply left points without an answer, or without what you checked and what you found for them. Answer the ones below. Your other answers and every finding so far are kept, so reject only when you find something new. No answer:
+{missing}
+
+The brief again:
+
+{brief}
+'''
+
+[builder]
+
+# What each build starts with. {failed} holds the last failure, {findings} what a review found.
+brief = '''
+Build step {step} of the saga {saga}: {prompt}
+
+Its chapter: {chapter}
+
+It passes once this check holds: {check}
+
+Its last build failed: {failed}
+
+Settled decisions the work follows:
+{decisions}
+
+Findings to fix:
+{findings}
+'''
+
+# What the working agent reads under a stop, as `hint:`, `rule:` and `next:`. An empty text leaves its line out.
+[agent]
+rule = "never loosen a check, and leave saga accept and saga reject to the user"
+
+[agent.running]
+hint = "saga wakes you only when it stops for you"
+next = "stop"
+
+[agent.ready]
+hint = "{go} runs every gate it can until one does not pass"
+next = "run {go}"
+
+[agent.check_failed]
+hint = "saga runs this check again when you go"
+next = "fix what failed, then run {go}"
+
+[agent.review_rejected]
+hint = "going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix"
+next = "fix each finding, then run {go}"
+
+[agent.fix]
+hint = "going runs this fix's check; the review runs again once every fix passes"
+next = "fix each finding, then run {go}"
+
+[agent.fix_failed]
+hint = "going runs this fix's check; the review runs again once every fix passes"
+next = "fix what failed, then run {go}"
+
+[agent.user_rejected]
+hint = "going asks the user again"
+next = "fix each finding, then run {go}"
+
+[agent.when_failed]
+hint = "the step has not begun: saga asks its when again when you go"
+next = "fix what failed, then run {go}"
+
+[agent.needs]
+hint = "saga checks the needs again when you go"
+next = "fix what failed, then run {go}"
+
+[agent.stuck]
+hint = "going tries again, with the count of failures started over"
+next = "tell the user why it is stuck, then stop; run {go} once you have their answer"
+
+[agent.asks_the_user]
+hint = "the user answers this in the window"
+next = "show the user the work, then stop"
+
+[agent.waits_until]
+hint = "saga goes on by itself then; to move it, edit not_before in the saga file"
+next = "stop"
+
+[agent.paused]
+hint = "saga go --saga {name} takes it up again where it stopped"
+next = "tell the user the saga is paused, then stop"
+
+[agent.stopped_by_the_user]
+hint = "only the user lets it go on, in the window; {go} starts nothing until then"
+next = "stop, and wait for the user"
+
+[agent.complete]
+hint = "the saga is complete; add the next chapter at its end, then run {go}"
+next = ""
+
+[agent.ended]
+hint = "saga status shows what else is started"
+next = ""
+
+[agent.refused]
+hint = "run saga status to see every started saga"
+next = ""
+
+[agent.lint]
+hint = "saga lint names checks an empty or untouched file would pass; strengthen each in the saga file before starting it"
+next = ""
+
+[agent.not_started]
+hint = "saga start <name> begins it"
+next = ""
+
+[agent.set_up]
+hint = "copy the chapters in saga's library/ folder into ~/.config/saga/ or the project, then saga start <name>"
+next = ""
+
+# When another session drives the saga. It has no hint and no rule.
+[agent.owned_elsewhere]
+next = "saga go --saga {name} --session {session} to take it"
+
+# What `hooks.remind` gets once nothing has moved for a while. {status} is what `saga status` shows for the saga.
+[agent.reminder]
+text = '''
+{saga} has not moved for {minutes} minutes
+
+{status}
+'''
