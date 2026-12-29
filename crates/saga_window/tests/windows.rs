@@ -246,3 +246,83 @@ fn the_window_works_with_saga_inside_wsl() {
   assert_eq!(calls(), before, "a window with no distribution ran commands");
   println!("ok: with no distribution nothing is run in another");
 }
+
+const GROUP: usize = 14;
+const PICTURE: usize = 3;
+const AS_DATA: u32 = 2;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+  fn LoadLibraryExW(path: *const u16, file: *const u8, flags: u32) -> *const u8;
+  fn FindResourceW(module: *const u8, name: *const u16, kind: *const u16) -> *const u8;
+  fn SizeofResource(module: *const u8, found: *const u8) -> u32;
+  fn LoadResource(module: *const u8, found: *const u8) -> *const u8;
+}
+
+/// A numbered resource of the program, as Windows itself finds it.
+fn resource(program: &Path, kind: usize, number: u16) -> Vec<u8> {
+  let path: Vec<u16> = program.to_str().expect("the path is text").encode_utf16().chain([0]).collect();
+  unsafe {
+    let module = LoadLibraryExW(path.as_ptr(), std::ptr::null(), AS_DATA);
+    assert!(!module.is_null(), "{program:?} opens");
+    let found = FindResourceW(module, usize::from(number) as *const u16, kind as *const u16);
+    assert!(!found.is_null(), "the program holds resource {number} of kind {kind}");
+    std::slice::from_raw_parts(LoadResource(module, found), SizeofResource(module, found) as usize).to_vec()
+  }
+}
+
+fn powershell(words: &[&str]) -> String {
+  let run = Command::new("powershell").args(["-NoProfile", "-ExecutionPolicy", "Bypass"]).args(words).output().expect("PowerShell runs");
+  assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+  String::from_utf8_lossy(&run.stdout).trim().to_owned()
+}
+
+/// The window's program out of the zip, unpacked as a user does it.
+fn unpacked(name: &str) -> PathBuf {
+  let packed = std::env::var("SAGA_ZIP").expect("SAGA_ZIP names the zip scripts/ci/pack-windows.sh wrote");
+  let folder = std::env::temp_dir().join(format!("saga-{name}-{}", std::process::id()));
+  powershell(&["-Command", &format!("Expand-Archive -Path '{packed}' -DestinationPath '{}'", folder.display())]);
+  folder.join("saga-window.exe")
+}
+
+#[test]
+#[ignore = "it needs the zip a release ships"]
+fn the_unpacked_program_carries_each_picture_of_its_icon() {
+  let program = unpacked("icon");
+  let sizes = [16u32, 20, 24, 32, 40, 48, 64, 96, 128, 256];
+  let group = resource(&program, GROUP, 1);
+  let entries = group[6..].as_chunks::<14>().0;
+  assert_eq!(entries.len(), sizes.len());
+  for (entry, size) in entries.iter().zip(sizes) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/app-icon/{size}.png"));
+    assert_eq!(u32::from(entry[0]), size % 256);
+    assert!(resource(&program, PICTURE, u16::from_le_bytes([entry[12], entry[13]])) == fs::read(file).expect("the picture is there"), "{size}");
+  }
+}
+
+/// Runs the script beside the program and holds the shortcut to that program and its icon.
+fn starts_from_the_start_menu(program: &Path) {
+  powershell(&["-File", program.with_file_name("install-shortcut.ps1").to_str().expect("the path is text")]);
+  let link = "Join-Path ([Environment]::GetFolderPath('Programs')) 'Saga.lnk'";
+  let read = powershell(&["-Command", &format!("$link = (New-Object -ComObject WScript.Shell).CreateShortcut(({link})); $link.TargetPath; $link.IconLocation")]);
+  let (target, icon) = read.split_once('\n').expect("the shortcut has a program and an icon");
+  let whole = |path: &str| fs::canonicalize(path).expect("the shortcut's program is there");
+  assert_eq!(whole(target.trim()), whole(program.to_str().expect("the path is text")));
+  let (from, index) = icon.trim().rsplit_once(',').expect("an icon has a file and a number");
+  assert!(index == "0" && (from.is_empty() || whole(from) == whole(target.trim())), "{icon}");
+}
+
+#[test]
+#[ignore = "it adds a shortcut to the Start menu"]
+fn the_unpacked_script_puts_the_program_and_its_icon_in_the_start_menu() {
+  starts_from_the_start_menu(&unpacked("shortcut"));
+}
+
+#[test]
+#[ignore = "it adds a shortcut to the Start menu"]
+fn the_unpacked_script_works_in_a_folder_with_brackets_in_its_name() {
+  let program = unpacked("brackets");
+  let folder = std::env::temp_dir().join(format!("Saga [1] {}", std::process::id()));
+  fs::rename(program.parent().expect("the program is in a folder"), &folder).expect("the folder takes its new name");
+  starts_from_the_start_menu(&folder.join("saga-window.exe"));
+}

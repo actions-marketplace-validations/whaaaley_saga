@@ -2,8 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# Builds both binaries and packs them with every license they carry, since the window embeds Inter and Phosphor's
-# icons, whose licenses must travel with each copy.
+# Builds both binaries, checks the version each prints and packs them.
 # usage: scripts/ci/build-archive.sh <name>, which writes <name>.tar.gz
 name=${1:?the archive needs a name}
 
@@ -19,10 +18,4 @@ for binary in saga saga-window; do
     exit 1
   fi
 done
-staging=$(mktemp -d)
-cp target/release/saga target/release/saga-window "$staging/"
-cp LICENSE "$staging/LICENSE"
-cp assets/fonts/OFL.txt "$staging/OFL.txt"
-cp assets/fonts/JetBrainsMono-OFL.txt "$staging/JetBrainsMono-OFL.txt"
-cp assets/icons/LICENSE "$staging/PHOSPHOR-LICENSE"
-tar -czf "$name.tar.gz" -C "$staging" saga saga-window LICENSE OFL.txt JetBrainsMono-OFL.txt PHOSPHOR-LICENSE
+scripts/ci/pack.sh "$name" target/release

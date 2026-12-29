@@ -1064,7 +1064,7 @@ Decided on 2026-12-23.
 
 [[rule]]
 title = "scripts holds only saga's own scripts"
-paths = ["scripts/**", "!scripts/dev/**", "!scripts/check", "!scripts/ci/archive.sh", "!scripts/ci/build-archive.sh", "!scripts/screens", "!scripts/loc.sh"]
+paths = ["scripts/**", "!scripts/dev/**", "!scripts/check", "!scripts/ci/archive.sh", "!scripts/ci/build-archive.sh", "!scripts/ci/pack.sh", "!scripts/ci/pack-windows.sh", "!scripts/screens", "!scripts/loc.sh"]
 kind = "file"
 forbidden = true
 why = """

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Saga
+Comment=Shows each step your coding agents work on
+Exec=sh -c "exec ~/.local/bin/saga-window --all"
+Icon=saga-window
+StartupWMClass=saga-window
+Terminal=false
+Categories=Development;

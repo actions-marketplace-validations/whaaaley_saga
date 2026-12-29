@@ -422,6 +422,15 @@ A narrow window leaves something out of the row, by the room `Log` and the tabs 
 
 The window gets no narrower than 320 pixels there.
 
+### The app icon
+
+- On Linux and Windows the window has the logo as its icon, in the app launcher, the taskbar and the window switcher. On a Mac nothing changes.
+- The icon has two forms. Below 32 pixels it is the bare logo in a deeper green, `#14934E`, with a thicker line. From 32 pixels up it is the logo on a dark square with a rim. The square is the window's own dark, `#0C0F11`, and the rim its dimmest line, `#22272B`.
+- Each size is a picture of its own: 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 pixels. The desktop picks the nearest, so on a display that scales up it can take the square where you would expect the bare logo.
+- On Linux the window calls itself `saga-window`, the name of its launcher entry `saga-window.desktop`, which is how the desktop finds the icon. The entry starts the `saga-window` in `~/.local/bin`, where README.md installs it, and opens every saga you have started, as `saga window --all` does. X11 also gets the 256-pixel picture from the window itself.
+- On Windows the pictures are inside `saga-window.exe`.
+- A test draws every picture again from `assets/saga-logo.svg` and the window's colors, and fails when one differs. `SAGA_DRAW_ICONS=1 cargo test -p saga_window --bin saga-window app_icon` writes them anew.
+
 ### Loops
 
 A saga is a loop when its owner is a chosen name and not a session's id, as after `saga go --session decisions-loop`. Saga keeps the owner in `<state folder>/saga/<project>/owners/<saga>`, and the window reads it each time it reads the project. A session's id is a UUID, as every harness gives one.

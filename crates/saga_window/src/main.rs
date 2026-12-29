@@ -34,9 +34,10 @@ use crate::socket::{Filed, StripRow};
 use crate::style::{AMBER, BACKGROUND, BLUE, GREEN, LINE, LINE_RATIO, MUTED, TEXT};
 use crate::tabs::{Inputs, Lifecycle, Listed, Project, SagaTab, SagaTabs};
 use crate::toasts::{TOAST_TOP, Toasts};
-use gpui::{AnyElement, App, Bounds, Context, FocusHandle, IntoElement, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size};
+use gpui::{AnyElement, App, Bounds, Context, FocusHandle, IntoElement, Render, Window, div, prelude::*, px, rgb, size};
 
 mod animation;
+mod app_icon;
 mod columns;
 #[cfg(test)]
 mod fixtures;
@@ -3004,16 +3005,7 @@ fn main() {
     })
     .detach();
     cx.bind_keys(keybindings::bindings());
-    let options = WindowOptions {
-      window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(720.), px(760.)), cx))),
-      inactive_frame_interval: None,
-      titlebar: Some(gpui::TitlebarOptions {
-        appears_transparent: cfg!(windows),
-        ..gpui::TitlebarOptions::default()
-      }),
-      window_min_size: (!cfg!(target_os = "macos")).then(|| size(px(title_bar::SMALLEST.0), px(title_bar::SMALLEST.1))),
-      ..WindowOptions::default()
-    };
+    let options = app_icon::window_options(Bounds::centered(None, size(px(720.), px(760.)), cx));
     let opened = cx.open_window(options, |window, cx| {
       cx.new(|cx| {
         let focus = cx.focus_handle();

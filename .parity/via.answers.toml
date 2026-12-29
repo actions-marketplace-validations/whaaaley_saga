@@ -42,6 +42,11 @@ why = "saga is Rust: rustup sets it up, its window crate builds against Wayland,
 verdict = "project"
 behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
 
+[[files.".github/workflows/check.yaml".366fcfbe9162]]
+why = "Saga is Rust with a window: CI sets up Rust and the window's libraries, and on Windows tries the zip a release ships."
+verdict = "project"
+behavior = "which language and platforms a tool's CI checks"
+
 [[files.".github/workflows/check.yaml".44bbd8b96e35]]
 why = "saga is Rust: rustup sets it up, its window crate builds against Wayland, X11 and fontconfig headers, and CI keeps the build and the passed tests between runs"
 verdict = "project"
@@ -57,11 +62,6 @@ why = "saga is Rust: rustup sets it up, its window crate builds against Wayland,
 verdict = "project"
 behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
 
-[[files.".github/workflows/check.yaml".d90553883dcd]]
-why = "saga is Rust: rustup sets it up, its window crate builds against Wayland, X11 and fontconfig headers, and CI keeps the build and the passed tests between runs"
-verdict = "project"
-behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
-
 [[files.".github/workflows/check.yaml".eb2f0af2c4a3]]
 why = "saga runs on Linux; only its window ships for Windows too, so one Linux job and one Windows job replace the Go test matrix"
 verdict = "project"
@@ -73,12 +73,12 @@ why = "saga marks a release as the latest only once its programs are built, and 
 verdict = "project"
 behavior = "aligning would point the install command at a release with no program yet"
 
-[[files.".github/workflows/release.yaml".f9bb8d7850db]]
-why = "saga marks a release as the latest only once its programs are built, and until then keeps the one before"
+[[files.".github/workflows/release.yaml".87f30245dfc8]]
+why = "Saga ships two programs, one a window, so scripts of its own pack each system's archive, and the release is the latest once all are up."
 verdict = "project"
-behavior = "aligning would point the install command at a release with no program yet"
+behavior = "which programs and archives a release holds"
 
-[[files.".github/workflows/release.yaml".fd21edc22169]]
+[[files.".github/workflows/release.yaml".f9bb8d7850db]]
 why = "saga marks a release as the latest only once its programs are built, and until then keeps the one before"
 verdict = "project"
 behavior = "aligning would point the install command at a release with no program yet"
@@ -273,6 +273,18 @@ behavior = "aligning would release an archive that may not start on the systems 
 why = "saga ships one Linux archive of saga and saga-window, built by this script in the release workflow"
 verdict = "project"
 behavior = "aligning would drop the archive the release uploads"
+[files."scripts/ci/pack-windows.sh"]
+
+[[files."scripts/ci/pack-windows.sh".file]]
+why = "Only saga ships a window with licenses, icons and a launcher entry, so only it packs archives with scripts."
+verdict = "project"
+behavior = "what a release archive holds"
+[files."scripts/ci/pack.sh"]
+
+[[files."scripts/ci/pack.sh".file]]
+why = "Only saga ships a window with licenses, icons and a launcher entry, so only it packs archives with scripts."
+verdict = "project"
+behavior = "what a release archive holds"
 [files."scripts/compared"]
 
 [[files."scripts/compared".file]]

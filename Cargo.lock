@@ -4891,11 +4891,13 @@ dependencies = [
 name = "saga_window"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "gpui-pre",
  "gpui-pre-platform",
  "image",
  "lib",
  "libc",
+ "resvg",
  "saga_format",
  "serde",
  "serde_json",

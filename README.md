@@ -51,11 +51,13 @@ stop: check failed: printed other output
 On Linux, or in [WSL](https://learn.microsoft.com/windows/wsl/install) on Windows, run:
 
 ```sh
-mkdir -p ~/.local/bin && curl -fsSL https://github.com/whaaaley/saga/releases/latest/download/saga-linux-x86_64.tar.gz | tar -xz -C ~/.local/bin saga saga-window
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p ~/.local/bin "$data"
+curl -fsSL https://github.com/whaaaley/saga/releases/latest/download/saga-linux-x86_64.tar.gz | tar -xz -C ~/.local/bin saga saga-window -C "$data" applications icons
 saga --version
 ```
 
-If the second line says `command not found`, open a new terminal, or log out and in once.
+If the last line says `command not found`, open a new terminal, or log out and in once.
 
 On a Mac with an Apple processor, run this. It asks for your password, as the folder is the system's:
 
@@ -65,6 +67,7 @@ saga --version
 ```
 
 Each installs `saga`, the command, and `saga-window`, the window that shows its progress.
+On Linux the window is in the app launcher too, as Saga, with its icon.
 On Linux both need an x86_64 processor and glibc 2.36 or newer, as in Debian 12, Ubuntu 24.04 and Fedora 37; on an older system, [build from source](#build-from-source).
 There the window also needs a Wayland or X11 session and four libraries.
 On Debian and Ubuntu:
@@ -115,7 +118,7 @@ To build saga from source, such as when your system's glibc is older than 2.36 o
 `saga` runs on Linux and on a Mac, and on Windows it runs inside WSL. The window can run on Windows itself and use the `saga` inside WSL:
 
 1. Install `saga` inside WSL, as above.
-2. Download [saga-window-windows-x86_64.zip](https://github.com/whaaaley/saga/releases/latest/download/saga-window-windows-x86_64.zip), unpack `saga-window.exe` and double-click it.
+2. Download [saga-window-windows-x86_64.zip](https://github.com/whaaaley/saga/releases/latest/download/saga-window-windows-x86_64.zip), unpack it into a folder of yours and double-click `saga-window.exe`.
 
 The window opens showing every saga you have started in WSL. If WSL or `saga` is missing, it says so and what to do.
 [docs/windows.md](docs/windows.md) holds the rest: its options, each message, and how it reaches WSL.
