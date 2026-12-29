@@ -5,6 +5,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/whaaaley/saga/releases/latest"><img src="https://img.shields.io/github/v/release/whaaaley/saga?label=version" alt="Latest version"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-2024-orange?logo=rust" alt="Rust"></a>
+  <a href="https://www.gpui.rs"><img src="https://img.shields.io/badge/built%20with-GPUI-blue" alt="Built with GPUI"></a>
+</p>
+
 **Your agent says it's done. Saga checks.**
 
 You build a saga: a list of steps, each with a check your agent must pass.
@@ -14,6 +20,8 @@ It stops for you only where you asked it to.
 
 ![The saga window: five sagas in the tab bar, one of them waiting for you, and a CSV export saga in its second review with the first round's findings answered](assets/window.png)
 
+A light alternative to the bigger runners. Microsoft's Conductor, Archon and Fabro start agents for you and run a whole workflow. Saga guides the agent you already talk to, and nothing has to run while it waits for you.
+
 **It catches what the agent missed.** Here the agent reported a script done, with a typo in it:
 
 ```text
@@ -22,7 +30,7 @@ stop: check failed: printed other output
   expected output hello, got helo
 ```
 
-**And it's fast.** Saga runs twenty steps in 119 ms, 3 to 35 times faster than [the runners we compared it with](#time).
+**And it's fast.** Saga runs twenty steps in 95 ms, 4 to 40 times faster than [the runners we compared it with](#time).
 
 <img src="results-time.svg" width="100%" alt="Time of saga, Conductor, Archon and Fabro to run twenty command steps">
 
@@ -353,15 +361,15 @@ To approve edits to certain files, such as a saga's own TOML, [set up countersig
 ### Time
 
 The chart is at the top of this page. Each tool runs the same twenty small command steps, one after another, from start to finish. No model is called, so this is the time the runner itself adds.
-Saga takes 119 ms, Fabro 406 ms, Archon 2,923 ms and Conductor 4,136 ms, each the median of 10 runs.
-The saga measured is built from this repository, 17 commits after 0.3.0, and quicker than that release, which waited up to 20 ms to notice that a check had ended.
+Saga 0.30.0 takes 95 ms, Fabro 0.254.0 390 ms, Archon 0.20.2 2,869 ms and Conductor 0.1.57 3,821 ms, each the median of 10 runs on December 28, 2026.
+The computer is an Intel Core i7-8700K with 12 processors, on 64-bit Linux.
 Next to the minutes an agent works on a step, all four are small.
 
 ### Memory
 
 <img src="results-memory.svg" width="100%" alt="Peak memory of saga, Conductor, Archon and Fabro while running twenty command steps">
 
-Saga peaks at 3.3 MiB, against 180.3 MiB for Fabro with the server it needs, 242.1 MiB for Conductor and 359.3 MiB for Archon.
+Saga peaks at 3.5 MiB, against 73.7 MiB for Fabro with the server it needs, 228.1 MiB for Conductor and 313.6 MiB for Archon.
 This is the memory each tool, and all it starts, takes for itself, without its program files.
 Saga's window is a separate program and is not in this figure.
 
