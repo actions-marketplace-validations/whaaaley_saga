@@ -33,6 +33,8 @@ Along the top, across the whole window, are `Log` and a **tab** for each started
 
 A saga that runs by itself, round after round, is a **loop**. Loops have a quieter bar of their own under the tabs, as `Decisions Waits since 15:09`. A failed one is red there. Click a loop to see the round it works on, step by step, and the runs before it.
 
+On Windows, and on a Linux desktop that leaves the frame to its programs, the same row ends in the buttons that minimize, maximize and close the window. Drag the six dots beside them to move it. Closing the window stops no saga.
+
 The window opens on **the log**: what happened in every saga it reads, newest first. Click a line to go to that step, or a tab to see its saga. `Log` brings the log back.
 
 A saga's tab shows:
@@ -387,6 +389,39 @@ A tab's background tells you about a saga you are not looking at:
 - A bell shows on a run a poll reads as complete after the window remembered it as not complete. A tab shown when that poll lands never gains one.
 - A tab becomes shown by a click, a keyboard shortcut, the switcher, a click on a line of the log, or the window choosing it, as when the shown tab closes. None is shown while the log is.
 
+### The title bar
+
+Saga draws the window's frame itself where nobody else does:
+
+| System | Who draws the frame |
+| --- | --- |
+| Windows | saga, with its buttons in the row of the tabs |
+| Linux | the desktop, as sway, KDE and every X11 desktop do, or saga where the desktop leaves it to the program, as GNOME does |
+| macOS | macOS, above the row of the tabs |
+
+In a frame that saga draws:
+
+- The row of the tabs holds the window's buttons at its edge, each 46 pixels wide and as high as the row, 48. So a click at the very edge of a screen still hits one. Their marks are small icons, in the middle of the button and of the row.
+- On Windows they are Minimize, Maximize and Close, at the right. On Linux their order and their side are the desktop's own setting, and a button the desktop can't do is left out. A button at the left stands before `Log`.
+- Maximize turns into Restore while the window is maximized.
+- A button has the window's background and a mark in the text's color. Pointed at it takes the shade `LIT`, and pressed the shade `LINE` with a muted mark. Close looks like the other two, with no red.
+- Close closes the window and nothing else: every saga goes on. A tab's own X closes that tab.
+- The grip is the empty part of the row between the last tab and the buttons, at least 64 pixels wide, marked by six dots of 3 pixels in two columns, 6 pixels from middle to middle. The dots are brighter while the pointer is on the grip, and brightest while it is dragged. With every button at the left, the grip stands beside them, 64 pixels wide, and the empty part behind the last tab drags the window too.
+- Dragging the grip moves the window, and a double click on it maximizes or restores the window. On Windows the grip and Maximize are the system's own, so dragging to an edge, the snap menu over Maximize and Win+Z work as everywhere.
+- The tabs take the room their names need and scroll once the grip is down to 64 pixels.
+- While another window has the focus, the marks, `Log` and the tabs' names are muted. The state icons keep their color.
+- On Linux the window has round corners of 10 pixels, a thin line around it and a shadow, in a margin of 16 pixels that also resizes it. An edge that touches a screen's edge or another window has none of them, and a maximized window has none at all.
+
+A narrow window leaves something out of the row, by the room `Log` and the tabs have beside the grip and the buttons:
+
+| Room | With three buttons, a window | The row |
+| --- | --- | --- |
+| below 254 | below 456 pixels | `Log` is its icon alone |
+| below 197 | below 399 | a tab's name may shrink to 36 pixels |
+| below 158 | below 360 | a button `Tabs` takes the place of the tabs, and opens the switcher |
+
+The window gets no narrower than 320 pixels there.
+
 ### Loops
 
 A saga is a loop when its owner is a chosen name and not a session's id, as after `saga go --session decisions-loop`. Saga keeps the owner in `<state folder>/saga/<project>/owners/<saga>`, and the window reads it each time it reads the project. A session's id is a UUID, as every harness gives one.
@@ -587,7 +622,7 @@ Every icon and spinner has one of two sizes, `BIG_ICON` and `SMALL_ICON` in `cra
 | Size | Pixels | Where |
 | --- | --- | --- |
 | big | 16 | every icon that says how something stands or what kind it is, wherever it is |
-| small | 12 | an X, and an arrow that folds, scrolls or turns a page |
+| small | 12 | an X, an arrow that folds, scrolls or turns a page, and the marks of the window's own buttons |
 
 So a state looks the same everywhere, and icons under each other have their middles under each other too.
 
@@ -934,9 +969,9 @@ The switcher, opened by Ctrl+P:
 - Ctrl+H and Ctrl+L show the tab to the left and right, and with Shift move the shown tab, each wrapping from one end of the bar to the other as tmux does. A move across the end swaps the shown tab with the one there.
 - Ctrl+PageUp and Ctrl+PageDown do the same as Ctrl+H and Ctrl+L, with Shift too, and Ctrl+1 and Ctrl+9 show the first and last tab, all as Chrome's tab keys do. Ctrl+W closes the shown tab as its X does.
 - Space and Shift+Space, or PageDown and PageUp, glide the list down and up by the part of the view below its top gradient, its height less the gradient's, stopping at either end.
-- With no dialog open, Tab and Shift+Tab move a focus ring through every button in the window, top to bottom, wrapping at either end: the stopped row's pair, then the requests strip's pairs. The tab bar takes no focus, and the list glides so the ringed button stays in view.
-- The ring is two pixels wide and three out from its button, in the color of the primary button of its pair: amber beside an amber Accept and blue beside a blue one, on both buttons of that pair. The dialog's ring follows the same rule.
-- Enter runs the ringed button exactly as its click does.
+- With no dialog open, Tab and Shift+Tab move a focus ring through every button in the window, top to bottom, wrapping at either end: the stopped row's pair, then the requests strip's pairs, and last the window's own buttons where saga draws them. The tabs take no focus, and the list glides so the ringed button stays in view.
+- The ring is two pixels wide and three out from its button, in the color of the primary button of its pair: amber beside an amber Accept and blue beside a blue one, on both buttons of that pair. The dialog's ring follows the same rule. On one of the window's own buttons it is blue and stands inside the button.
+- Enter runs the ringed button exactly as its click does, and on one of the window's own buttons Space does too.
 - A click anywhere, a read that removes the ringed button, a tab switch, a new run or a new decision at the ringed place clears the ring until the next Tab. Enter therefore never presses a sign-off the ring was not placed on.
 
 ### Raw mode

@@ -7,6 +7,7 @@ use crate::picture::Picture;
 use crate::screens::{Screen, shown_name, undecodable};
 use crate::style;
 use crate::style::{LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT};
+use crate::title_bar;
 use gpui::{
   AnyElement, App, Bounds, Corners, CursorStyle, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, ScrollDelta, ScrollEvent, Size, StatefulInteractiveElement, Styled,
   Transformation, Window, canvas, div, percentage, point, px, rgb, size,
@@ -239,7 +240,16 @@ pub fn viewer(viewer: &Viewer, opacity: f32, on_act: OnAct) -> AnyElement {
   let name = viewer.screens.get(viewer.at).map(|screen| shown_name(&screen.path));
   let place = (last > 0).then(|| div().pl_3().text_color(rgb(MUTED)).child(format!("{} of {}", viewer.at + 1, last + 1)));
   let closing = close_button::close_button("viewer-close", move |window, cx| close(Act::Close, window, cx)).debug_selector(|| String::from("viewer-close"));
-  let bar = div().flex_none().flex().items_center().h(px(BAR)).px(px(EDGE)).bg(rgb(PANEL)).border_b_1().border_color(rgb(LINE));
+  let bar = div()
+    .flex_none()
+    .flex()
+    .items_center()
+    .h(px(BAR))
+    .px(px(EDGE))
+    .relative()
+    .child(title_bar::ground(rgb(PANEL)))
+    .border_b_1()
+    .border_color(rgb(LINE));
   let bar = bar.child(div().font_family(MONO_FAMILY).text_size(px(12.)).children(name)).children(place).child(div().flex_1()).child(closing);
   let stage = div()
     .id("viewer-stage")
@@ -265,7 +275,7 @@ pub fn viewer(viewer: &Viewer, opacity: f32, on_act: OnAct) -> AnyElement {
     .children((viewer.at > 0).then(|| step_button("viewer-previous", -1, &on_act)))
     .children((viewer.at < last).then(|| step_button("viewer-next", 1, &on_act)));
   let over = div().id("viewer").occlude().absolute().top_0().left_0().size_full().flex().flex_col();
-  over.bg(style::scrim(style::VIEWER_SCRIM_ALPHA)).opacity(opacity).child(bar).child(stage).into_any_element()
+  over.child(title_bar::ground(style::scrim(style::VIEWER_SCRIM_ALPHA))).opacity(opacity).child(bar).child(stage).into_any_element()
 }
 
 #[cfg(test)]

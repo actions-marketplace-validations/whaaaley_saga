@@ -40,6 +40,7 @@ mod style;
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;
 mod tabs;
+mod title_bar;
 mod toasts;
 mod unstarted;
 mod watch;
@@ -86,6 +87,8 @@ mod components {
   pub mod tabs;
   pub mod toasts;
   pub mod viewer;
+  pub mod window_buttons;
+  pub mod window_frame;
 }
 
 const WINDOW_WIDTH: f32 = 1280.;

@@ -1,9 +1,31 @@
 use crate::sign_off::DialogTarget;
+use gpui::WindowButton;
 
-pub(crate) type Ringed = (DialogTarget, bool);
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Ringed {
+  Answer(DialogTarget, bool),
+  Window(WindowButton),
+}
 
-pub(crate) fn focus_order(pairs: &[DialogTarget]) -> Vec<Ringed> {
-  pairs.iter().flat_map(|target| [true, false].map(|accept| (target.clone(), accept))).collect()
+impl Ringed {
+  pub(crate) fn answer(&self) -> Option<(&DialogTarget, bool)> {
+    match self {
+      Ringed::Answer(target, accept) => Some((target, *accept)),
+      Ringed::Window(_) => None,
+    }
+  }
+
+  pub(crate) fn window(&self) -> Option<WindowButton> {
+    match self {
+      Ringed::Window(button) => Some(*button),
+      Ringed::Answer(..) => None,
+    }
+  }
+}
+
+pub(crate) fn focus_order(pairs: &[DialogTarget], window: impl IntoIterator<Item = WindowButton>) -> Vec<Ringed> {
+  let answers = pairs.iter().flat_map(|target| [true, false].map(|accept| Ringed::Answer(target.clone(), accept)));
+  answers.chain(window.into_iter().map(Ringed::Window)).collect()
 }
 
 pub(crate) fn ring_moved(order: &[Ringed], ringed: Option<&Ringed>, back: bool) -> Option<Ringed> {
@@ -63,33 +85,38 @@ mod tests {
   }
 
   fn order() -> Vec<Ringed> {
-    focus_order(&[DialogTarget::Saga, request("a1")])
+    focus_order(&[DialogTarget::Saga, request("a1")], [])
   }
 
   #[test]
   fn the_ring_visits_the_saga_s_pair_then_the_strip_s_accept_before_reject() {
-    let expected = vec![(DialogTarget::Saga, true), (DialogTarget::Saga, false), (request("a1"), true), (request("a1"), false)];
+    let expected = vec![
+      Ringed::Answer(DialogTarget::Saga, true),
+      Ringed::Answer(DialogTarget::Saga, false),
+      Ringed::Answer(request("a1"), true),
+      Ringed::Answer(request("a1"), false),
+    ];
 
     assert_eq!(order(), expected);
   }
 
   #[test]
   fn tab_with_no_ring_lands_on_the_first_button_and_shift_tab_on_the_last() {
-    assert_eq!(ring_moved(&order(), None, false), Some((DialogTarget::Saga, true)));
-    assert_eq!(ring_moved(&order(), None, true), Some((request("a1"), false)));
+    assert_eq!(ring_moved(&order(), None, false), Some(Ringed::Answer(DialogTarget::Saga, true)));
+    assert_eq!(ring_moved(&order(), None, true), Some(Ringed::Answer(request("a1"), false)));
   }
 
   #[test]
   fn tab_moves_on_one_button_and_shift_tab_back_one() {
-    let ringed = (DialogTarget::Saga, false);
+    let ringed = Ringed::Answer(DialogTarget::Saga, false);
 
-    assert_eq!(ring_moved(&order(), Some(&ringed), false), Some((request("a1"), true)));
-    assert_eq!(ring_moved(&order(), Some(&ringed), true), Some((DialogTarget::Saga, true)));
+    assert_eq!(ring_moved(&order(), Some(&ringed), false), Some(Ringed::Answer(request("a1"), true)));
+    assert_eq!(ring_moved(&order(), Some(&ringed), true), Some(Ringed::Answer(DialogTarget::Saga, true)));
   }
 
   #[test]
   fn tab_wraps_from_the_last_button_to_the_first_and_shift_tab_from_the_first_to_the_last() {
-    let (first, last) = ((DialogTarget::Saga, true), (request("a1"), false));
+    let (first, last) = (Ringed::Answer(DialogTarget::Saga, true), Ringed::Answer(request("a1"), false));
 
     assert_eq!(ring_moved(&order(), Some(&last), false), Some(first.clone()));
     assert_eq!(ring_moved(&order(), Some(&first), true), Some(last));
@@ -97,7 +124,22 @@ mod tests {
 
   #[test]
   fn tab_from_a_ringed_button_now_gone_lands_on_the_first_button() {
-    assert_eq!(ring_moved(&order(), Some(&(request("b2"), true)), false), Some((DialogTarget::Saga, true)));
+    assert_eq!(ring_moved(&order(), Some(&Ringed::Answer(request("b2"), true)), false), Some(Ringed::Answer(DialogTarget::Saga, true)));
+  }
+
+  #[test]
+  fn the_window_s_own_buttons_follow_the_last_answer_and_lead_back_to_the_first() {
+    let order = focus_order(&[DialogTarget::Saga, request("a1")], [WindowButton::Minimize, WindowButton::Close]);
+    let (first, last) = (Ringed::Answer(DialogTarget::Saga, true), Ringed::Answer(request("a1"), false));
+    let (minimize, close) = (Ringed::Window(WindowButton::Minimize), Ringed::Window(WindowButton::Close));
+
+    assert_eq!((last.window(), last.answer()), (None, Some((&request("a1"), false))));
+    assert_eq!((minimize.window(), minimize.answer()), (Some(WindowButton::Minimize), None));
+    assert_eq!(ring_moved(&order, Some(&last), false), Some(minimize.clone()));
+    assert_eq!(ring_moved(&order, Some(&minimize), true), Some(last));
+    assert_eq!(ring_moved(&order, Some(&minimize), false), Some(close.clone()));
+    assert_eq!(ring_moved(&order, Some(&close), false), Some(first.clone()));
+    assert_eq!(ring_moved(&order, Some(&first), true), Some(close));
   }
 
   #[test]
@@ -107,9 +149,9 @@ mod tests {
 
   #[test]
   fn a_read_keeps_a_ringed_button_still_drawn_and_clears_one_gone() {
-    let drawn = (request("a1"), true);
+    let drawn = Ringed::Answer(request("a1"), true);
 
     assert_eq!(ring_kept(&order(), Some(&drawn)), Some(drawn));
-    assert_eq!(ring_kept(&order(), Some(&(request("b2"), true))), None);
+    assert_eq!(ring_kept(&order(), Some(&Ringed::Answer(request("b2"), true))), None);
   }
 }

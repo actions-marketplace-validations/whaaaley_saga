@@ -6,7 +6,7 @@ use crate::icons;
 use crate::icons::{BIG_ICON, ISSUES_OPEN_PATH, ISSUES_PATH, SIDEBAR_OPEN_PATH, SIDEBAR_PATH};
 use crate::parse;
 use crate::style::{HOVERED, LINE, LINE_RATIO, MUTED, SURFACE, TEXT, band_shade};
-use gpui::{AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb};
+use gpui::{AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, px, rgb};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const BUTTON_WIDTH: f32 = 32.;
@@ -20,6 +20,8 @@ pub struct StatusBarInput<'a> {
   pub raw: bool,
   pub issues: Option<SidebarToggle>,
   pub run_log: Option<SidebarToggle>,
+  /// Its two corners, where they are the window's own.
+  pub round: [Pixels; 2],
 }
 
 fn sidebar_button(id: &'static str, paths: (&'static str, &'static str), toggle: SidebarToggle) -> AnyElement {
@@ -46,7 +48,15 @@ fn told(event: &str) -> String {
 }
 
 pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
-  let StatusBarInput { glance, event, note, raw, issues, run_log } = input;
+  let StatusBarInput {
+    glance,
+    event,
+    note,
+    raw,
+    issues,
+    run_log,
+    round,
+  } = input;
   let issues = issues.map(|toggle| sidebar_button("issues-toggle", (ISSUES_OPEN_PATH, ISSUES_PATH), toggle));
   let run_log = run_log.map(|toggle| sidebar_button("sidebar-toggle", (SIDEBAR_OPEN_PATH, SIDEBAR_PATH), toggle));
   let bar = div()
@@ -60,6 +70,8 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     .text_size(px(11.))
     .line_height(px(11. * LINE_RATIO))
     .bg(band_shade())
+    .rounded_bl(round[0])
+    .rounded_br(round[1])
     .border_t_1()
     .border_color(rgb(LINE))
     .children(issues);
@@ -105,6 +117,7 @@ mod tests {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
       let event = (0, String::from("Step 3 passed"));
       let input = StatusBarInput {
+        round: [px(0.); 2],
         glance: Some(String::from("Quiet for 3h")),
         event: Some(&event),
         note: self.0,

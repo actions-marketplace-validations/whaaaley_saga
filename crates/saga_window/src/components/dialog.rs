@@ -2,6 +2,7 @@ use crate::components::close_button;
 use crate::components::close_button::CLOSE_SIZE;
 use crate::style;
 use crate::style::{BACKGROUND, LINE};
+use crate::title_bar;
 use gpui::{AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Styled, Window, div, px, rgb};
 use std::rc::Rc;
 
@@ -30,7 +31,11 @@ pub fn dialog(id: impl Into<ElementId>, width: f32, opacity: f32, on_close: Clos
     .border_1()
     .border_color(rgb(LINE));
   let backdrop = div().id(id).occlude().absolute().top_0().left_0().size_full().p_4().flex().items_center().justify_center();
-  backdrop.bg(style::scrim(style::SCRIM_ALPHA)).opacity(opacity).child(card.children(content).child(closing)).into_any_element()
+  backdrop
+    .child(title_bar::ground(style::scrim(style::SCRIM_ALPHA)))
+    .opacity(opacity)
+    .child(card.children(content).child(closing))
+    .into_any_element()
 }
 
 #[cfg(test)]

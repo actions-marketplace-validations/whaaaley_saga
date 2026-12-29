@@ -1,4 +1,5 @@
 use crate::sound;
+use crate::title_bar;
 use crate::watch::{Batch, Batches, Sets, WATCH_IDLE};
 use crate::wsl::{self, Inside, Ran, Remote, Trouble};
 use saga_format::heard::Heard;
@@ -122,6 +123,17 @@ pub(crate) fn less_motion() -> bool {
 }
 
 pub(crate) fn before_window() {}
+
+pub(crate) fn frame(window: &gpui::Window, _: &gpui::App) -> Option<title_bar::Frame> {
+  Some(title_bar::Frame {
+    left: Vec::new(),
+    right: vec![gpui::WindowButton::Minimize, gpui::WindowButton::Maximize, gpui::WindowButton::Close],
+    maximized: window.is_maximized(),
+    active: window.is_window_active(),
+    native: true,
+    tiling: None,
+  })
+}
 
 pub(crate) fn entered(args: Vec<String>) -> Vec<String> {
   let (distribution, rest) = wsl::chosen(&args).unwrap_or_else(|refused| {

@@ -26,6 +26,8 @@ use crate::components::tabs::{SidebarToggle, Tab, TabBarInput, TabState};
 use crate::components::toasts::ToastCard;
 use crate::components::viewer;
 use crate::components::viewer::Viewer;
+use crate::components::window_buttons::{Held, TitleBar};
+use crate::components::window_frame;
 use crate::components::{
   agent_output, agent_sidebar, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, loop_page, loops_bar, message, pill, raw_view, requests, saga_view, scroll_fade,
   section_heading, shine, shortcuts, sign_off, status_bar, switcher, tabs, toasts,
@@ -48,9 +50,10 @@ use crate::preview::text_field::{TextField, text_field};
 use crate::sign_off::Focus;
 use crate::style::{AMBER, BACKGROUND, BLUE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT};
 use crate::tabs::{FirstRead, SagaTab, bar_share};
+use crate::title_bar::{CORNER, Frame};
 use crate::toasts::{TOAST_TOP, ToastKind};
 use crate::{animation, columns, issues, keybindings, list_rows, parse, screens, style};
-use gpui::{AnyElement, App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, div, point, px, rgb};
+use gpui::{AnyElement, App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, WindowButton, div, point, px, rgb};
 use lib::local_time::Moment;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -79,6 +82,7 @@ pub(super) fn components() -> Vec<Component> {
   vec![
     component("Window", "Saga view", &["components/saga_view"], saga_views()),
     component("Window", "Tab bar", &["components/tabs", "components/tab_scroll"], tab_bars()),
+    component("Window", "Title bar", &["components/window_buttons", "components/window_frame"], title_bars()),
     component("Window", "Loops bar", &["components/loops_bar"], loops_bars()),
     component("Window", "Loop page", &["components/loop_page"], loop_pages()),
     component("Window", "Log", &["components/log_view"], log_views()),
@@ -277,6 +281,7 @@ fn status_line(event: Option<(&str, u64)>, raw: bool) -> AnyElement {
 fn status_line_of(event: Option<&(u64, String)>, raw: bool, (issues, run_log): (bool, Option<bool>)) -> AnyElement {
   let toggle = |open| SidebarToggle { open, on_toggle: Rc::new(|_, _| {}) };
   let input = StatusBarInput {
+    round: [px(0.); 2],
     glance: event.map(|_| String::from("Working on step 12, 2m ago")),
     event,
     note: None,
@@ -444,6 +449,10 @@ fn log_views() -> Vec<State> {
 const CLOSED: (bool, Option<bool>) = (false, Some(false));
 
 fn bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>) -> AnyElement {
+  titled_bar(tabs, shown, None)
+}
+
+fn titled_bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>, title: Option<TitleBar>) -> AnyElement {
   let toggle = |open| SidebarToggle { open, on_toggle: Rc::new(|_, _| {}) };
   let shown = shown.into();
   tabs::tab_bar(TabBarInput {
@@ -453,6 +462,8 @@ fn bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>) -> AnyElement {
     scroll: gpui::ScrollHandle::new(),
     on_show: Rc::new(|_, _, _| {}),
     on_close: Rc::new(|_, _, _| {}),
+    on_switch: Rc::new(|_, _| {}),
+    title,
   })
 }
 
@@ -525,6 +536,56 @@ fn loop_pages() -> Vec<State> {
     })
   };
   vec![drawn("A round under way", COLUMN), drawn("In a small window", 420.)]
+}
+
+fn title_bars() -> Vec<State> {
+  let all = [WindowButton::Minimize, WindowButton::Maximize, WindowButton::Close];
+  let windows = move || Frame {
+    left: Vec::new(),
+    right: all.to_vec(),
+    maximized: false,
+    active: true,
+    native: false,
+    tiling: None,
+  };
+  let row = |frame: &Frame, width: f32, tabs: usize, ringed: Option<WindowButton>| {
+    let title = TitleBar {
+      frame: frame.clone(),
+      width,
+      ringed,
+      held: Held::default(),
+      on_act: Rc::new(|_, _, _| {}),
+    };
+    let states = [TabState::Running, TabState::Complete, TabState::Working, TabState::Waits, TabState::Paused, TabState::Quiet, TabState::Problem, TabState::Bell];
+    let names = ["CSV export", "Faster search", "Dark mode", "Invite emails", "Reports", "Settings", "Import", "Login fix"];
+    titled_bar(names.into_iter().zip(states).take(tabs).map(|(name, state)| tab(name, state)).collect(), 0, Some(title))
+  };
+  let drawn = move |name, width, tabs, frame: Frame| state(name, width, None, move |_, _| row(&frame, width, tabs, None));
+  let left = Frame {
+    left: vec![WindowButton::Close, WindowButton::Minimize, WindowButton::Maximize],
+    right: Vec::new(),
+    ..windows()
+  };
+  let floating = Frame {
+    tiling: Some(gpui::Tiling::default()),
+    ..windows()
+  };
+  vec![
+    drawn("One tab", COLUMN, 1, windows()),
+    drawn("More tabs than fit", COLUMN, 8, windows()),
+    drawn("Maximized", COLUMN, 2, Frame { maximized: true, ..windows() }),
+    drawn("Another window has the focus", COLUMN, 2, Frame { active: false, ..windows() }),
+    state("Close ringed", COLUMN, None, move |_, _| row(&windows(), COLUMN, 2, Some(WindowButton::Close))),
+    drawn("Buttons at the left", COLUMN, 2, left),
+    drawn("At 420, Log without its name", 420., 1, windows()),
+    drawn("At 360, a short tab", 360., 1, windows()),
+    drawn("At 320, the switcher's button", 320., 1, windows()),
+    state("Floating on Linux", COLUMN, Some(240.), move |_, _| {
+      let margins = floating.margins();
+      let shown = div().size_full().rounded(px(CORNER)).bg(rgb(BACKGROUND)).child(row(&floating, COLUMN - f32::from(margins.left + margins.right), 2, None));
+      window_frame::window_frame(Some(&floating), shown, Rc::new(|_, _, _| {}), gpui::size(px(COLUMN), px(240.)))
+    }),
+  ]
 }
 
 fn tab_bars() -> Vec<State> {
@@ -1459,9 +1520,11 @@ fn text_effects() -> Vec<State> {
   ]
 }
 
-pub(crate) const COLORS: [(&str, u32, &str); 18] = [
+pub(crate) const COLORS: [(&str, u32, &str); 20] = [
   ("BACKGROUND", style::BACKGROUND, "the window and its dialogs"),
   ("PANEL", style::PANEL, "sidebars, band and status bar"),
+  ("GRIP", style::GRIP, "the dots that drag the window"),
+  ("GRIP_LIT", style::GRIP_LIT, "those dots under the pointer"),
   ("LINE", style::LINE, "borders, thumbs and a quiet button"),
   ("LIT", style::LIT, "a selected step, a toast under the pointer"),
   ("MUTED", style::MUTED, "labels and locked steps"),

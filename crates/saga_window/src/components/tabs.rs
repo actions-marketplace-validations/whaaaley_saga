@@ -4,13 +4,16 @@ use crate::components::fade;
 use crate::components::fade::{Fill, Shade};
 use crate::components::moving;
 use crate::components::scroll_fade;
+use crate::components::window_buttons;
+use crate::components::window_buttons::TitleBar;
 use crate::grid::{BAR, ICON_COLUMN};
 use crate::icons;
-use crate::icons::{BELL_PATH, BIG_ICON, CHECKED_PATH, CLOCK_PATH, IconSize, LOG_PATH, PAUSE_PATH, ROBOT_PATH, SMALL_ICON, WARNING_PATH};
+use crate::icons::{ARROW_DOWN_PATH, BELL_PATH, BIG_ICON, CHECKED_PATH, CLOCK_PATH, IconSize, LOG_PATH, PAUSE_PATH, ROBOT_PATH, SMALL_ICON, WARNING_PATH};
 use crate::style;
 use crate::style::{AMBER, ATTENTION, BLUE, DING, GREEN, HOVERED, LINE, LINE_RATIO, MUTED, RED, SURFACE, TEXT, WAITING};
 use crate::tabs::bar_shown;
-use gpui::{AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Rgba, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb};
+use crate::title_bar::Fit;
+use gpui::{AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Rgba, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, rgb};
 use std::rc::Rc;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -48,7 +51,10 @@ const NAME_SIZE: f32 = 13.;
 const NAME_LINE: f32 = 16.;
 const GLANCE_SIZE: f32 = 10.;
 const GLANCE_LINE: f32 = 14.;
-const TAB_MIN: f32 = BIG_ICON.pixels() + TAB_NAME_MIN + close_button::CLOSE_SIZE + TAB_GAPS;
+const TAB_NAME_SHORT: f32 = 36.;
+const AROUND_NAME: f32 = BIG_ICON.pixels() + close_button::CLOSE_SIZE + TAB_GAPS;
+const TAB_MIN: f32 = AROUND_NAME + TAB_NAME_MIN;
+const TAB_SHORT: f32 = AROUND_NAME + TAB_NAME_SHORT;
 
 pub fn resting_dot() -> Div {
   div().size(px(8.)).rounded_full().bg(rgb(GREEN)).opacity(0.75)
@@ -118,6 +124,8 @@ pub struct TabBarInput {
   pub scroll: ScrollHandle,
   pub on_show: Picked,
   pub on_close: Picked,
+  pub on_switch: Toggled,
+  pub title: Option<TitleBar>,
 }
 
 pub type Toggled = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -141,32 +149,80 @@ fn before_words(icon: impl IntoElement) -> Div {
   div().flex_none().mr(px(AFTER_ICON - FRAME_GAP)).child(icon)
 }
 
-fn log_button(toggle: SidebarToggle, tabs: usize) -> AnyElement {
+fn log_button(toggle: SidebarToggle, tabs: usize, whole: bool, color: u32) -> AnyElement {
   let on_toggle = toggle.on_toggle;
-  let icon = icons::icon(LOG_PATH, BIG_ICON).text_color(rgb(TEXT));
+  let icon = icons::icon(LOG_PATH, BIG_ICON).text_color(rgb(color)).debug_selector(move || format!("log-mark {color:06x}"));
   let button = tab_frame("log-button")
     .flex_none()
     .pl(px(ICON_ROOM))
-    .pr(px(10.))
+    .pr(px(if whole { 10. } else { ICON_ROOM }))
     .cursor_pointer()
-    .text_color(rgb(TEXT))
+    .text_color(rgb(color))
     .debug_selector(|| String::from("log-button"));
   let button = match log_fill(toggle.open) {
     Some(fill) => button.bg(fill),
     None => button.hover(|style| style.bg(rgb(HOVERED))),
   };
+  let icon = if whole { before_words(icon) } else { div().flex_none().child(icon) };
   let button = button
-    .child(before_words(icon).debug_selector(|| String::from("log-icon")))
-    .child(div().debug_selector(|| String::from("log-words")).child("Log"))
+    .child(icon.debug_selector(|| String::from("log-icon")))
+    .children(whole.then(|| div().debug_selector(|| String::from("log-words")).child("Log")))
     .on_click(move |_, window, cx| on_toggle(window, cx));
-  let line = bar_shown(tabs).then(|| div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(LINE)));
+  let line = (whole && bar_shown(tabs)).then(|| div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(LINE)));
   div().flex_none().flex().items_center().gap_2().child(button).children(line).into_any_element()
 }
 
+fn switch_button(on_switch: Toggled, color: u32) -> AnyElement {
+  tab_frame("tabs-button")
+    .debug_selector(|| String::from("tabs-button"))
+    .flex_none()
+    .px(px(ICON_ROOM))
+    .cursor_pointer()
+    .bg(rgb(SURFACE))
+    .text_color(rgb(color))
+    .hover(|style| style.bg(rgb(LINE)))
+    .child("Tabs")
+    .child(icons::icon(ARROW_DOWN_PATH, SMALL_ICON).text_color(rgb(MUTED)))
+    .on_click(move |_, window, cx| on_switch(window, cx))
+    .into_any_element()
+}
+
+/// The row of the tabs, with saga's part of the window's frame around it.
+fn title_row(title: &TitleBar, log: AnyElement, area: Option<Div>) -> AnyElement {
+  let (left, right) = [true, false].map(|left| window_buttons::window_buttons(title, left)).into();
+  let grip_first = left.is_some() && right.is_none();
+  let grip = window_buttons::grip(title, !grip_first);
+  let (before, after) = if grip_first { (Some(grip), window_buttons::tail(title)) } else { (None, grip) };
+  let row = div().debug_selector(|| String::from("title-row")).flex().flex_none().w_full().items_center().h(px(BAR)).border_b_1().border_color(rgb(LINE));
+  row
+    .children(left)
+    .children(before)
+    .child(div().flex_none().pl_1().pr_2().child(log))
+    .children(area)
+    .child(after)
+    .children(right)
+    .into_any_element()
+}
+
 pub fn tab_bar(input: TabBarInput) -> AnyElement {
-  let TabBarInput { log, tabs, shown, scroll, on_show, on_close } = input;
+  let TabBarInput {
+    log,
+    tabs,
+    shown,
+    scroll,
+    on_show,
+    on_close,
+    on_switch,
+    title,
+  } = input;
   let count = tabs.len();
-  let log = log_button(log, count);
+  let fit = title.as_ref().map_or(Fit::Whole, |title| title.frame.fit(title.width));
+  let words = if title.as_ref().is_some_and(|title| !title.frame.active) { MUTED } else { TEXT };
+  let log = log_button(log, count, fit == Fit::Whole, words);
+  if let Some(title) = title.as_ref().filter(|_| fit == Fit::Switcher) {
+    let switch = (count > 0).then(|| div().flex_none().child(switch_button(on_switch, words)));
+    return title_row(title, log, switch);
+  }
   let mut bar = div()
     .id("tab-bar")
     .debug_selector(|| String::from("tab-bar"))
@@ -199,19 +255,23 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       Some(shade) => fade::trailing_pulse(text, shade, hovered.clone()),
       None => fade::trailing(text, Fill { background, hovered: hovered.clone() }),
     };
-    let name = faded(tab.name.into_any_element()).text_color(rgb(TEXT));
-    let words = div().debug_selector(move || format!("tab-words-{index}")).flex_auto().flex().flex_col().min_w(px(0.));
-    let words = match tab.glance {
+    let closes = format!("Close {} tab", tab.name);
+    let name = faded(tab.name.into_any_element()).text_color(rgb(words)).debug_selector(move || format!("tab-name-{index} {words:06x}"));
+    let named = div().debug_selector(move || format!("tab-words-{index}")).flex_auto().flex().flex_col().min_w(px(0.));
+    let named = match tab.glance {
       Some(glance) => {
         let drawn = format!("tab-glance-{index} {glance}");
         let glance = faded(glance.into_any_element()).debug_selector(move || drawn).text_color(rgb(MUTED));
         let name = name.text_size(px(NAME_SIZE)).line_height(px(NAME_LINE));
-        words.child(name).child(glance.text_size(px(GLANCE_SIZE)).line_height(px(GLANCE_LINE)))
+        named.child(name).child(glance.text_size(px(GLANCE_SIZE)).line_height(px(GLANCE_LINE)))
       }
-      None => words.child(name),
+      None => named.child(name),
     };
     let close_picked = on_close.clone();
-    let close = (count > 1).then(|| close_button::close_button(("close", index), move |window, cx| close_picked(index, window, cx)).debug_selector(move || format!("close-{index}")));
+    let close = (count > 1).then(|| {
+      let close = close_button::close_button(("close", index), move |window, cx| close_picked(index, window, cx));
+      div().flex_none().debug_selector(move || format!("close-{index}")).child(window_buttons::named(close, closes))
+    });
     let show_picked = on_show.clone();
     let mut button = tab_frame(("tab", index))
       .group("tab")
@@ -219,12 +279,12 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
       .children(shade.map(pulse))
       .flex_initial()
       .debug_selector(move || format!("tab-{index}"))
-      .min_w(px(TAB_MIN))
+      .min_w(px(if fit == Fit::ShortTabs { TAB_SHORT } else { TAB_MIN }))
       .max_w(px(TAB_MAX))
       .pl(px(ICON_ROOM))
       .pr(px(CLOSE_ROOM))
       .child(before_words(state_icon(&tab.state, BIG_ICON)).debug_selector(move || format!("tab-icon-{index}")))
-      .child(words)
+      .child(named)
       .children(close)
       .on_click(move |_, window, cx| show_picked(index, window, cx));
     if let Some(fill) = still {
@@ -235,7 +295,11 @@ pub fn tab_bar(input: TabBarInput) -> AnyElement {
     }
     bar = bar.child(button);
   }
-  let area = div().relative().flex_1().min_w(px(0.)).h_full().child(bar).child(scroll_fade::side_fades(scroll, rgb(style::BACKGROUND)));
+  let area = div().relative().map(|area| if title.is_some() { area.flex_initial() } else { area.flex_1() });
+  let area = area.min_w(px(0.)).h_full().child(bar).child(scroll_fade::side_fades(scroll, rgb(style::BACKGROUND)));
+  if let Some(title) = &title {
+    return title_row(title, log, Some(area));
+  }
   let row = div().flex().flex_none().w_full().items_center().gap_2().px_1().h(px(BAR)).border_b_1().border_color(rgb(LINE));
   row.child(log).child(area).into_any_element()
 }
@@ -360,6 +424,8 @@ mod tests {
         scroll: ScrollHandle::new(),
         on_show: Rc::new(|_, _, _| {}),
         on_close: Rc::new(|_, _, _| {}),
+        on_switch: Rc::new(|_, _| {}),
+        title: None,
       });
       div().w(px(700.)).child(tabs)
     }
@@ -412,6 +478,8 @@ mod tests {
         scroll: ScrollHandle::new(),
         on_show: Rc::new(|_, _, _| {}),
         on_close: Rc::new(|_, _, _| {}),
+        on_switch: Rc::new(|_, _| {}),
+        title: None,
       });
       div().w(px(700.)).child(moving::opened(self.marks.clone())).child(bar).child(moving::closed())
     }
@@ -484,6 +552,8 @@ mod tests {
         scroll: self.scroll.clone(),
         on_show: Rc::new(|_, _, _| {}),
         on_close: Rc::new(|_, _, _| {}),
+        on_switch: Rc::new(|_, _| {}),
+        title: None,
       });
       div().w(px(700.)).child(moving::opened(self.marks.clone())).child(bar).child(moving::closed())
     }
@@ -509,6 +579,62 @@ mod tests {
     assert_eq!(faded_edges(12, 0., cx), [right]);
     assert_eq!(faded_edges(12, 0.5, cx), [left, right]);
     assert_eq!(faded_edges(12, 1., cx), [left]);
+  }
+
+  struct Titled(bool);
+
+  impl gpui::Render for Titled {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+      let frame = crate::title_bar::Frame {
+        left: Vec::new(),
+        right: vec![gpui::WindowButton::Close],
+        maximized: false,
+        active: self.0,
+        native: true,
+        tiling: None,
+      };
+      let resting = Tab {
+        name: String::from("Export"),
+        glance: None,
+        state: TabState::Resting,
+        since_ding: None,
+        waiting: false,
+      };
+      let bar = tab_bar(TabBarInput {
+        log: log_closed(),
+        tabs: vec![resting],
+        shown: None,
+        scroll: ScrollHandle::new(),
+        on_show: Rc::new(|_, _, _| {}),
+        on_close: Rc::new(|_, _, _| {}),
+        on_switch: Rc::new(|_, _| {}),
+        title: Some(TitleBar {
+          frame,
+          width: 700.,
+          ringed: None,
+          held: window_buttons::Held::default(),
+          on_act: Rc::new(|_, _, _| {}),
+        }),
+      });
+      div().w(px(700.)).child(bar)
+    }
+  }
+
+  #[gpui::test]
+  fn a_state_s_icon_keeps_its_color_without_the_focus(cx: &mut gpui::TestAppContext) {
+    let painted = [true, false].map(|active| {
+      let (_, cx) = cx.add_window_view(|_, _| Titled(active));
+      cx.run_until_parked();
+      let muted = cx.debug_bounds("tab-name-0 9499a0").is_some();
+      assert_eq!(muted, !active);
+      let place = cx.debug_bounds("tab-icon-0").unwrap();
+      let (scale, quads) = cx.update(|window, _| (window.scale_factor(), window.painted_quads()));
+      let at = |quad: &gpui::Quad| gpui::point(px(quad.bounds.center().x.0 / scale), px(quad.bounds.center().y.0 / scale));
+      quads.into_iter().filter(|quad| place.contains(&at(quad))).map(|quad| quad.background).collect::<Vec<_>>()
+    });
+
+    let green: gpui::Hsla = rgb(GREEN).into();
+    assert_eq!(painted, [(); 2].map(|()| vec![green.opacity(0.75).into()]));
   }
 
   #[test]

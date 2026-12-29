@@ -1,6 +1,7 @@
 use crate::animation;
 use crate::parse;
 use crate::socket::{preview_sockets, socket_path};
+use crate::title_bar;
 use crate::watch::{self, Batches, Sets};
 use saga_format::launch::{Asked, add_bytes, launch_bytes, preview_bytes};
 use saga_format::sockets;
@@ -37,6 +38,17 @@ pub(crate) struct Shared {
 
 pub(crate) fn before_window() {
   desktop::before_window();
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn frame(window: &gpui::Window, cx: &gpui::App) -> Option<title_bar::Frame> {
+  let layout = cx.button_layout().unwrap_or_else(gpui::WindowButtonLayout::linux_default);
+  title_bar::left_to_us(window.window_decorations(), layout, window.window_controls(), window.is_maximized(), window.is_window_active())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn frame(_: &gpui::Window, _: &gpui::App) -> Option<title_bar::Frame> {
+  None
 }
 
 /// The command that reads the desktop's setting, and its answer when less motion is asked for.

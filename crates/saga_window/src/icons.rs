@@ -77,7 +77,13 @@ pub(crate) const SKIPPED_PATH: &str = "skipped.svg";
 
 pub(crate) const PAUSE_PATH: &str = "pause.svg";
 
-pub(crate) const ICONS: [(&str, &[u8]); 29] = [
+pub(crate) const MINIMIZE_PATH: &str = "minimize-window.svg";
+
+pub(crate) const MAXIMIZE_PATH: &str = "maximize-window.svg";
+
+pub(crate) const RESTORE_PATH: &str = "restore-window.svg";
+
+pub(crate) const ICONS: [(&str, &[u8]); 32] = [
   (SPINNER_PATH, include_bytes!("../../../assets/icons/spinner.svg")),
   (CHECKED_PATH, include_bytes!("../../../assets/icons/check-circle-fill.svg")),
   (UNCHECKED_PATH, include_bytes!("../../../assets/icons/circle.svg")),
@@ -107,6 +113,9 @@ pub(crate) const ICONS: [(&str, &[u8]); 29] = [
   (CLOCK_PATH, include_bytes!("../../../assets/icons/clock-bold.svg")),
   (SKIPPED_PATH, include_bytes!("../../../assets/icons/skip-forward-bold.svg")),
   (PAUSE_PATH, include_bytes!("../../../assets/icons/pause.svg")),
+  (MINIMIZE_PATH, include_bytes!("../../../assets/icons/minimize-window.svg")),
+  (MAXIMIZE_PATH, include_bytes!("../../../assets/icons/maximize-window.svg")),
+  (RESTORE_PATH, include_bytes!("../../../assets/icons/restore-window.svg")),
 ];
 
 pub(crate) const INTER_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.otf");
