@@ -403,7 +403,7 @@ fn settled() -> anyhow::Result<Vec<String>> {
   let mut lines = Vec::new();
   if Path::new(DECISIONS).exists() {
     let decisions = fs::read_to_string(DECISIONS).with_context(|| format!("cannot read {}", DECISIONS))?;
-    lines.push(String::from("Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:"));
+    lines.push(String::from("Settled decisions the work follows:"));
     lines.extend(decisions.lines().map(String::from));
   }
   Ok(lines)

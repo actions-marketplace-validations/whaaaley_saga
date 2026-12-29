@@ -10783,8 +10783,9 @@ mod settled_decisions {
     project.advance(&[]);
 
     let brief = project.read(".brief");
-    let decisions = "Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:\n60. No upgrade paths\n";
+    let decisions = "Settled decisions the work follows:\n60. No upgrade paths\n";
     assert!(brief.contains(decisions), "{}", brief);
+    assert!(!brief.contains("PLAN.md"), "{}", brief);
   }
 
   #[test]

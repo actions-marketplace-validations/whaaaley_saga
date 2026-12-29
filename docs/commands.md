@@ -249,7 +249,7 @@ A run is known to be alive the same way while it runs a check, a build or a [`wh
 ### Findings the agent will not fix
 
 - An agent that will not fix a finding, because a settled decision or a later step already answers it, writes why into `.saga/decisions.md`.
-- Every review brief carries each line of that file, when it exists, under `Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:`. PLAN.md is where a project may keep what its user decided, at its root; saga neither writes it nor needs it. The lines are the working agent's claims for the reviewer to check, never rulings.
+- Every review brief carries each line of that file, when it exists, under `Settled decisions the work follows:`, the heading the builder's brief has too. The lines are the working agent's claims for the reviewer to check, never rulings.
 - A `.saga/decisions.md` that exists but cannot be read stops the run with `cannot read .saga/decisions.md: <reason>` before any id is issued, counting nothing, so no reviewer runs without the decisions it was promised.
 
 ### Skipped findings

@@ -633,7 +633,7 @@ Find what this step changed in the working tree yourself, read it and run what y
 Each finding holds six parts: rule, what the lines break, a rule of the project, what the step asks for, or what the code must do; at, the path:line; lines, the lines it rests on, copied from that file as they stand; problem, what is wrong with them; level; and harm.
 The level says how sure you are, not how much it matters: certain when the quoted lines alone show it, likely when it follows from them and something else you read or worked out, doubtful when you could not confirm it. A finding about something missing quotes the lines where it belongs and is likely at most.
 The harm says what happens if you are right, not how sure you are: high when work or data is lost, a result is wrong, it crashes or it is open to attack, medium when some case misbehaves or misleads or a promised test or document is missing, low when nobody using it would notice.
-Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:
+Settled decisions the work follows:
 <each line of .saga/decisions.md>
 End your reply with one JSON line and nothing after it: {"verdict": "approve", "id": "<id>"} when nothing is wrong, {"verdict": "reject", "id": "<id>", "findings": [{"rule": "...", "at": "path:line", "lines": "...", "problem": "...", "level": "certain, likely or doubtful", "harm": "high, medium or low"}]} with one object for each finding, or {"verdict": "escalate", "id": "<id>", "reason": "..."} with the reason only the user can decide.
 unlock id: <id>

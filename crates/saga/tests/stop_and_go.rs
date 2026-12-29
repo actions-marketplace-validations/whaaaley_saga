@@ -643,11 +643,9 @@ mod reviews {
     project.saga(&["go"]);
 
     let brief = fs::read_to_string(project.root.join("brief.txt")).unwrap();
-    has(
-      &brief,
-      "Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:\nfinding 1 waits for the export chapter\n",
-    );
+    has(&brief, "Settled decisions the work follows:\nfinding 1 waits for the export chapter\n");
     assert!(brief.lines().last().unwrap_or_default().starts_with("unlock id: "), "{}", brief);
+    lacks(&brief, "PLAN.md");
     lacks(&brief, "saga unlock");
     lacks(&brief, "declined");
   }
