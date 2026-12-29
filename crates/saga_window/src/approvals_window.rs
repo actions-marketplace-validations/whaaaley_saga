@@ -453,7 +453,7 @@ fn keys_that_move_the_window_type_into_the_reason(cx: &mut TestAppContext) {
   shown.click("approval-0");
   shown.click("reject");
 
-  shown.keys("j k space j left left backspace delete end x home y ctrl-a ctrl-c end ctrl-v");
+  shown.keys("j k space j left left backspace delete end x home y secondary-a secondary-c end secondary-v");
 
   assert_eq!(shown.typed().as_deref(), Some("yjjxyjjx"));
   shown.keys("escape");

@@ -210,6 +210,7 @@ mod tests {
     fs::remove_dir_all(&home).unwrap();
   }
 
+  /// GTK reads the cache instead of the folder unless the folder is the newer one.
   #[cfg(target_os = "linux")]
   #[test]
   fn an_older_icon_cache_does_not_hide_the_icons() {
@@ -224,7 +225,6 @@ mod tests {
       cache.set_modified(before).unwrap();
       fs::File::open(icons(home)).unwrap().set_modified(before).unwrap();
     });
-    // GTK reads the cache instead of the folder unless the folder is the newer one.
     assert!(changed(icons(&home)) > changed(icons(&home).join("icon-theme.cache")));
     fs::remove_dir_all(&home).unwrap();
   }

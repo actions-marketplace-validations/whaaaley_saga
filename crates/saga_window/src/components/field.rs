@@ -320,7 +320,7 @@ mod tests {
 
     cx.simulate_click(left, Modifiers::none());
     cx.simulate_input("one two");
-    cx.simulate_keystrokes("shift-left shift-left shift-left ctrl-x home ctrl-c ctrl-v ctrl-z");
+    cx.simulate_keystrokes("shift-left shift-left shift-left secondary-x home secondary-c secondary-v secondary-z");
     assert_eq!(text(cx), "twoone ");
 
     cx.simulate_keystrokes("home shift-right shift-right left x");
