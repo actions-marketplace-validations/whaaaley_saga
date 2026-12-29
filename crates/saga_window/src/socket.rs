@@ -49,6 +49,8 @@ pub(crate) struct Filed {
   pub(crate) title: String,
   pub(crate) detail: String,
   pub(crate) saga: String,
+  /// When it was filed, in milliseconds since 1970.
+  pub(crate) at: Option<u64>,
 }
 
 pub(crate) fn state_home() -> Option<PathBuf> {
@@ -79,6 +81,11 @@ pub(crate) fn requests_under(home: &Path, project: &Path) -> Vec<Filed> {
   found
 }
 
+fn filed_at(path: &Path) -> Option<u64> {
+  let written = fs::metadata(path).ok()?.modified().ok()?;
+  written.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_millis() as u64)
+}
+
 fn requests_in(folder: &Path, tool: &str) -> Vec<Filed> {
   let Ok(files) = fs::read_dir(folder) else { return Vec::new() };
   let mut paths: Vec<PathBuf> = files.flatten().map(|file| file.path()).filter(|path| path.extension().is_some_and(|extension| extension == "toml")).collect();
@@ -100,6 +107,7 @@ fn requests_in(folder: &Path, tool: &str) -> Vec<Filed> {
       title: field("title"),
       detail: field("detail"),
       saga,
+      at: filed_at(&path),
     });
   }
   found
@@ -334,6 +342,7 @@ mod tests {
       title: String::from("t"),
       detail: String::new(),
       saga: String::new(),
+      at: None,
     };
 
     assert_eq!(dismissal_line(7, &filed).to_line(), "7\tother\tab12\taccept\tt\tdismiss\tdismissed\n");
@@ -407,6 +416,7 @@ mod tests {
       title: format!("{}: {}", saga, kind),
       detail: String::new(),
       saga: String::from(saga),
+      at: None,
     }
   }
 

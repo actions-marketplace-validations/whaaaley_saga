@@ -721,7 +721,7 @@ When the user's Accept passes a step, saga keeps copies of its pictures:
 
 ### `saga issues`
 
-`saga issues` prints your tracker's backlog for the window's issues sidebar. Saga names no tracker and reads no tracker's files: you name a command that prints the backlog.
+`saga issues` prints your tracker's backlog for the issues in the window's left pane. Saga names no tracker and reads no tracker's files: you name a command that prints the backlog.
 
 ```toml
 [saga.hooks]
@@ -863,6 +863,9 @@ What comes back:
 - Each takes saga's lock, does what [Stops](#stops) states in one state write, removes the request file and exits 0. It never runs a gate itself, so a press returns at once. After an Accept the window [carries on](#after-an-accept-saga-go---saga-name---carry-on).
 - The reason is one line. A missing or blank one exits 2 with `a reject needs its reason`, and one holding a newline or other control character with `a reject reason must be one line with no control characters`.
 - An answer to a question the run [went on past](sagas.md#going-on-past-a-question) is kept: it prints `accepted step <n>, taken up once this chapter ends`, or `rejected step <n>: <reason>, taken up once this chapter ends`, and the next answer to it is refused.
+- `saga reject --id <id> --note <reason>` gives a rejection its reason afterwards, as the window's field does. It takes the place of the reason recorded with the rejection of question `<id>`, answers nothing and starts nothing. The agent reads it as the step's open finding, and a session that already heard of the rejection hears it once more, with this reason, at its next stop. It prints `noted on step <n>: <reason>`, then the saga's block.
+- `--note` or `--id` without its value exits 2 with the usage and answers nothing.
+- A `--note` for a question that wasn't rejected, or whose saga has asked again since, changes nothing and exits 2 with `rejection <id> is no longer open: tell the agent in the chat`.
 - With nothing waiting both exit 2 with `nothing waits for the user`, and with an id whose question has gone, with `request <id> is stale: the window shows the current one`.
 
 Each prints one of these lines, then the saga's block:

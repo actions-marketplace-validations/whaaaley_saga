@@ -4,12 +4,14 @@ use super::{Component, Draw, State};
 use crate::columns::{Columns, Widths};
 use crate::components::agent_output::AgentRun;
 use crate::components::agent_sidebar::{Entry, Prepared, SidebarInput, SidebarLog};
+use crate::components::approvals::{ApprovalRow, ApprovalsInput, NoteRow, OpenRow};
 use crate::components::band::BandInput;
 use crate::components::chapter_row::{Drawn, Pick};
 use crate::components::dialog::Close;
 use crate::components::diff;
 use crate::components::diff::Kind;
 use crate::components::fade::Fill;
+use crate::components::field::Field;
 use crate::components::finding;
 use crate::components::issues_sidebar::{IssuesInput, IssuesPane};
 use crate::components::log_view::LogInput;
@@ -29,7 +31,7 @@ use crate::components::viewer::Viewer;
 use crate::components::window_buttons::{Held, TitleBar};
 use crate::components::window_frame;
 use crate::components::{
-  agent_output, agent_sidebar, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, loop_page, loops_bar, message, pill, raw_view, requests, saga_view, scroll_fade,
+  agent_output, agent_sidebar, approvals, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, loop_page, loops_bar, message, pill, raw_view, requests, saga_view, scroll_fade,
   section_heading, shine, shortcuts, sign_off, status_bar, switcher, tabs, toasts,
 };
 use crate::go_to;
@@ -53,7 +55,7 @@ use crate::tabs::{FirstRead, SagaTab, bar_share};
 use crate::title_bar::{CORNER, Frame};
 use crate::toasts::{TOAST_TOP, ToastKind};
 use crate::{animation, columns, issues, keybindings, list_rows, parse, screens, style};
-use gpui::{AnyElement, App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, WindowButton, div, point, px, rgb};
+use gpui::{AnyElement, App, AppContext, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, WindowButton, div, point, px, rgb};
 use lib::local_time::Moment;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -103,6 +105,7 @@ pub(super) fn components() -> Vec<Component> {
     component("Sidebars", "Run log", &["components/agent_sidebar"], run_logs()),
     component("Sidebars", "Run log entries", &["components/agent_sidebar", "components/diff_block"], run_log_entries()),
     component("Sidebars", "Issues", &["components/issues_sidebar"], issue_lists()),
+    component("Sidebars", "Approvals above the issues", &["components/approvals", "components/field", "components/issues_sidebar"], approval_lists()),
     component("Over the window", "Sign off dialog", &["components/sign_off", "components/dialog"], sign_off_dialogs()),
     component("Over the window", "Screenshot viewer", &["components/viewer", "picture"], viewers()),
     component("Over the window", "Switcher", &["components/switcher"], switchers()),
@@ -1077,6 +1080,8 @@ impl LongBacklog {
       issues: &self.issues,
       project: Path::new("/"),
       failure: None,
+      approvals: None,
+      width: issues_sidebar::ISSUES_SIDEBAR_WIDTH,
     };
     issues_sidebar::issues_sidebar(input, &mut pane)
   }
@@ -1190,6 +1195,8 @@ fn issue_lists() -> Vec<State> {
         issues: &found,
         project: Path::new(""),
         failure,
+        approvals: None,
+        width: issues_sidebar::ISSUES_SIDEBAR_WIDTH,
       };
       issues_sidebar::issues_sidebar(input, &mut pane.borrow_mut())
     })
@@ -1200,6 +1207,62 @@ fn issue_lists() -> Vec<State> {
     shown("A later read failed, the last backlog kept", found(), UNREAD, 780.),
     shown("The first read failed", Vec::new(), UNREAD, 160.),
     shown("Empty", Vec::new(), None, 160.),
+  ]
+}
+
+fn waiting(asked: &[(&str, &str)], open: Option<usize>) -> Vec<ApprovalRow> {
+  let row = |(index, (title, place)): (usize, &(&str, &str))| ApprovalRow {
+    title: String::from(*title),
+    place: String::from(*place),
+    ringed: false,
+    open: (open == Some(index)).then(|| OpenRow {
+      prompt: Some(String::from("Look at the export button in both pictures.")),
+      detail: Vec::new(),
+      facts: Some(String::from("6 files, +214 -38")),
+      next: Some(String::from("Accept goes on with: Draw the button beside the table's title")),
+      screens: None,
+      buttons: accepting(BLUE),
+    }),
+    on_press: Rc::new(|_, _, _| {}),
+  };
+  asked.iter().enumerate().map(row).collect()
+}
+
+fn approval_lists() -> Vec<State> {
+  const ASKED: [(&str, &str); 3] = [
+    ("The export button looks right", "csv / export / Step 6 / Waiting"),
+    ("The new names read well", "tally / Step 3 / Checking step 5"),
+    ("The totals are the ones on the invoice", "invoices / Step 12 / Waiting"),
+  ];
+  let shown = |name, asked: Vec<(&'static str, &'static str)>, open: Option<usize>, note: bool| {
+    let found = Arc::new(Listing::new(issues::parse(samples::ISSUES).unwrap_or_default()));
+    let (scroll, pane) = (Scroll::new(rgb(LINE)), RefCell::new(IssuesPane::new()));
+    let reason: OnceCell<gpui::Entity<Field>> = OnceCell::new();
+    state(name, issues_sidebar::ISSUES_SIDEBAR_WIDTH, Some(780.), move |_, cx| {
+      let rows = waiting(&asked, open);
+      let reason = reason.get_or_init(|| cx.new(|cx| Field::new("Optional reason", cx))).clone();
+      let note = note.then(|| NoteRow {
+        title: String::from("site sent back for changes"),
+        place: String::from("site / Step 4 / Rejected"),
+        field: reason.into_any_element(),
+        writing: true,
+        buttons: buttons(("Dismiss", "Add note"), BLUE),
+      });
+      let input = IssuesInput {
+        issues: &found,
+        project: Path::new(""),
+        failure: None,
+        approvals: approvals::approvals(ApprovalsInput { note, rows }, &scroll),
+        width: issues_sidebar::ISSUES_SIDEBAR_WIDTH,
+      };
+      issues_sidebar::issues_sidebar(input, &mut pane.borrow_mut())
+    })
+  };
+  vec![
+    shown("Three wait", ASKED.to_vec(), None, false),
+    shown("One is open", ASKED.to_vec(), Some(0), false),
+    shown("A reason after a rejection", ASKED[1..].to_vec(), None, true),
+    shown("More than half the pane holds", ASKED.repeat(5), None, false),
   ]
 }
 

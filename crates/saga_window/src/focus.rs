@@ -1,9 +1,15 @@
-use crate::sign_off::DialogTarget;
+use crate::sign_off::{DialogTarget, Opened};
 use gpui::WindowButton;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Ringed {
   Answer(DialogTarget, bool),
+  /// A row of the approvals, and the buttons of the open one.
+  Approval(Opened),
+  Approve(Opened, bool),
+  /// The field for a reason, and the buttons under it.
+  Reason,
+  Note(bool),
   Window(WindowButton),
 }
 
@@ -11,21 +17,21 @@ impl Ringed {
   pub(crate) fn answer(&self) -> Option<(&DialogTarget, bool)> {
     match self {
       Ringed::Answer(target, accept) => Some((target, *accept)),
-      Ringed::Window(_) => None,
+      _ => None,
     }
   }
 
   pub(crate) fn window(&self) -> Option<WindowButton> {
     match self {
       Ringed::Window(button) => Some(*button),
-      Ringed::Answer(..) => None,
+      _ => None,
     }
   }
 }
 
-pub(crate) fn focus_order(pairs: &[DialogTarget], window: impl IntoIterator<Item = WindowButton>) -> Vec<Ringed> {
+pub(crate) fn focus_order(pairs: &[DialogTarget], pane: impl IntoIterator<Item = Ringed>, window: impl IntoIterator<Item = WindowButton>) -> Vec<Ringed> {
   let answers = pairs.iter().flat_map(|target| [true, false].map(|accept| Ringed::Answer(target.clone(), accept)));
-  answers.chain(window.into_iter().map(Ringed::Window)).collect()
+  answers.chain(pane).chain(window.into_iter().map(Ringed::Window)).collect()
 }
 
 pub(crate) fn ring_moved(order: &[Ringed], ringed: Option<&Ringed>, back: bool) -> Option<Ringed> {
@@ -85,7 +91,7 @@ mod tests {
   }
 
   fn order() -> Vec<Ringed> {
-    focus_order(&[DialogTarget::Saga, request("a1")], [])
+    focus_order(&[DialogTarget::Saga, request("a1")], [], [])
   }
 
   #[test]
@@ -128,15 +134,16 @@ mod tests {
   }
 
   #[test]
-  fn the_window_s_own_buttons_follow_the_last_answer_and_lead_back_to_the_first() {
-    let order = focus_order(&[DialogTarget::Saga, request("a1")], [WindowButton::Minimize, WindowButton::Close]);
+  fn the_window_s_own_buttons_follow_the_pane_and_lead_back_to_the_first() {
+    let order = focus_order(&[DialogTarget::Saga, request("a1")], [Ringed::Note(true)], [WindowButton::Minimize, WindowButton::Close]);
     let (first, last) = (Ringed::Answer(DialogTarget::Saga, true), Ringed::Answer(request("a1"), false));
     let (minimize, close) = (Ringed::Window(WindowButton::Minimize), Ringed::Window(WindowButton::Close));
 
     assert_eq!((last.window(), last.answer()), (None, Some((&request("a1"), false))));
     assert_eq!((minimize.window(), minimize.answer()), (Some(WindowButton::Minimize), None));
-    assert_eq!(ring_moved(&order, Some(&last), false), Some(minimize.clone()));
-    assert_eq!(ring_moved(&order, Some(&minimize), true), Some(last));
+    assert_eq!(ring_moved(&order, Some(&last), false), Some(Ringed::Note(true)));
+    assert_eq!(ring_moved(&order, Some(&Ringed::Note(true)), false), Some(minimize.clone()));
+    assert_eq!(ring_moved(&order, Some(&minimize), true), Some(Ringed::Note(true)));
     assert_eq!(ring_moved(&order, Some(&minimize), false), Some(close.clone()));
     assert_eq!(ring_moved(&order, Some(&close), false), Some(first.clone()));
     assert_eq!(ring_moved(&order, Some(&first), true), Some(close));

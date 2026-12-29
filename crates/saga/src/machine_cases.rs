@@ -135,6 +135,7 @@ fn reject(saga: &Saga, state: State) -> Applied {
     Event::Rejected {
       about: String::from("it"),
       reason: String::from("not yet"),
+      answers: 0,
     },
   )
 }

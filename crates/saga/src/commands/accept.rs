@@ -4,7 +4,7 @@ use crate::output::message::{self, Message};
 use crate::output::print;
 use crate::progression::machine::{self, Event, Progression};
 use crate::progression::types::Reply;
-use crate::requests::question::{self, Question};
+use crate::requests::question::{self, Question, Rejected};
 use crate::state::{history, signed, store};
 
 const REASON_NEEDED: &str = "a reject needs its reason";
@@ -56,16 +56,40 @@ fn answer(question: &Question, reply: Reply) -> anyhow::Result<()> {
   print::print_answered(name, &saga, &applied.state)
 }
 
+fn reason_of(given: &str) -> anyhow::Result<&str> {
+  anyhow::ensure!(!given.trim().is_empty(), REASON_NEEDED);
+  anyhow::ensure!(!given.chars().any(char::is_control), REASON_BROKEN);
+  Ok(given.trim())
+}
+
 pub(crate) fn reject(id: Option<&str>, reason: &str) -> Outcome {
-  anyhow::ensure!(!reason.trim().is_empty(), REASON_NEEDED);
-  anyhow::ensure!(!reason.chars().any(char::is_control), REASON_BROKEN);
-  let reason = reason.trim();
+  let reason = reason_of(reason)?;
   let _lock = store::lock()?;
   let question = asked(id)?;
   let reply = Reply::Rejected {
     about: question.about.clone(),
     reason: String::from(reason),
+    answers: question.answers,
   };
   answer(&question, reply)?;
+  Ok(0)
+}
+
+/// Gives the rejection of question `id` its reason afterwards. It answers nothing.
+pub(crate) fn note(id: &str, reason: &str) -> Outcome {
+  let reason = reason_of(reason)?;
+  let _lock = store::lock()?;
+  let rejected = |name: &String| {
+    let (saga, state) = store::load(name).ok()?;
+    let found = question::rejected(id, &saga, &state)?;
+    Some((name.clone(), saga, state, found))
+  };
+  let found = store::started()?.iter().find_map(rejected);
+  let (name, saga, state, Rejected { step, kept }) = found.ok_or_else(|| anyhow::anyhow!("rejection {} is no longer open: tell the agent in the chat", id))?;
+  let state = if kept { machine::noted_aside(state, reason) } else { machine::noted(state, reason) };
+  history::record(&[format!("Reason added by the user on step {}: {}", step, reason)]);
+  store::write_state(&name, &state)?;
+  message::print(&Message::Line(format!("noted on step {}: {}", step, reason)));
+  print::print_answered(&name, &saga, &state)?;
   Ok(0)
 }

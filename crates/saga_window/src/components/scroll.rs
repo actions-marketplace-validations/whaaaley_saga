@@ -117,6 +117,14 @@ impl Scroll {
     }
   }
 
+  /// Brings an item of what scrolls into view, once it is laid out.
+  pub fn show(&self, index: usize) {
+    match &self.track {
+      Track::Div(handle) => handle.scroll_to_item(index),
+      Track::List(state) => state.scroll_to_reveal_item(index),
+    }
+  }
+
   pub fn turned(&self) -> bool {
     self.turned.get()
   }
@@ -367,6 +375,21 @@ mod tests {
       assert_eq!(tops, [Some(VIEW - TALL * (rows - first) as f32), Some(VIEW - TALL)]);
       assert_eq!((state.logical_scroll_top().item_ix, scroll.scrolled()), (rows, scroll.overflow()));
     }
+  }
+
+  #[gpui::test]
+  fn a_row_out_of_view_is_shown_whole_and_one_in_view_stays(cx: &mut TestAppContext) {
+    let (_, scroll, cx) = rows_read_from(100, cx);
+    let show = |row: usize, cx: &mut VisualTestContext| {
+      scroll.show(row);
+      cx.update(|window, _| window.refresh());
+      cx.run_until_parked();
+      let shown = scroll.item(row).unwrap();
+      (f32::from(shown.top()), f32::from(shown.bottom()))
+    };
+
+    assert_eq!(show(101, cx), (TALL, 2. * TALL));
+    assert_eq!(show(40, cx), (0., TALL));
   }
 
   #[gpui::test]

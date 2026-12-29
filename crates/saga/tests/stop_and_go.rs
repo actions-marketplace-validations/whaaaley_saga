@@ -2150,6 +2150,46 @@ mod past_a_question {
   }
 
   #[test]
+  fn a_reason_reaches_a_reject_that_still_waits_for_the_chapter_that_went_on() {
+    for taken in [false, true] {
+      let project = started(&[entry("show", None, USER), entry("next", None, RAN), entry("docs", Some(""), NEEDS_OK)]);
+      project.saga(&["go"]);
+      let asked = asked(&project);
+      project.saga(&["reject", "--id", &asked, "ask the user in the chat what to change"]);
+      let hand_over = || {
+        project.write("ok", "");
+        project.saga(&["go"])
+      };
+      let taken = taken.then(hand_over);
+
+      let note = project.saga(&["reject", "--id", &asked, "--note", "make it blue"]);
+      let go = taken.map_or_else(hand_over, |_| project.saga(&["status", "--saga", "ship"]));
+
+      has(&note.text, "noted on step 1: make it blue\n");
+      has(&go.text, "Ship: stopped at step 1 of 3, round 2, for the agent\n");
+      has(&go.text, "finding: 1. make it blue\n");
+      lacks(&go.text, "ask the user in the chat");
+    }
+  }
+
+  #[test]
+  fn a_reason_still_reaches_the_first_of_two_questions_once_the_second_is_answered() {
+    let project = started(&[entry("show", None, USER), entry("ask", Some(""), USER), entry("docs", Some(""), RAN)]);
+    project.saga(&["go"]);
+    let (first, second) = (asked(&project), project.id("ship"));
+    assert_ne!(first, second);
+    project.saga(&["reject", "--id", &first, "ask the user in the chat what to change"]);
+    project.saga(&["accept", "--id", &second]);
+    let carried = project.saga(&["go", "--saga", "ship", "--carry-on"]);
+    has(&carried.text, "Ship: stopped at step 1 of 3, round 2, for the agent\n");
+
+    let note = project.saga(&["reject", "--id", &first, "--note", "make it blue"]);
+
+    has(&note.text, "noted on step 1: make it blue\n");
+    has(&project.saga(&["status", "--saga", "ship"]).text, "finding: 1. make it blue\n");
+  }
+
+  #[test]
   fn an_unanswered_question_is_asked_again_once_nothing_else_may_go_on() {
     let project = started(&[entry("show", None, USER), entry("docs", Some(""), RAN), entry("more", Some("\"docs\""), RAN), entry("last", Some("\"show\""), RAN)]);
 
@@ -2343,6 +2383,75 @@ mod the_session_driver {
 
     assert_eq!(run.code, 2, "{}", run.text);
     has(&run.text, "the user rejected step 1: the empty state needs a message\nShip: stopped at step 1 of 1, round 2, for the agent\n");
+  }
+
+  #[test]
+  fn a_reason_added_to_a_reject_takes_its_place_and_answers_nothing() {
+    let project = shipping(&[("Show it", USER)]);
+    let asked = project.id("ship");
+    project.saga(&["reject", "--id", &asked, "ask the user in the chat what to change"]);
+
+    let note = project.saga(&["reject", "--id", &asked, "--note", "the empty state needs a message"]);
+    let status = project.status("ship");
+
+    assert_eq!(note.code, 0, "{}", note.text);
+    has(&note.text, "noted on step 1: the empty state needs a message\nShip: stopped at step 1 of 1, round 2, for the agent\n");
+    has(&status, "finding: 1. the empty state needs a message\n");
+    lacks(&status, "ask the user in the chat");
+    has(&fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap(), "Reason added by the user on step 1: the empty state needs a message");
+  }
+
+  #[test]
+  fn an_agent_already_told_of_a_reject_hears_its_reason_at_its_next_stop_once() {
+    let project = shipping(&[("Show it", USER)]);
+    let asked = project.id("ship");
+    let stop = || finished(project.spawn(&["go", "--session", "s1"]));
+    project.saga(&["reject", "--id", &asked, "ask the user in the chat what to change"]);
+    let told = [stop(), stop()];
+
+    project.saga(&["reject", "--id", &asked, "--note", "the empty state needs a message"]);
+    let noted = [stop(), stop()];
+
+    assert_eq!((told.each_ref().map(|run| run.code), noted.each_ref().map(|run| run.code)), ([2, 0], [2, 0]));
+    has(&told[0].text, "the user rejected step 1: ask the user in the chat what to change\n");
+    has(&noted[0].text, "the user rejected step 1: the empty state needs a message\nShip: stopped at step 1 of 1, round 2, for the agent\n");
+  }
+
+  #[test]
+  fn a_reason_for_a_question_that_was_not_rejected_or_is_asked_again_changes_nothing() {
+    let project = shipping(&[("Show it", USER)]);
+    let asked = project.id("ship");
+
+    let waiting = project.saga(&["reject", "--id", &asked, "--note", "too soon"]);
+    let still = project.id("ship");
+    project.saga(&["reject", "--id", &asked, "not yet"]);
+    let blank = project.saga(&["reject", "--id", &asked, "--note", " "]);
+    let broken = project.saga(&["reject", "--id", &asked, "--note", "two\nlines"]);
+    project.saga(&["go"]);
+    let again = project.id("ship");
+    let late = project.saga(&["reject", "--id", &asked, "--note", "too late"]);
+
+    let closed = format!("rejection {} is no longer open: tell the agent in the chat\n", asked);
+    assert_eq!([waiting.code, blank.code, broken.code, late.code], [2; 4], "{}{}", waiting.text, late.text);
+    has(&waiting.text, &closed);
+    has(&late.text, &closed);
+    has(&blank.text, "a reject needs its reason\n");
+    has(&broken.text, "a reject reason must be one line with no control characters\n");
+    assert_eq!(still, asked);
+    assert!(again != asked && project.state("ship") == "user");
+    lacks(&project.status("ship"), "too late");
+  }
+
+  #[test]
+  fn a_note_without_its_reason_answers_nothing() {
+    let project = shipping(&[("Show it", USER)]);
+    let asked = project.id("ship");
+
+    let left_out: [&[&str]; 4] = [&["reject", "--id", &asked, "--note"], &["reject", "--note"], &["reject", "--id"], &["reject", "--id", &asked, "--id"]];
+    let runs = left_out.map(|words| project.saga(words));
+
+    assert_eq!(runs.each_ref().map(|run| run.code), [2; 4], "{}{}", runs[0].text, runs[1].text);
+    assert_eq!((project.id("ship"), project.state("ship")), (asked, String::from("user")));
   }
 
   #[test]

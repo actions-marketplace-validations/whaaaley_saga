@@ -50,6 +50,7 @@ mod wsl;
 mod components {
   pub mod agent_output;
   pub mod agent_sidebar;
+  pub mod approvals;
   pub mod band;
   pub mod chapter_row;
   pub mod close_button;
@@ -57,6 +58,7 @@ mod components {
   pub mod diff;
   pub mod diff_block;
   pub mod fade;
+  pub mod field;
   pub mod file_name;
   pub mod finding;
   pub mod header;

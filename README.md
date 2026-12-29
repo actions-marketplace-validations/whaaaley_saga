@@ -54,6 +54,7 @@ On Linux, or in [WSL](https://learn.microsoft.com/windows/wsl/install) on Window
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 mkdir -p ~/.local/bin "$data"
 curl -fsSL https://github.com/whaaaley/saga/releases/latest/download/saga-linux-x86_64.tar.gz | tar -xz -C ~/.local/bin saga saga-window -C "$data" applications icons
+touch "$data/icons/hicolor"
 saga --version
 ```
 

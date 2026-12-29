@@ -213,6 +213,7 @@ mod tests {
       let event = Event::Rejected {
         about: String::new(),
         reason: String::from("no"),
+        answers: 0,
       };
       let state = Progression::new(&read(check), begun(check)).apply(event).unwrap().state;
       *fake.state.borrow_mut() = state;

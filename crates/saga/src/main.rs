@@ -189,6 +189,11 @@ fn main() {
   exit(code);
 }
 
+/// A flag of `saga reject` whose value was left out, which is no reason.
+fn is_flag(word: &str) -> bool {
+  ["--id", "--note"].contains(&word)
+}
+
 fn run(words: Vec<&str>) -> Outcome {
   let takes_saga = matches!(words.as_slice(), ["status" | "go" | "stop" | "resume", ..]);
   let flag = words.iter().position(|word| *word == "--saga").filter(|at| takes_saga && at + 1 < words.len());
@@ -230,8 +235,9 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["accept", "--id", id] if bare => accept::accept(Some(id)),
     ["reject"] if bare => accept::reject(None, ""),
     ["reject", "--id", id] if bare => accept::reject(Some(id), ""),
-    ["reject", "--id", id, reason] if bare => accept::reject(Some(id), reason),
-    ["reject", reason] if bare => accept::reject(None, reason),
+    ["reject", "--id", id, "--note", reason] if bare => accept::note(id, reason),
+    ["reject", "--id", id, reason] if bare && !is_flag(reason) => accept::reject(Some(id), reason),
+    ["reject", reason] if bare && !is_flag(reason) => accept::reject(None, reason),
     ["status"] => status::status(chosen, status::View::Blocks),
     ["status", "--session", session] if bare => status::session(state::owners::checked(session)?),
     ["status", "--list"] if bare => status::list(),

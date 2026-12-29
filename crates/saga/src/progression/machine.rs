@@ -3,7 +3,7 @@ use crate::gates::check::{EXPECTED, OTHER_OUTPUT};
 use crate::gates::findings;
 use crate::gates::outcome::Answer;
 use crate::progression::answers;
-pub(crate) use crate::progression::answers::{asking_again, uncapped};
+pub(crate) use crate::progression::answers::{asking_again, noted, noted_aside, uncapped};
 pub(crate) use crate::progression::editing::{shared_edit, take, taken};
 use crate::progression::next::{self, Count, Settled, Verdict};
 pub(crate) use crate::progression::next::{Decision, Ready, Stop};
@@ -20,14 +20,14 @@ pub(crate) enum Event {
   Checked { answer: Answer, cap: usize },
   Reviewed { answer: Answer, cap: usize },
   Accepted,
-  Rejected { about: String, reason: String },
+  Rejected { about: String, reason: String, answers: usize },
 }
 
 impl From<Reply> for Event {
   fn from(reply: Reply) -> Event {
     match reply {
       Reply::Accepted => Event::Accepted,
-      Reply::Rejected { about, reason } => Event::Rejected { about, reason },
+      Reply::Rejected { about, reason, answers } => Event::Rejected { about, reason, answers },
     }
   }
 }
@@ -64,7 +64,7 @@ impl<'a> Progression<'a> {
       Event::Checked { answer, cap } => checked(saga, State { refused: None, ..state }, answer, cap),
       Event::Reviewed { answer, cap } => reviewed(saga, State { refused: None, ..state }, answer, cap),
       Event::Accepted => Ok(moved(saga, passing::pass_answered(saga, answers::answered(state)))),
-      Event::Rejected { about, reason } => Ok(user_rejected(saga, state, &about, &reason)),
+      Event::Rejected { about, reason, answers } => Ok(user_rejected(saga, state, (&about, answers), &reason)),
     }
   }
 }
@@ -90,12 +90,12 @@ fn moved(saga: &Saga, passed: Applied) -> Applied {
   Applied { state, events, ..passed }
 }
 
-fn user_rejected(saga: &Saga, state: State, about: &str, reason: &str) -> Applied {
+fn user_rejected(saga: &Saga, state: State, question: (&str, usize), reason: &str) -> Applied {
   let number = state.at(saga) + 1;
   Applied {
     line: format!("rejected step {}: {}", number, reason),
     events: vec![format!("Rejected by the user on step {}: {}", number, reason)],
-    state: answers::rejected(saga, state, about, reason),
+    state: answers::rejected(saga, state, question, reason),
   }
 }
 

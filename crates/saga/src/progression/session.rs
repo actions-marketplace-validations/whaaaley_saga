@@ -49,7 +49,8 @@ impl Presses {
 }
 
 pub(crate) fn mark(state: &State, stop: &Stop) -> String {
-  format!("{} {} {} {:?}", state.run, state.seq, state.answers, stop)
+  let noted = if state.refused.as_ref().is_some_and(|refused| refused.noted) { " noted" } else { "" };
+  format!("{} {} {} {:?}{}", state.run, state.seq, state.answers, stop, noted)
 }
 
 fn follows(later: &str, mark: &str) -> bool {

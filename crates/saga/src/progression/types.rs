@@ -177,7 +177,13 @@ pub(crate) struct Aside {
 #[serde(rename_all = "kebab-case", tag = "reply")]
 pub(crate) enum Reply {
   Accepted,
-  Rejected { about: String, reason: String },
+  Rejected {
+    about: String,
+    reason: String,
+    /// The answers given before the question was asked, a part of its id.
+    #[serde(default)]
+    answers: usize,
+  },
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default, Debug)]
@@ -216,7 +222,13 @@ pub(crate) enum Stopped {
 pub(crate) struct Refused {
   #[serde(default, skip_serializing_if = "String::is_empty")]
   pub(crate) about: String,
+  /// The answers given before the question was asked, a part of its id.
+  #[serde(default)]
+  pub(crate) answers: usize,
   pub(crate) reason: String,
+  /// The user has given a reason since, which an agent told of the rejection hears too.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) noted: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]

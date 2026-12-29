@@ -212,6 +212,25 @@ mod tests {
 
   #[cfg(target_os = "linux")]
   #[test]
+  fn an_older_icon_cache_does_not_hide_the_icons() {
+    let icons = |home: &Path| home.join(".local/share/icons/hicolor");
+    let changed = |path: PathBuf| fs::metadata(path).unwrap().modified().unwrap();
+    let home = installed("cache", None, |home| {
+      for size in [16, 24, 32, 48, 64, 96, 128, 256] {
+        fs::create_dir_all(icons(home).join(format!("{size}x{size}/apps"))).unwrap();
+      }
+      let cache = fs::File::create(icons(home).join("icon-theme.cache")).unwrap();
+      let before = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+      cache.set_modified(before).unwrap();
+      fs::File::open(icons(home)).unwrap().set_modified(before).unwrap();
+    });
+    // GTK reads the cache instead of the folder unless the folder is the newer one.
+    assert!(changed(icons(&home)) > changed(icons(&home).join("icon-theme.cache")));
+    fs::remove_dir_all(&home).unwrap();
+  }
+
+  #[cfg(target_os = "linux")]
+  #[test]
   fn installing_leaves_who_may_open_the_user_s_folders_as_it_was() {
     use std::os::unix::fs::PermissionsExt;
     let folder = |home: &Path| home.join(".local/share/applications");

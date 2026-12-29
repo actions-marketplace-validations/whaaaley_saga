@@ -1,7 +1,8 @@
+use crate::components::approvals::{META_SIZE, SMALL_SIZE, part_bar};
 use crate::components::moving;
 use crate::components::scroll::Scroll;
 use crate::grid;
-use crate::grid::{BAR, BEHIND_ICON, EDGE, ICON_COLUMN};
+use crate::grid::{BEHIND_ICON, EDGE, ICON_COLUMN};
 use crate::icons;
 use crate::icons::{BIG_ICON, CHECKED_PATH, LOCK_PATH, UNCHECKED_PATH};
 use crate::issues;
@@ -15,8 +16,6 @@ use std::sync::Arc;
 
 pub(crate) const ISSUES_SIDEBAR_WIDTH: f32 = 380.;
 
-const SMALL_SIZE: f32 = 11.;
-const META_SIZE: f32 = 12.;
 const DEP_INDENT: f32 = ICON_COLUMN;
 const ROW_ESTIMATE: f32 = 64.;
 
@@ -24,6 +23,8 @@ pub(crate) struct IssuesInput<'a> {
   pub issues: &'a Arc<Listing>,
   pub project: &'a Path,
   pub failure: Option<&'a str>,
+  pub approvals: Option<AnyElement>,
+  pub width: f32,
 }
 
 #[derive(PartialEq)]
@@ -176,21 +177,20 @@ fn row(at: usize, listing: &Listing, failure: Option<&str>, project: &Path) -> A
 
 pub(crate) fn issues_sidebar(input: IssuesInput, pane: &mut IssuesPane) -> AnyElement {
   pane.sync(input.issues, input.failure);
-  let label = div().debug_selector(|| String::from("issues-title")).flex_1().text_size(px(SMALL_SIZE)).text_color(rgb(MUTED)).child("ISSUES");
-  let count = div().text_size(px(SMALL_SIZE)).text_color(rgb(MUTED)).child(format!("{} open", input.issues.open));
-  let top = div().flex_none().flex().items_center().h(px(BAR)).px(px(EDGE)).pt(px(1.)).border_b_1().border_color(rgb(LINE)).child(label).child(count);
+  let top = part_bar("ISSUES", format!("{} open", input.issues.open));
   let (listing, failure, project) = (pane.listing.clone(), pane.failure.clone(), input.project.to_path_buf());
   let rows = list(pane.state.clone(), move |at, _, _| row(at, &listing, failure.as_deref(), &project)).pb(px(EDGE));
   div()
     .debug_selector(|| String::from("issues-sidebar"))
     .flex_none()
-    .w(px(ISSUES_SIDEBAR_WIDTH))
+    .w(px(input.width))
     .h_full()
     .flex()
     .flex_col()
     .bg(rgb(PANEL))
     .border_r_1()
     .border_color(rgb(LINE))
+    .children(input.approvals)
     .child(top)
     .child(pane.scroll.list_area(rows).flex_1().min_h(px(0.)))
     .into_any_element()
@@ -218,6 +218,8 @@ mod tests {
         issues: listing,
         project: Path::new("/"),
         failure: *failure,
+        approvals: None,
+        width: ISSUES_SIDEBAR_WIDTH,
       };
       div().size_full().flex().child(issues_sidebar(input, pane))
     }

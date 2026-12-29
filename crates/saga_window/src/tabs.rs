@@ -536,15 +536,15 @@ fn poll_project(sagas: &[PathBuf], project: &Path, selected: &HashMap<SagaTab, u
       let chosen = selected.get(&tab).copied();
       heard_runs.push((RunKey { tab, run: saga.run }, events));
       let requests = socket::project_requests(project);
-      let asked = sign_off::sign_off(&saga.name, &saga_view, &requests);
+      let asked = sign_off::sign_offs(&saga.name, &saga_view, &requests);
       let agent_command = crate::sidebar::agent_command(&saga.name, chosen);
       let agent = matches!(saga_view, View::Saga { .. }).then(|| agent_read(parse::run(sagas, project, &agent_command), false, std::path::Path::new(project)));
-      let signing = asked.as_ref().map(|asked| asked.number);
+      let signing: Vec<usize> = asked.iter().map(|asked| asked.number).collect();
       let list = |number: usize| crate::screens::listed(parse::run(sagas, project, &crate::screens::screens_command(&saga.name, number)));
       let run = format!("{}\0{}\0{}", project.display(), saga.name, saga.run);
-      let screens = crate::screens::step_screens(&run, crate::screens::shown_steps(&saga_view, signing.as_slice()), list);
+      let screens = crate::screens::step_screens(&run, crate::screens::shown_steps(&saga_view, &signing), list);
       let waiting = SignOffs {
-        sign_off: asked,
+        sign_off: asked.into_iter().next(),
         agent,
         agent_step: chosen,
         screens,

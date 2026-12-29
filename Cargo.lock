@@ -4891,6 +4891,7 @@ dependencies = [
 name = "saga_window"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "embed-resource",
  "gpui-pre",
  "gpui-pre-platform",

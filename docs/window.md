@@ -43,7 +43,7 @@ A saga's tab shows:
 - **The step list**, each step under its chapter with an icon for how it stands and the gate it waits behind.
 - **A band** under the list, with the active step's check and what comes next.
 - **The run log** at the right: what the reviewer, the builder and each check print, as they print it.
-- **Issues** at the left: your tracker's backlog, when the project's config sets [`saga.hooks.issues`](config.md#hooks).
+- **Approvals and issues** at the left: on top every question that waits for you, from all your sagas, with Accept and Reject in place. Under it your tracker's backlog, when the project's config sets [`saga.hooks.issues`](config.md#hooks).
 - **A status bar** at the bottom, with who works on the saga and the last thing that happened. The button at its left end hides or shows the issues, and the one at its right end the run log.
 
 Click an earlier step to read what its checks and reviews printed. Click the active step to go back to the live log.
@@ -54,7 +54,9 @@ When a saga needs you, the log shows an amber line for it and its tab pulses. Cl
 
 1. Look at the work. Pictures the step made are shown in the dialog, and a click opens one larger.
 2. Press Accept to go on, or Reject to hand the step back to the agent.
-3. After a Reject, tell your agent in the chat what to change. The window has no text field.
+3. After a Reject, tell your agent in the chat what to change.
+
+The pane at the left lists every question that waits, from all your sagas, the oldest first. Click one to open it, and answer it there without leaving the saga you look at. After a Reject you can add a reason in the same place.
 
 Esc closes the dialog without answering. The question keeps its buttons in the step's row, and Ctrl+Enter opens the dialog again.
 
@@ -234,6 +236,7 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Step <n> is stuck: <why>` | a review that escalates or gives no answer, or the round cap |
 | `Review rejected on step <n>: <findings>` | an agent review gate's `reject` |
 | `Rejected by the user on step <n>: <reason>` | the user's reject |
+| `Reason added by the user on step <n>: <reason>` | the reason that followed a reject |
 | `Check failed on step <n>: <reason>` | each failed check a run starts, a fix's and a `when` that fails included, `<reason>` as its stop gives it. For a command that exits with a failure it is the last line the command printed, or the command itself when it printed nothing, then the exit status, as `` `test -s notes.md` (exit status: 1, expected 0) ``. For a check that printed other output it is both outputs, as `expected output hello, got helo` |
 | `Run ended on step <n>: <agent> <outcome> <duration ms> <lines> <new> <cached> <output> <calls> <cpu ms> <memory KiB>` | each builder, reviewer or check run as it ends, with the [tokens](gates.md#token-counts) it reported and [what its check used](commands.md#what-a-check-used), each 0 when there is none |
 | `Chapter <k> passed: <label>` | the command that leaves every step of labeled chapter `<k>` passed or skipped, at least one of them passed |
@@ -810,13 +813,40 @@ Where the colors come from:
 - Every other line is highlighted from the hunk's own lines on its side: a removed line, a line the file no longer holds as printed, and every line of a file it cannot read.
 - A path with no extension the window knows, or none, leaves the lines' code in their plain colors.
 
-### Issues sidebar
+### Approvals and issues
 
-The issues sidebar at the window's left shows the shown project's backlog, as `.saga/design/issues-sidebar.png` draws the whole window.
+The pane at the window's left holds two parts in one column: **approvals**, the questions of every watched saga that wait for you, and under them the shown project's issues.
+
+#### Approvals
+
+- They stand there only while a question waits or a rejection can still take a reason. Without either, the issues have the whole pane.
+- Each question a saga asks the user is one row: of every project the window watches, whether its tab is open, closed or in the bar of the loops. A saga that went on past a question and stopped at another one has two rows. Requests of other tools stay in [their strip](#requests-from-other-tools).
+- The one that waits longest stands first, by the time its request was filed. A question without a request file stands last.
+- The bar on top, as tall as the tab bar, reads `APPROVALS` and `<n> waiting`.
+- A row holds the amber clock, the step's title on as many lines as it needs, and in muted text `<folder> / <saga> / Step <n> / <state>`. The state is `Waiting`, or what the saga does meanwhile in the words of its tab, such as `Checking step 14`. A saga named as its folder is named once.
+- The part is as tall as its rows, and at most half the pane. Past that its rows scroll by themselves, and the issues keep the other half.
+- A click on a row opens it in place on the active step's background, and closes it again. One row is open at a time. Esc closes it too.
+- An open row adds the step's whole prompt when its title isn't all of it, the request's detail, what the project's uncommitted change and the chapter's reviews amount to, `Accept goes on with: <the next step>`, the step's pictures, and Accept and Reject.
+- At a saga's last step the line reads `Accept completes the saga`. For a question the saga went on past, either one ends in `, once the work under way has ended`.
+- Both buttons run at the press, as [What a press does](#what-a-press-does) states, bound to the project, saga, run and question the row shows. A press on a question that has changed since does nothing. A row whose command runs shows its buttons busy, and a failed press leaves the row and its buttons.
+- No dialog opens by itself while an open row is in view or a reason is being written. It opens at the window's next read after that ends, or after the pane is hidden.
+- A hidden pane holds neither the keyboard nor the focus ring, so no key answers a question that isn't in view. What was open or typed in it is there again when it comes back.
+
+After a Reject in the pane:
+
+- Its row gives way to one that reads `<saga> sent back for changes` over `<folder> / Step <n> / Rejected`, with a field for a reason that takes the keyboard, `Add note` and `Dismiss`. It stands above the questions until one of the two is pressed or another question is rejected.
+- `Add note` or Enter runs `saga reject --id <id> --note <reason>`. That never votes again: the reason takes the place of `ask the user in the chat what to change`, and the agent sees it when it next reads the step. A blank reason runs nothing.
+- A note that fails shows its failed toast, keeps the row and its text, and leaves the rejection as it is.
+- While the field has the keyboard, every key without Ctrl or Alt types into it, Esc gives the keyboard back to the window, and Tab goes on to the buttons.
+
+#### Issues
+
+The part under the approvals shows the shown project's backlog, as `.saga/design/issues-sidebar.png` draws the whole window.
 
 - Opened, it stays open on every tab. For a project whose saga config sets no `saga.hooks.issues` it lists no issue, so switching tabs never moves the list.
-- Its button is at the [status bar's](#status-bar) left end. A click on it or Ctrl+B hides or shows the sidebar for every tab. It starts shown each time the window opens.
-- It runs from the tab bar to the status bar on the panel color with a 1px right border in the border color. Its top bar, as tall as the tab bar, reads `ISSUES` in small capitals and `<n> open` at its right, `<n>` counting the issues not closed.
+- The pane's button is at the [status bar's](#status-bar) left end. A click on it or Ctrl+B hides or shows the pane for every tab. It starts shown each time the window opens.
+- A window with no room for the pane beside the list and the run log hides it. There the button and Ctrl+B open it over the left edge, 80 pixels narrower than the window at most, and nothing under it moves. Esc, Ctrl+B or a click beside it closes it.
+- The pane runs from the tab bar to the status bar on the panel color with a 1px right border in the border color. The issues' bar, as tall as the tab bar, reads `ISSUES` in small capitals and `<n> open` at its right, `<n>` counting the issues not closed.
 - It reads `saga issues` in the shown tab's project when the window reads that project, at most once per `ISSUES_INTERVAL`, in `crates/saga_window/src/tabs.rs`, so a tracker queried over the network runs no more often than that. The read runs beside every other read, so a slow tracker never holds up a press or a change to a saga.
 - A read inside the interval keeps the backlog last read. The interval passing reads nothing by itself; the next read of the project reads the backlog again.
 - It lists in-progress issues under `ACTIVE` and open ones under `NEXT`, and leaves closed ones out, as `.saga/design/issues-states.png` draws. Each group is sorted by priority, an issue with none after those with one, then by id. A group with no issue is left out.
@@ -896,7 +926,7 @@ Each runs `saga accept --id <id>` or `saga reject --id <id> <reason>` in the sag
 
 - Accept runs its command at the click, with no dialog, since the click is the sign-off. That holds wherever it sits: a stopped step's row or the requests strip.
 - Once an Accept has passed its step, the window runs `saga go --saga <name> --carry-on` in the background, so the saga goes on at once, whether or not an agent is there. It keeps no output of that run and shows how it goes as it shows any other.
-- Reject runs its command at one press too, sending the reason `ask the user in the chat what to change`. The window holds buttons only and no text field, so the user tells the agent the rest in the chat.
+- Reject runs its command at one press too, sending the reason `ask the user in the chat what to change`. From a step's row or a dialog the user tells the agent the rest in the chat, and in the pane a reason can [follow](#approvals).
 - The window runs each command directly, in the saga's project folder. The saga's name, its run id, the request's id and the reason are each passed as one argument, never through a shell.
 - A step the user rejected is the agent's again. It draws as any active step does, with the reason as its open finding.
 - While a button's command runs, every sign-off button of that saga shows busy and takes no clicks: on the stopped step's row and in the sign-off dialog. Enter does nothing for that saga, and Ctrl+Enter passes it over.
@@ -978,7 +1008,7 @@ The switcher, opened by Ctrl+P:
 - Ctrl+H and Ctrl+L show the tab to the left and right, and with Shift move the shown tab, each wrapping from one end of the bar to the other as tmux does. A move across the end swaps the shown tab with the one there.
 - Ctrl+PageUp and Ctrl+PageDown do the same as Ctrl+H and Ctrl+L, with Shift too, and Ctrl+1 and Ctrl+9 show the first and last tab, all as Chrome's tab keys do. Ctrl+W closes the shown tab as its X does.
 - Space and Shift+Space, or PageDown and PageUp, glide the list down and up by the part of the view below its top gradient, its height less the gradient's, stopping at either end.
-- With no dialog open, Tab and Shift+Tab move a focus ring through every button in the window, top to bottom, wrapping at either end: the stopped row's pair, then the requests strip's pairs, and last the window's own buttons where saga draws them. The tabs take no focus, and the list glides so the ringed button stays in view.
+- With no dialog open, Tab and Shift+Tab move a focus ring through every button in the window, top to bottom, wrapping at either end: the stopped row's pair, then the requests strip's pairs, then the approvals, each row and the buttons of an open one, and last the window's own buttons where saga draws them. Enter opens or closes the ringed row. The tabs take no focus, and the list glides so the ringed button stays in view.
 - The ring is two pixels wide and three out from its button, in the color of the primary button of its pair: amber beside an amber Accept and blue beside a blue one, on both buttons of that pair. The dialog's ring follows the same rule. On one of the window's own buttons it is blue and stands inside the button.
 - Enter runs the ringed button exactly as its click does, and on one of the window's own buttons Space does too.
 - A click anywhere, a read that removes the ringed button, a tab switch, a new run or a new decision at the ringed place clears the ring until the next Tab. Enter therefore never presses a sign-off the ring was not placed on.

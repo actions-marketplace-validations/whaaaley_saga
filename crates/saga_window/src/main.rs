@@ -38,6 +38,10 @@ use gpui::{AnyElement, App, Bounds, Context, FocusHandle, IntoElement, Render, W
 
 mod animation;
 mod app_icon;
+mod approvals;
+mod approvals_pane;
+#[cfg(test)]
+mod approvals_window;
 mod columns;
 #[cfg(test)]
 mod fixtures;
@@ -104,6 +108,7 @@ mod wsl;
 mod components {
   pub mod agent_output;
   pub mod agent_sidebar;
+  pub mod approvals;
   pub mod band;
   pub mod chapter_row;
   pub mod close_button;
@@ -111,6 +116,7 @@ mod components {
   pub mod diff;
   pub mod diff_block;
   pub mod fade;
+  pub mod field;
   pub mod file_name;
   pub mod finding;
   pub mod header;
@@ -260,6 +266,17 @@ struct SagaWindow {
   shown_pane: std::cell::RefCell<raw_view::ShownPane>,
   issues_pane: std::cell::RefCell<issues_sidebar::IssuesPane>,
   issues_open: bool,
+  /// The pane lies over the left edge of a window with no room for it.
+  pane_over: bool,
+  pane_shown: bool,
+  waiting: Vec<approvals::Approval>,
+  open_approval: Option<Opened>,
+  approval_change: Option<String>,
+  approval_scroll: Scroll,
+  sent_back: Option<approvals::SentBack>,
+  reason: Option<gpui::Entity<components::field::Field>>,
+  writing: bool,
+  focus_next: Option<FocusHandle>,
   backlogs: HashMap<PathBuf, issues::Backlog>,
   muted: HashSet<PathBuf>,
   others_failure: Option<String>,
@@ -329,7 +346,7 @@ struct Parts {
 
 impl Parts {
   fn new(cx: &mut Context<SagaWindow>) -> Parts {
-    let issues = Part::of(|this, _, _| this.issues_sidebar(), cx);
+    let issues = Part::of(|this, window, cx| this.left_pane(window, cx), cx);
     let tabs = Part::of(|this, window, cx| Some(this.tabs_part(window, cx)), cx);
     let body = Part::of(|this, window, cx| Some(this.body_part(window, cx)), cx);
     let log = Part::of(SagaWindow::agent_sidebar, cx);
@@ -440,6 +457,16 @@ impl SagaWindow {
       shown_pane: std::cell::RefCell::new(raw_view::ShownPane::new()),
       issues_pane: std::cell::RefCell::new(issues_sidebar::IssuesPane::new()),
       issues_open: true,
+      pane_over: false,
+      pane_shown: false,
+      waiting: Vec::new(),
+      open_approval: None,
+      approval_change: None,
+      approval_scroll: Scroll::new(rgb(style::LINE)),
+      sent_back: None,
+      reason: None,
+      writing: false,
+      focus_next: None,
       backlogs: HashMap::new(),
       muted: HashSet::new(),
       others_failure: None,
@@ -590,7 +617,13 @@ impl SagaWindow {
   }
 
   fn open_screen(&mut self, number: usize, place: usize, cx: &mut Context<Self>) {
-    let listed = self.shown_state().map(|state| state.screens.clone()).unwrap_or_default();
+    if let Some(tab) = self.shown_tab().cloned() {
+      self.open_screen_of(&tab, number, place, cx);
+    }
+  }
+
+  fn open_screen_of(&mut self, tab: &SagaTab, number: usize, place: usize, cx: &mut Context<Self>) {
+    let listed = self.states.get(tab).map(|state| state.screens.clone()).unwrap_or_default();
     self.viewing = listed.into_iter().find(|(held, _)| *held == number).map(|(_, screens)| Viewer::new(screens, place));
     self.load_screen(cx);
     cx.notify();
@@ -619,9 +652,16 @@ impl SagaWindow {
     cx.notify();
   }
 
+  fn dialog_open(&self) -> bool {
+    self.showing_shortcuts || self.switcher.is_some() || self.signing.is_some() || self.viewing.is_some()
+  }
+
   fn close_dialogs(&mut self, cx: &mut Context<Self>) {
     if self.viewing.is_some() {
       return self.act_on_screen(viewer::Act::Close, cx);
+    }
+    if !self.dialog_open() {
+      self.leave_pane();
     }
     self.switcher = None;
     self.showing_shortcuts = false;
@@ -759,6 +799,7 @@ impl SagaWindow {
     let Some(signing) = self.signing.as_mut() else {
       if self.switcher.is_none() {
         self.ring = focus::ring_moved(&self.focus_order(), self.ring.as_ref(), back);
+        self.follow_ring(window, cx);
         let answer = self.ring.as_ref().and_then(Ringed::answer).map(|(target, _)| target);
         self.ring_bound = answer.and_then(|target| self.bound(target));
         let ringed = answer.and_then(|target| self.dialog_sign_off(target));
@@ -774,7 +815,7 @@ impl SagaWindow {
   }
 
   fn focus_order(&self) -> Vec<Ringed> {
-    focus::focus_order(&self.focus_pairs(), self.frame.iter().flat_map(title_bar::Frame::buttons))
+    focus::focus_order(&self.focus_pairs(), self.pane_order(), self.frame.iter().flat_map(title_bar::Frame::buttons))
   }
 
   fn content_width(&self, window: &Window) -> f32 {
@@ -912,6 +953,13 @@ impl SagaWindow {
       self.ring = None;
       cx.notify();
       return;
+    }
+    match self.ring.clone() {
+      Some(Ringed::Approval(asked)) => return self.toggle_approval(&asked, cx),
+      Some(Ringed::Approve(asked, accept)) => return self.press_approval(asked, accept, cx),
+      Some(Ringed::Reason) => return self.press_note(true, cx),
+      Some(Ringed::Note(add)) => return self.press_note(add, cx),
+      _ => {}
     }
     let Some((target, accept)) = self.ring.as_ref().and_then(Ringed::answer).map(|(target, accept)| (target.clone(), accept)) else {
       return;
@@ -1108,6 +1156,10 @@ impl SagaWindow {
   }
 
   fn press_with(&mut self, tab: SagaTab, sign_off: SignOff, answer: Answer, cx: &mut Context<Self>) {
+    self.press_then(tab, sign_off, answer, |_, _| {}, cx);
+  }
+
+  fn press_then(&mut self, tab: SagaTab, sign_off: SignOff, answer: Answer, then: impl FnOnce(&mut SagaWindow, &mut Context<SagaWindow>) + 'static, cx: &mut Context<Self>) {
     let run_id = self.runs.get(&tab).copied().unwrap_or_default();
     let Some((busy, command)) = sign_off::press(&self.busy, &tab, run_id, &sign_off, &answer) else { return };
     self.busy = busy;
@@ -1135,6 +1187,9 @@ impl SagaWindow {
         window.busy = busy;
         if let Some(failure) = &failure {
           window.failed(sign_off::pressed_label(answer.accepts()), "saga", &tab.project, failure);
+        }
+        if sign_off::button_failure(&result).is_none() {
+          then(window, cx);
         }
         if let (Some(failure), Some(state)) = (failure, window.states.get_mut(&tab)) {
           state.failure = Some(failure);
@@ -1627,7 +1682,8 @@ impl SagaWindow {
     }
   }
 
-  fn tick_tabs(&self, cx: &mut Context<Self>) {
+  fn tick_tabs(&mut self, cx: &mut Context<Self>) {
+    self.read_approvals();
     let glances: Vec<Option<String>> = self.every_saga().map(|tab| self.glance_line(tab)).collect();
     if let Some(parts) = self.parts.as_ref().filter(|_| glances != self.glances) {
       parts.tabs.update(cx, |_, cx| cx.notify());
@@ -1796,19 +1852,9 @@ impl SagaWindow {
     self.backlogs.get(&tab.project).filter(|backlog| backlog.issues.is_some())
   }
 
-  fn toggle_issues(&mut self, window: &Window, cx: &mut Context<Self>) {
-    if self.on_log {
-      return;
-    }
-    self.issues_open = !self.issues_shown(self.content_width(window));
-    cx.notify();
-  }
-
-  fn issues_shown(&self, window_width: f32) -> bool {
-    agent_output::issues_fit(window_width, issues_sidebar::ISSUES_SIDEBAR_WIDTH, (self.issues_open, self.sidebar_open && self.sidebar_available()))
-  }
-
-  fn issues_sidebar(&mut self) -> Option<AnyElement> {
+  fn left_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let approvals = self.approvals_part(cx);
+    let width = self.pane_width(self.content_width(window));
     let backlog = self.shown_backlog();
     let project = &self.shown_tab()?.project;
     let issues = backlog.and_then(|backlog| backlog.issues.clone()).unwrap_or_default();
@@ -1816,6 +1862,8 @@ impl SagaWindow {
       issues: &issues,
       project,
       failure: backlog.and_then(|backlog| backlog.failure.as_deref()),
+      approvals,
+      width,
     };
     Some(issues_sidebar::issues_sidebar(input, &mut self.issues_pane.borrow_mut()))
   }
@@ -1918,7 +1966,7 @@ impl SagaWindow {
     let window = cx.entity();
     let toggled = window.clone();
     let issues = SidebarToggle {
-      open: self.issues_shown(window_width),
+      open: self.issues_shown(window_width) || self.pane_lies_over(window_width),
       on_toggle: Rc::new(move |shown, cx| window.update(cx, |this, cx| this.toggle_issues(shown, cx))),
     };
     let run_log = self.sidebar_available().then(|| SidebarToggle {
@@ -2342,6 +2390,7 @@ impl Render for SagaWindow {
       self.height = height;
       self.go_along(Some(Move::Resize));
     }
+    self.meet_pane(window, cx);
     self.ring = focus::ring_kept(&self.focus_order(), self.ring.as_ref()).filter(|_| self.ring_stands());
     let place = self.place.take().filter(|_| !self.on_log && !self.on_loop());
     if self.going.is_some() {
@@ -2361,6 +2410,7 @@ impl Render for SagaWindow {
       .line_height(px(14. * LINE_RATIO));
     let parts = self.parts.get_or_insert_with(|| Parts::new(cx)).clone();
     shown = shown
+      .key_context(keybindings::WINDOW)
       .track_focus(&self.focus)
       .on_mouse_down(
         gpui::MouseButton::Left,
@@ -2413,14 +2463,16 @@ impl Render for SagaWindow {
     let issues = (self.issues_shown(window_width) && self.shown_tab().is_some()).then(|| cached(&parts.issues, |style| style.flex_none().h_full().w(px(issues_sidebar::ISSUES_SIDEBAR_WIDTH))));
     let log = self.log_width(window_width).map(|width| cached(&parts.log, |style| style.flex_none().h_full().w(px(width))));
     let foot = (!self.on_log).then(|| cached(&parts.foot, |style| style.flex_none().w_full().h(px(grid::SLIM_BAR))));
-    for (part, showing) in [(&parts.issues, issues.is_some()), (&parts.log, log.is_some()), (&parts.foot, foot.is_some())] {
+    let over = self.pane_lies_over(window_width).then(|| self.pane_over_edge(cached(&parts.issues, |style| style.size_full()), window_width, cx));
+    let (pane_shown, log_shown) = (issues.is_some() || over.is_some(), log.is_some());
+    let columns = div().relative().flex_1().w_full().min_h(px(0.)).flex().children(issues).child(body).children(log).children(over);
+    for (part, showing) in [(&parts.issues, pane_shown), (&parts.log, log_shown), (&parts.foot, foot.is_some())] {
       if !showing {
         moving::forget(&part.read(cx).marks);
       }
     }
-    let columns = div().flex_1().w_full().min_h(px(0.)).flex().children(issues).child(body).children(log);
     shown = shown.relative().child(parts.under.clone()).child(tabs).child(columns).children(foot).child(parts.moving.clone());
-    let open = self.showing_shortcuts || self.switcher.is_some() || self.signing.is_some() || self.viewing.is_some();
+    let open = self.dialog_open();
     self.dialog_shown = self.dialog_shown.filter(|_| open).or_else(|| open.then(std::time::Instant::now));
     let opacity = self.dialog_shown.map_or(1., |at| animation::dialog_opacity(animation::dialog_fade_share(at.elapsed())));
     let window_entity = cx.entity();
@@ -2858,6 +2910,7 @@ impl SagaWindow {
       self.read_agent(tab, None, cx);
     }
     self.sort_loops();
+    self.read_approvals();
     self.read_past(cx);
     self.meet_agents(cx);
     self.open_new_sign_off(cx);
@@ -2877,7 +2930,7 @@ impl SagaWindow {
   }
 
   fn open_new_sign_off(&mut self, cx: &mut Context<Self>) {
-    if self.on_log || self.first_read.holds_sign_offs() {
+    if self.on_log || self.first_read.holds_sign_offs() || self.writing || (self.pane_shown && self.open_approval.is_some()) {
       return;
     }
     self.met.keep(&self.runs, &self.known_sagas(), |project| self.others.contains_key(project));
@@ -3298,6 +3351,7 @@ mod tests {
       title: String::from("a change"),
       detail: String::new(),
       saga: String::new(),
+      at: None,
     }
   }
 

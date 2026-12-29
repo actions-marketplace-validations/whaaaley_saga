@@ -128,18 +128,24 @@ pub(crate) fn answer_command(id: &str, answer: &Answer) -> Vec<String> {
   }
 }
 
+#[cfg(test)]
 pub(crate) fn sign_off(name: &str, view: &View, requests: &[Filed]) -> Option<SignOff> {
+  sign_offs(name, view, requests).into_iter().next()
+}
+
+/// Every question a saga asks: the one it stopped at, and the one it went on past.
+pub(crate) fn sign_offs(name: &str, view: &View, requests: &[Filed]) -> Vec<SignOff> {
   match view {
-    View::Saga { current: Some(current), .. } => match current.question.clone() {
-      Some(id) => Some(SignOff {
-        number: current.number?,
+    View::Saga { current: Some(current), .. } => {
+      let asked = current.question.clone().zip(current.number).map(|(id, number)| SignOff {
+        number,
         title: current.prompt.split_whitespace().collect::<Vec<&str>>().join(" "),
         id,
-      }),
-      None => current.meanwhile.as_deref().and_then(aside),
-    },
-    View::Refused(_) => requests.iter().filter(|filed| filed.tool == "saga" && filed.saga == name).find_map(filed_step),
-    _ => None,
+      });
+      asked.into_iter().chain(current.meanwhile.as_deref().and_then(aside)).collect()
+    }
+    View::Refused(_) => requests.iter().filter(|filed| filed.tool == "saga" && filed.saga == name).filter_map(filed_step).collect(),
+    _ => Vec::new(),
   }
 }
 
@@ -432,6 +438,7 @@ mod tests {
       title: String::from(title),
       detail: String::new(),
       saga: String::new(),
+      at: None,
     };
     let requests = HashMap::from([(PathBuf::from("/a"), vec![filed("other", "an other"), filed("another", "an another")]), (PathBuf::from("/b"), vec![filed("other", "b other")])]);
     let target = |project: &str, tool: &str| DialogTarget::Request {
@@ -749,6 +756,7 @@ mod tests {
       title: String::from(title),
       detail: String::new(),
       saga: String::from("demo"),
+      at: None,
     }
   }
 
