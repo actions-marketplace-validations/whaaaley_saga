@@ -1802,8 +1802,8 @@ mod a_pause_point {
     let wanted = [
       "Pause point after chapter 1, step 2: Build",
       "Step 1 passed: Work build",
-      "Chapter 1 passed: Build",
       "Step 2 passed: Work prove",
+      "Chapter 1 passed: Build",
       "Pause point reached after chapter 1, step 2: Build",
       "Paused at step 3",
     ];
@@ -3014,6 +3014,39 @@ mod a_when {
     has(&steps(&project), "  skipped 1. One\n    reason   nothing from: echo; true\n  active  2. Two\n");
     assert_eq!(events(&project)[0], "Step 1 skipped: One: nothing from: echo; true");
     lacks(&events(&project).join("\n"), "passed");
+  }
+
+  #[test]
+  fn a_chapter_ends_with_its_last_step_and_not_with_its_labeled_one() {
+    let labeled = |label: &str, prompt: &str, when: &str| step(prompt, when, PASS).replacen("[[step]]\n", &format!("[[step]]\nlabel = \"{label}\"\n"), 1);
+    let nothing = "when = \"true\"";
+    for (first, second, word) in [("", "", "passed"), ("", nothing, "passed"), (nothing, "", "passed"), (nothing, nothing, "skipped")] {
+      let project = started(
+        &[],
+        &[step("Before", "", PASS), labeled("Build", "One", first), step("Two", second, PASS), step("Three", second, PASS), labeled("Dock", "Four", "")],
+      );
+
+      let run = go(&project);
+
+      assert_eq!(run.code, 0, "{}", run.text);
+      let ends: Vec<String> = events(&project)
+        .into_iter()
+        .filter(|event| !event.starts_with("Run ended"))
+        .map(|event| event.split(": ").take(2).collect::<Vec<&str>>().join(": "))
+        .collect();
+      let said = |skipped: &str| if skipped.is_empty() { "passed" } else { "skipped" };
+      let wanted = [
+        String::from("Step 1 passed: Before"),
+        format!("Step 2 {}: One", said(first)),
+        format!("Step 3 {}: Two", said(second)),
+        format!("Step 4 {}: Three", said(second)),
+        format!("Chapter 1 {word}: Build"),
+        String::from("Step 5 passed: Four"),
+        String::from("Chapter 2 passed: Dock"),
+        String::from("Saga complete"),
+      ];
+      assert_eq!(ends, wanted);
+    }
   }
 
   #[test]
