@@ -41,7 +41,7 @@ mod app_icon;
 mod approvals;
 mod approvals_pane;
 #[cfg(test)]
-mod approvals_window;
+mod approvals_window_integration_test;
 mod columns;
 #[cfg(test)]
 mod fixtures;
@@ -50,7 +50,7 @@ mod glance;
 mod go_to;
 mod grid;
 #[cfg(test)]
-mod grid_window;
+mod grid_window_test;
 mod hold;
 mod icons;
 mod issues;
@@ -61,23 +61,23 @@ mod layout;
 mod list_rows;
 mod log;
 #[cfg(test)]
-mod log_window;
+mod log_window_integration_test;
 #[cfg(test)]
-mod loop_window;
+mod loop_window_integration_test;
 mod loops;
 mod notices;
 mod now;
 #[cfg(test)]
-mod now_window;
+mod now_window_test;
 mod parse;
 mod pause_point;
 #[cfg(test)]
-mod pause_window;
+mod pause_window_integration_test;
 mod picture;
 #[cfg(test)]
 mod preview;
 #[cfg(test)]
-mod tab_window;
+mod tab_window_test;
 use saga_format::projects;
 mod questions;
 mod screens;
@@ -85,7 +85,7 @@ mod sidebar;
 mod sign_off;
 mod sign_off_facts;
 #[cfg(test)]
-mod small_window;
+mod small_window_test;
 mod smoothing;
 mod socket;
 mod sound;
@@ -97,7 +97,7 @@ mod system;
 mod tabs;
 mod title_bar;
 #[cfg(test)]
-mod title_bar_window;
+mod title_bar_window_test;
 mod toasts;
 mod unstarted;
 use saga_format::version;

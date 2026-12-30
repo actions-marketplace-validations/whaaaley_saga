@@ -1,5 +1,5 @@
 use crate::focus::Ringed;
-use crate::log_window::{SETTLED, click, drawn, draws, opened, settle};
+use crate::log_window_integration_test::{SETTLED, click, drawn, draws, opened, settle};
 use crate::parse::View;
 use crate::sign_off::{self, Answer, SignOffs};
 use crate::tabs::{Lifecycle, Listed, SagaTab};

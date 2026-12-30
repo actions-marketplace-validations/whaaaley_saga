@@ -1,5 +1,5 @@
-use crate::log_window::{SETTLED, click, drawn, draws, opened, settle};
-use crate::loop_window::{Read, land, plain, said, wait_for};
+use crate::log_window_integration_test::{SETTLED, click, drawn, draws, opened, settle};
+use crate::loop_window_integration_test::{Read, land, plain, said, wait_for};
 use crate::sign_off::{Pressing, SignOffs};
 use crate::tabs::SagaTab;
 use crate::{SagaWindow, fixtures, unstarted};

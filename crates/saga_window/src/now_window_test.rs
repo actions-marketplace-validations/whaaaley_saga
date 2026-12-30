@@ -1,9 +1,9 @@
 use crate::components::moving;
 use crate::components::tabs::TabState;
-use crate::log_window::{MORNING, Read, SETTLED, asking, click, drawn, draws, in_view, now, opened, poll, read, settle, shown_saga, stopped, window_of, work};
+use crate::log_window_integration_test::{MORNING, Read, SETTLED, asking, click, drawn, draws, in_view, now, opened, poll, read, settle, shown_saga, stopped, window_of, work};
 use crate::sign_off::DialogTarget;
 use crate::style::{AMBER, LINE, MUTED, TEXT};
-use crate::{SagaWindow, fixtures, loop_window};
+use crate::{SagaWindow, fixtures, loop_window_integration_test};
 use gpui::{Bounds, Entity, Pixels, Quad, Rgba, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, linear_color_stop, linear_gradient, point, px, rgb};
 use lib::local_time::Moment;
 
@@ -378,10 +378,10 @@ fn a_line_under_now_has_the_log_s_columns_and_takes_two_lines_in_a_small_window(
 fn a_loop_stands_under_now_while_its_round_runs_and_not_while_it_waits(cx: &mut TestAppContext) {
   let (window, cx) = opened(1000., SETTLED, cx);
   let project = std::path::Path::new("/p");
-  loop_window::land(&window, project, vec![loop_window::waiting("decisions", "Decisions", ago(60))], cx);
+  loop_window_integration_test::land(&window, project, vec![loop_window_integration_test::waiting("decisions", "Decisions", ago(60))], cx);
   assert!(no_now(cx));
 
-  loop_window::land(&window, project, vec![loop_window::running("decisions", "Decisions", ago(60), ago(4))], cx);
+  loop_window_integration_test::land(&window, project, vec![loop_window_integration_test::running("decisions", "Decisions", ago(60), ago(4))], cx);
   settle(cx);
   drawn(cx, "now 0: Decisions | Collect it | Checking step 4, 4m");
   drawn(cx, "now: 1 at work");
@@ -390,7 +390,7 @@ fn a_loop_stands_under_now_while_its_round_runs_and_not_while_it_waits(cx: &mut 
 #[gpui::test]
 fn a_failed_loop_is_not_at_work_though_its_agent_was_a_moment_ago(cx: &mut TestAppContext) {
   let (window, cx) = opened(1000., SETTLED, cx);
-  loop_window::land(&window, std::path::Path::new("/p"), vec![loop_window::failed("decisions", "Decisions", ago(60), ago(4))], cx);
+  loop_window_integration_test::land(&window, std::path::Path::new("/p"), vec![loop_window_integration_test::failed("decisions", "Decisions", ago(60), ago(4))], cx);
 
   work(&window, "decisions", (1, 13), cx);
   redraw(&window, cx);

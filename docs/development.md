@@ -109,6 +109,8 @@ SAGA_REAL_REVIEWERS='<read hook>' cargo test -p saga --test real_reviewers -- --
 
 ## Code style
 
+A file name says what the file is, as [Conventional Files](https://whaaaley.github.io/dogtag/) states, and `check.yaml` runs [dogtag](https://github.com/whaaaley/dogtag) on every name. A file that holds only tests ends in `_test.rs`, or in `_integration_test.rs` when they use real files or programs.
+
 An agent loads the skill for each kind of change, a file of rules kept in the maintainer's `agent-instructions` repository:
 
 - `tools` for a command, flag or saga format setting.

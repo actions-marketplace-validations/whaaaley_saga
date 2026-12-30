@@ -3,7 +3,7 @@ use crate::go_to::placement;
 use crate::list_rows::ListRow;
 use crate::parse::{Run, View};
 use crate::tabs::{FirstRead, Launching, Lifecycle, Row};
-use crate::{Project, SagaWindow, fixtures, loop_window, parse, sign_off};
+use crate::{Project, SagaWindow, fixtures, loop_window_integration_test, parse, sign_off};
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualContext, VisualTestContext, px, size};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -797,14 +797,14 @@ fn the_window_tells_the_desktop_which_saga_it_shows(cx: &mut TestAppContext) {
 
   assert_eq!(cx.window_title().as_deref(), Some("Saga"));
 
-  let at = crate::log_window::MORNING;
+  let at = crate::log_window_integration_test::MORNING;
   let reads = vec![
-    loop_window::titled("bread", "Bread"),
-    loop_window::tabbed("csv"),
-    loop_window::titled("tea", "Tea"),
-    loop_window::waiting("orders", "Orders", at),
+    loop_window_integration_test::titled("bread", "Bread"),
+    loop_window_integration_test::tabbed("csv"),
+    loop_window_integration_test::titled("tea", "Tea"),
+    loop_window_integration_test::waiting("orders", "Orders", at),
   ];
-  let (_, cx) = loop_window::window_of(900., reads, cx);
+  let (_, cx) = loop_window_integration_test::window_of(900., reads, cx);
   let titles = ["tab-0", "tab-2", "loop-field-0", "tab-1", "tab-0"].map(|pressed| {
     click(cx, pressed);
     cx.window_title().unwrap()
@@ -814,7 +814,7 @@ fn the_window_tells_the_desktop_which_saga_it_shows(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_saga_called_saga_has_a_title_of_its_own_and_not_the_log_s(cx: &mut TestAppContext) {
-  let (_, cx) = loop_window::window_of(900., vec![loop_window::tabbed("csv")], cx);
+  let (_, cx) = loop_window_integration_test::window_of(900., vec![loop_window_integration_test::tabbed("csv")], cx);
   let log = cx.window_title();
   click(cx, "tab-0");
 

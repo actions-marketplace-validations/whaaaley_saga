@@ -1,8 +1,8 @@
-use crate::log_window::{MORNING, SETTLED, click, drawn, draws, now, opened, poll, read, settle};
-use crate::loop_window::{self, tabbed, waiting};
+use crate::log_window_integration_test::{MORNING, SETTLED, click, drawn, draws, now, opened, poll, read, settle};
+use crate::loop_window_integration_test::{self, tabbed, waiting};
 use crate::loops::row_time;
 use crate::parse::View;
-use crate::{SagaWindow, fixtures, parse, small_window};
+use crate::{SagaWindow, fixtures, parse, small_window_test};
 use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, px};
 use lib::local_time::Moment;
 use std::path::Path;
@@ -42,7 +42,7 @@ fn marked(marks: &str) -> View {
 }
 
 fn with_panels(width: f32, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
-  let (window, cx) = small_window::opened(reviewing(), width, cx);
+  let (window, cx) = small_window_test::opened(reviewing(), width, cx);
   let finding = r#"{"rule": "r", "at": "a.rs:1", "lines": "x", "problem": "It is lost.", "level": "certain"}"#;
   let printed = format!("reviewer step 2: Review it\nended 1000 2000 rejected\nrun: started 1000 reviewer round 1\n{{\"verdict\": \"reject\", \"id\": \"k\", \"findings\": [{finding}]}}\nrun: ended 2000 rejected\n");
   window.update(cx, |window, cx| {
@@ -74,7 +74,7 @@ fn the_log_stands_on_the_grid_at_every_width(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_step_and_what_stands_under_it_stand_on_the_grid_at_every_width(cx: &mut TestAppContext) {
   for width in [NARROW, WIDE] {
-    let (_, cx) = small_window::opened(reviewing(), width, cx);
+    let (_, cx) = small_window_test::opened(reviewing(), width, cx);
 
     for step in [1, 2, 1000] {
       let [number, icon, text, mark, row] = ["number", "icon", "text", "mark", "row"].map(|part| format!("step-{part}-{step}"));
@@ -94,7 +94,7 @@ fn a_step_and_what_stands_under_it_stand_on_the_grid_at_every_width(cx: &mut Tes
 fn the_gate_icons_in_the_lines_are_small_ones(cx: &mut TestAppContext) {
   for width in [NARROW, WIDE] {
     for (gate, glyph) in [("command_succeed", "gate"), ("agent_review", "robot"), ("user_review", "person")] {
-      let (_, cx) = small_window::opened(marked(&format!("Process 1 {gate}\n")), width, cx);
+      let (_, cx) = small_window_test::opened(marked(&format!("Process 1 {gate}\n")), width, cx);
       let [glyph, slot] = [format!("gate-glyph {glyph}.svg 12"), String::from("step-mark-1")].map(|part| drawn(cx, &part));
 
       assert_eq!(glyph.size.map(f32::from), gpui::size(12., 12.), "{gate} at {width}");
@@ -105,7 +105,7 @@ fn the_gate_icons_in_the_lines_are_small_ones(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_gate_icons_beside_the_active_step_and_in_the_shortcuts_stay_big(cx: &mut TestAppContext) {
-  let (window, cx) = small_window::opened(marked("Process 2 agent_review\n"), WIDE, cx);
+  let (window, cx) = small_window_test::opened(marked("Process 2 agent_review\n"), WIDE, cx);
   let big = |cx: &mut VisualTestContext, glyph: &str| drawn(cx, &format!("gate-glyph {glyph}.svg 16")).size.map(f32::from);
   assert_eq!(big(cx, "robot"), gpui::size(16., 16.));
 
@@ -121,14 +121,14 @@ fn the_gate_icons_beside_the_active_step_and_in_the_shortcuts_stay_big(cx: &mut 
 
 #[gpui::test]
 fn a_step_out_of_a_chapter_stands_where_one_in_a_chapter_does(cx: &mut TestAppContext) {
-  let (_, cx) = small_window::opened(fixtures::polled(fixtures::AT_2, fixtures::ON_2), WIDE, cx);
+  let (_, cx) = small_window_test::opened(fixtures::polled(fixtures::AT_2, fixtures::ON_2), WIDE, cx);
 
   stand_at(cx, px(0.), &[("step-number-1", 12.), ("step-icon-1", 56.), ("step-text-1", 88.)]);
 }
 
 #[gpui::test]
 fn the_block_at_the_foot_of_a_saga_stands_on_the_grid(cx: &mut TestAppContext) {
-  let (_, wide) = small_window::opened(reviewing(), WIDE, cx);
+  let (_, wide) = small_window_test::opened(reviewing(), WIDE, cx);
   for row in ["step", "agent review gate", "next"] {
     let [key, icon, text] = [format!("band-key-{row}"), format!("band-icon-{row}"), format!("band-{row}")];
     stand_at(wide, px(0.), &[(&key, 12.), (&icon, 200.), (&text, 232.)]);
@@ -137,7 +137,7 @@ fn the_block_at_the_foot_of_a_saga_stands_on_the_grid(cx: &mut TestAppContext) {
   stand_at(wide, px(0.), &[("band-number-step", 156.)]);
   are_high(wide, &[("band", 112.)]);
 
-  let (_, narrow) = small_window::opened(reviewing(), NARROW, cx);
+  let (_, narrow) = small_window_test::opened(reviewing(), NARROW, cx);
   for row in ["step", "agent review gate", "next"] {
     let [key, icon, text] = [format!("band-key-{row}"), format!("band-icon-{row}"), format!("band-{row}")];
     stand_at(narrow, px(0.), &[(&icon, 12.), (&key, 44.), (&text, 12.)]);
@@ -161,7 +161,7 @@ fn the_run_log_stands_on_the_grid_counted_from_its_own_edge(cx: &mut TestAppCont
 #[gpui::test]
 fn the_bar_at_the_foot_stands_on_the_grid_at_every_width(cx: &mut TestAppContext) {
   for width in [NARROW, WIDE] {
-    let (_, cx) = small_window::opened(reviewing(), width, cx);
+    let (_, cx) = small_window_test::opened(reviewing(), width, cx);
 
     stand_at(cx, px(0.), &[("issues-toggle-icon", 12.), ("status-words", 44.)]);
     end_at(cx, width - 12., &["sidebar-toggle-icon"]);
@@ -173,7 +173,7 @@ fn the_bar_at_the_foot_stands_on_the_grid_at_every_width(cx: &mut TestAppContext
 #[gpui::test]
 fn the_loops_and_a_loop_s_last_runs_stand_on_the_grid_at_every_width(cx: &mut TestAppContext) {
   for width in [NARROW, WIDE] {
-    let (_, cx) = loop_window::window_of(width, vec![tabbed("csv"), waiting("decisions", "Decisions", MORNING)], cx);
+    let (_, cx) = loop_window_integration_test::window_of(width, vec![tabbed("csv"), waiting("decisions", "Decisions", MORNING)], cx);
 
     let bar = drawn(cx, "loops-bar");
     assert_eq!((bar.top(), bar.size.height), (px(48.), px(36.)));
@@ -214,7 +214,7 @@ fn a_run_says_its_time_today_its_weekday_on_the_six_days_before_and_else_its_dat
 #[gpui::test]
 fn a_run_s_row_begins_with_its_time(cx: &mut TestAppContext) {
   for at in [now() - 2 * 86_400_000, MORNING] {
-    let (_, cx) = loop_window::window_of(WIDE, vec![waiting("decisions", "Decisions", at)], cx);
+    let (_, cx) = loop_window_integration_test::window_of(WIDE, vec![waiting("decisions", "Decisions", at)], cx);
     click(cx, "loop-field-0");
 
     let said = row_time(at, now());

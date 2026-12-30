@@ -1,5 +1,5 @@
 use crate::list_rows::ListRow;
-use crate::log_window::{MORNING, SETTLED, click, drawn, draws, find, now, opened, settle, shown_saga};
+use crate::log_window_integration_test::{MORNING, SETTLED, click, drawn, draws, find, now, opened, settle, shown_saga};
 use crate::notices::{HeardPoll, Polled, RunKey, events_read};
 use crate::parse::{Label, Mark, View};
 use crate::sign_off::{DialogTarget, OPENING_FOCUS, SignOffs};

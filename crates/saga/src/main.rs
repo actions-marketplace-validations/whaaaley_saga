@@ -75,7 +75,7 @@ mod gates {
   pub(crate) mod router;
 }
 #[cfg(test)]
-mod machine_cases;
+mod machine_cases_test;
 mod output {
   pub(crate) mod message;
   pub(crate) mod print;
