@@ -1296,7 +1296,7 @@ fn sign_off_dialog(lines: &[&str], focus: Focus) -> SignOffDialog {
     facts: Vec::new(),
     screens: None,
     focus,
-    hint: crate::sign_off::dialog_hint(labels, focus),
+    hint: crate::sign_off::dialog_hint(labels, focus, DIALOG_FRAME),
     buttons: buttons(labels, BLUE),
   }
 }
@@ -1445,7 +1445,7 @@ fn sign_off_dialogs() -> Vec<State> {
           title: String::from("3 REQUESTS FROM CANON"),
           source: Some(String::from("saga / canon")),
           listed: words(&["new rule: quote every value", "new rule: header row first", "new rule: one column per file"]),
-          hint: crate::sign_off::dialog_hint(labels, Focus::Accept),
+          hint: crate::sign_off::dialog_hint(labels, Focus::Accept, DIALOG_FRAME),
           buttons: buttons(labels, BLUE),
           ..sign_off_dialog(&["3 new rule: quote every value"], Focus::Accept)
         }

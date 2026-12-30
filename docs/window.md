@@ -965,7 +965,7 @@ What it holds:
 | another tool's request | `REQUEST FROM <TOOL>` and the request's title | the request's own labels |
 
 - A muted line under the title names where the request comes from: `<folder> / <saga>` for a saga's sign-off, and `<folder> / <tool>` for another tool's request. `<folder>` is the name of the project's folder as the tab switcher names it. A saga or tool named as its project's folder is named once, as `canon` for the `canon` saga of the `canon` folder.
-- Its hint reads `Tab and Shift+Tab choose, Enter presses <focused label>, Esc closes`.
+- Its hint reads `Tab and Shift+Tab choose, Enter presses <focused label>, Esc closes`. Where that is too long for the dialog it reads `Enter presses <focused label>, Esc closes`, and where that is too long as well, `Enter: <focused label>, Esc: close`.
 
 How it is answered:
 

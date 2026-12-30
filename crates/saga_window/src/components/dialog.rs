@@ -19,6 +19,7 @@ pub fn dialog(id: impl Into<ElementId>, width: f32, opacity: f32, on_close: Clos
   let closing = close_button::close_button("dialog-close", move |window, cx| on_close(window, cx)).debug_selector(|| String::from("dialog-close"));
   let closing = closing.absolute().top(px(CLOSE_TOP)).right(px(CLOSE_RIGHT));
   let card = div()
+    .debug_selector(|| String::from("dialog-card"))
     .relative()
     .flex()
     .flex_col()
