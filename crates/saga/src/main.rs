@@ -87,6 +87,7 @@ mod progression {
   mod answers;
   mod editing;
   pub(crate) mod machine;
+  mod moving;
   mod next;
   mod passing;
   pub(crate) mod point;

@@ -54,7 +54,8 @@ pub(crate) fn aside(name: &str, saga: &Saga, state: &State) -> Option<Question> 
 fn asked_at(name: &str, saga: &Saga, state: &State, aside: bool) -> Option<Question> {
   let index = state.at(saga);
   let title = saga.chapter.get(index).map(|chapter| chapter.prompt.split_whitespace().collect::<Vec<&str>>().join(" ")).unwrap_or_default();
-  let about = format!("{} {} {}", state.entry().unwrap_or_default(), state.inner().unwrap_or_default(), title);
+  let entry = state.active.as_ref().map(|active| active.asked_as.as_ref().unwrap_or(&active.entry).as_str()).unwrap_or_default();
+  let about = format!("{} {} {}", entry, state.inner().unwrap_or_default(), title);
   Some(Question {
     id: id_of(&state.run.to_string(), &about, state.answers),
     name: String::from(name),

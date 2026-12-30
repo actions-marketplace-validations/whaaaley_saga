@@ -403,7 +403,7 @@ A project has one saga, so `start` begins no second one:
 When a saga of that name is already started, alone or beside others:
 
 - Without `--force` it exits 2 while that saga is not complete, one reopened by an appended step included.
-- It also exits 2 when that saga, complete or not, was started from another path, so `sagas/plan.toml` and `other/plan.toml` never share a state by accident.
+- It also exits 2 when that saga, complete or not, was started from another path, so `sagas/plan.toml` and `other/plan.toml` never share a state by accident. For the project's own copy of the shared saga that runs, it says `<name> is not complete: run saga go --saga <name> to go on from <path>, or start with --force`.
 - It exits 2 on a complete saga too, and keeps its progress: `<name> is complete: add the next chapter at its end and run saga go, or for a reset run saga end --reason <text> <name> first`.
 - With `--force` it replaces that name's state in every case, running or complete, same path or another, and touches no other saga's state. The new run begins at its first step like any other.
 - A `start` that would replace a state that does not parse exits 2, with `--force` or without, with `<name> cannot be read: end it with saga end --reason <text> <name> first`. After that, `start` begins anew.

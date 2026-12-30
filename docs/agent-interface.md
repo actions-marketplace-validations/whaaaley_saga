@@ -214,6 +214,8 @@ took the edited saga
   shortens Export: 4 steps, was 6
 ```
 
+A run of a shared saga that moves to the project's own copy says so first, as `  goes on from .saga/sagas/<name>.toml`.
+
 An edit saga cannot take is a refusal (scenario 10), as `step 7 is being worked: put back the steps before it in Export`, until the file is fixed.
 
 ### 9. Saga complete

@@ -5,6 +5,7 @@ use crate::gates::outcome::Answer;
 use crate::progression::answers;
 pub(crate) use crate::progression::answers::{asking_again, noted, noted_aside, uncapped};
 pub(crate) use crate::progression::editing::{shared_edit, take, taken};
+pub(crate) use crate::progression::moving::onto_copy;
 use crate::progression::next::{self, Count, Settled, Verdict};
 pub(crate) use crate::progression::next::{Decision, Ready, Stop};
 use crate::progression::passing;

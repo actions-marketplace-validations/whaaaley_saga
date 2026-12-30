@@ -1,4 +1,5 @@
 use crate::features;
+use crate::format::ids;
 use crate::format::saga::{Asks, Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, Texts, When, WrittenCheck};
 use crate::format::version::SAGA_VERSION;
 use crate::gates::points;
@@ -66,6 +67,15 @@ pub(crate) fn resolve_saga(argument: &str) -> anyhow::Result<String> {
     let looked: Vec<String> = crate::config::search_folders().iter().map(|folder| folder.join("sagas").display().to_string()).collect();
     unfound.refusal(argument, format!("no saga {}: looked in {}", argument, looked.join(", ")))
   })
+}
+
+/// The project's own saga of this name, as `start` would find it.
+pub(crate) fn own_saga(name: &str) -> anyhow::Result<Option<String>> {
+  match saga_place(name) {
+    Err(Unfound::Nowhere) => Ok(None),
+    Err(both) => Err(both.refusal(name, String::new())),
+    Ok(path) => Ok(Some(path).filter(|path| !ids::is_shared(path))),
+  }
 }
 
 pub(crate) fn chapter_place(name: &str) -> Result<String, Unfound> {

@@ -129,6 +129,9 @@ impl State {
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default)]
 pub(crate) struct Active {
   pub(crate) entry: String,
+  /// The id its question was asked under before the run moved to the project's copy, so the question keeps its own.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) asked_as: Option<String>,
   pub(crate) inner: usize,
   /// The place of what a step asks before it begins, and nothing once it has begun.
   #[serde(default, skip_serializing_if = "Option::is_none")]
