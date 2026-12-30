@@ -32,7 +32,7 @@ stop: check failed: printed other output
 
 **And it's fast.** Saga runs twenty steps in 95 ms, 4 to 40 times faster than [the runners we compared it with](#time).
 
-<img src="results-time.svg" width="100%" alt="Time of saga, Conductor, Archon and Fabro to run twenty command steps">
+<img src="assets/results-time.svg" width="100%" alt="Time of saga, Conductor, Archon and Fabro to run twenty command steps">
 
 ### The window at a glance
 
@@ -379,7 +379,7 @@ Next to the minutes an agent works on a step, all four are small.
 
 ### Memory
 
-<img src="results-memory.svg" width="100%" alt="Peak memory of saga, Conductor, Archon and Fabro while running twenty command steps">
+<img src="assets/results-memory.svg" width="100%" alt="Peak memory of saga, Conductor, Archon and Fabro while running twenty command steps">
 
 Saga peaks at 3.5 MiB, against 73.7 MiB for Fabro with the server it needs, 228.1 MiB for Conductor and 313.6 MiB for Archon.
 This is the memory each tool, and all it starts, takes for itself, without its program files.
@@ -389,11 +389,11 @@ Saga's window is a separate program and is not in this figure.
 
 ### Size
 
-<img src="results-size.svg" width="100%" alt="Lines of code of saga, Conductor, Archon and Fabro">
+<img src="assets/results-size.svg" width="100%" alt="Lines of code of saga, Conductor, Archon and Fabro">
 
 In the chart, `saga` counts the CLI plus the small crate both programs share, and `saga-window` counts the window.
 The others are counted whole, each with its web page.
-`scripts/loc.sh` counts the lines of code, tests included, without blanks, comments or generated code, and draws the chart.
+The chart counts each program without its tests, blanks, comments or generated code. `scripts/loc.sh` draws it.
 
 ## Compared with others
 
@@ -482,11 +482,11 @@ library/            the starter set
   chapters/         feature, tdd, bugfix and the chapters they include
   scripts/          the check template to fill in
   via.toml          how via starts each agent
-assets/             the logo, and the fonts and icons the window bundles
+assets/             the logo, the charts above, and the fonts and icons the window bundles
 scripts/
   check             runs the format, lint, test and coverage checks
   screens           builds the window and takes pictures of it
-  loc.sh            draws results-size.svg
+  loc.sh            draws the lines-of-code chart
   ci/               builds the release archives
   dev/              previews the components, takes the pictures above, and makes the sounds
 SKILL.md            the agent skill for working a saga
@@ -503,9 +503,7 @@ Cargo.toml          the workspace and its dependencies
 Cargo.lock          the version of each dependency
 rustfmt.toml        the format settings
 tools.config.json   the target length of a file
-results-size.svg    the lines-of-code chart, written by scripts/loc.sh
 results.json        the times and memory the comparison measured
-results-*.svg       their charts
 ```
 
 ## Testing instructions

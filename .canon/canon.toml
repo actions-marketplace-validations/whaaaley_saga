@@ -1030,7 +1030,7 @@ Modeled on canon's rule that the root holds only its allowed folders.
 
 [[rule]]
 title = "Root holds only saga's allowed files"
-paths = ["*", "!.gitattributes", "!.gitignore", "!AGENTS.md", "!CLAUDE.md", "!Cargo.lock", "!Cargo.toml", "!LICENSE", "!PLAN.md", "!README.md", "!SKILL.md", "!TODO.md", "!results-memory.svg", "!results-size.svg", "!results-time.svg", "!results.json", "!rustfmt.toml", "!tools.config.json", "!countersign.toml", "!action.yaml"]
+paths = ["*", "!.gitattributes", "!.gitignore", "!AGENTS.md", "!CLAUDE.md", "!Cargo.lock", "!Cargo.toml", "!LICENSE", "!PLAN.md", "!README.md", "!SKILL.md", "!TODO.md", "!results.json", "!rustfmt.toml", "!tools.config.json", "!countersign.toml", "!action.yaml"]
 kind = "file"
 forbidden = true
 why = """
@@ -1088,7 +1088,7 @@ paths = ["assets/**", "!assets/**/*.svg", "!assets/**/*.otf", "!assets/**/*.ttf"
 kind = "file"
 forbidden = true
 why = """
-assets/ holds the window's icons, its bundled fonts and their licenses, and the Figma sources of its design in assets/design/, nothing a build generates. The README's three pictures of the window are there too, which scripts/dev/pictures takes.
+assets/ holds the window's icons, its bundled fonts and their licenses, the Figma sources of its design in assets/design/, and the three charts that scripts/loc.sh and the comparison draw. No build writes there. The README's three pictures of the window are there too, which scripts/dev/pictures takes.
 Modeled on canon's rule that assets holds only SVG files.
 """
 

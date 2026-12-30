@@ -1,6 +1,7 @@
 use crate::components::fade;
 use crate::components::fade::Fill;
 use crate::components::scroll_fade;
+use crate::components::section_heading::section_heading;
 use crate::components::tabs::state_icon;
 use crate::grid;
 use crate::grid::{EDGE, ROW_TEXT, SLIM_ROW, STEP_TEXT, UNDER_TEXT};
@@ -8,7 +9,7 @@ use crate::icons;
 use crate::icons::{BIG_ICON, CHECK_PATH, CHECKED_PATH, CLOCK_PATH, FIXED_PATH, RETURNED_PATH, SKIPPED_PATH};
 use crate::log::{Entry, Kind, LogList, LogRow};
 use crate::now::Now;
-use crate::style::{AMBER, BACKGROUND, BLUE, FAINT, GREEN, HOVERED, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, TEXT};
+use crate::style::{AMBER, BACKGROUND, BLUE, FAINT, GREEN, HOVERED, LINE_RATIO, MONO_FAMILY, MUTED, RED, TEXT};
 use gpui::{AnyElement, App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, list, px, rgb};
 use lib::local_time::Moment;
 use std::rc::Rc;
@@ -50,13 +51,11 @@ fn text_color(kind: Kind) -> u32 {
   }
 }
 
-fn heading_row(names: [String; 2], label: &str, words: String) -> AnyElement {
+fn heading(names: [String; 2], label: &str, words: String) -> AnyElement {
   let [drawn, named] = names;
-  let row = div().debug_selector(move || drawn).flex().items_center().gap(px(EDGE)).w_full().h(px(HOUR_HEIGHT)).px(px(EDGE));
-  let name = div().debug_selector(move || named).text_color(rgb(TEXT)).font_weight(FontWeight::SEMIBOLD).child(String::from(label));
-  let rule = div().flex_1().h(px(1.)).bg(rgb(LINE));
-  let row = row.text_size(px(TIME_SIZE)).text_color(rgb(MUTED));
-  row.child(name).child(rule).child(words).into_any_element()
+  let words = div().flex_none().pl_3().text_color(rgb(MUTED)).child(words).into_any_element();
+  let heading = section_heading(label, None, Some(words), None, rgb(TEXT), rgb(MUTED)).debug_selector(move || named).w_full();
+  div().debug_selector(move || drawn).flex().items_center().w_full().h(px(HOUR_HEIGHT)).px(px(EDGE)).child(heading).into_any_element()
 }
 
 struct Line<'a> {
@@ -161,11 +160,11 @@ pub(crate) fn log_view(log: &LogList, input: LogInput) -> AnyElement {
   let head = head.child(title).child(div().debug_selector(move || counted).text_color(rgb(MUTED)).child(today));
   let (rows, above) = (log.rows.clone(), log.above());
   let drawn = list(log.state.clone(), move |index, _, _| match &rows[index] {
-    LogRow::Heading(words) => heading_row([format!("now: {words}"), String::from("now-label")], "Now", words.clone()),
+    LogRow::Heading(words) => heading([format!("now: {words}"), String::from("now-label")], "Now", words.clone()),
     LogRow::Now(now) => now_row(index - 1, now, &input),
     LogRow::Hour { label, count, .. } => {
       let (index, words) = (index - above, count.words());
-      heading_row([format!("hour {index}: {words}"), format!("hour-label-{index} {label}")], label, words)
+      heading([format!("hour {index}: {words}"), format!("hour-label-{index} {label}")], label, words)
     }
     LogRow::Entry(entry) => entry_row(index - above, entry, &input),
   });

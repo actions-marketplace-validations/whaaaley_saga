@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 138" role="img" aria-label="Lines of code: saga 11,159, saga-window 17,904, conductor v0.1.57 131,098, archon v0.20.2 362,150, fabro v0.254.0 202,950">
+<style>.label, .value, .title { font: 13px ui-sans-serif, system-ui, sans-serif; fill: #6e7781 } .title { font-size: 14px; font-weight: 600 } .value { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px } .theirs { fill: #8c959f; fill-opacity: 0.6 } .ours { fill: #2f81f7 }</style>
+<text x="0" y="16" class="title">Lines of code, without tests, blanks, comments or generated code</text>
+<text x="0" y="44" class="label">saga</text>
+<rect x="139" y="33" width="15.9" height="14" class="ours"/>
+<text x="720" y="44" text-anchor="end" class="value">11,159</text>
+<text x="0" y="66" class="label">saga-window</text>
+<rect x="139" y="55" width="25.6" height="14" class="ours"/>
+<text x="720" y="66" text-anchor="end" class="value">17,904</text>
+<text x="0" y="88" class="label">conductor v0.1.57</text>
+<rect x="139" y="77" width="187.2" height="14" class="theirs"/>
+<text x="720" y="88" text-anchor="end" class="value">131,098</text>
+<text x="0" y="110" class="label">archon v0.20.2</text>
+<rect x="139" y="99" width="517.0" height="14" class="theirs"/>
+<text x="720" y="110" text-anchor="end" class="value">362,150</text>
+<text x="0" y="132" class="label">fabro v0.254.0</text>
+<rect x="139" y="121" width="289.7" height="14" class="theirs"/>
+<text x="720" y="132" text-anchor="end" class="value">202,950</text>
+</svg>
