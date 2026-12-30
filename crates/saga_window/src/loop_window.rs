@@ -290,6 +290,59 @@ fn a_press_on_a_loop_shows_its_round_on_top_and_the_runs_before_it_below(cx: &mu
 }
 
 #[gpui::test]
+fn a_failed_loop_says_why_and_when_once_an_edit_gave_its_step_another_number(cx: &mut TestAppContext) {
+  let at = now();
+  let steps = format!(
+    "Decisions\n{}chapter 2 / round muted: Round 2\n    began {}\n  passed  3. Collect it\n  active  4. Commit it\n    stop     check failed: exit status: 1, expected 0\n",
+    round_one(at - 60 * MINUTE),
+    at - 30 * MINUTE
+  );
+  let current = "Decisions: stopped at step 4 of 4, for the agent\nstop: check failed: exit status: 1, expected 0\nprompt: Commit\ncheck: command `true` must pass\nnext: fix what failed\n";
+  let reviewed = "Review rejected on step 5: 1. src/export.rs:12: The comma is lost. So is the quote.";
+  for (failure, why) in [(FAILURE, "the list is empty (exit status: 1, expected 0)"), (reviewed, "Review found something: src/export.rs:12: The comma is lost")] {
+    let mut events = events_of_one(at - 60 * MINUTE);
+    events.extend([
+      (at - 25 * MINUTE, "Check failed on step 4: no network"),
+      (at - 20 * MINUTE, "Step 4 passed: Collect it"),
+      (at - 5 * MINUTE, failure),
+      (at, "Took the edited saga"),
+    ]);
+    let (_, cx) = window_of(1000., vec![tabbed("csv"), looped("decisions", view(&steps, current), &events)], cx);
+
+    click(cx, "loop-field-0");
+
+    drawn(cx, &format!("loop-at-work Failed: {why}"));
+    drawn(cx, &standing_words(&format!("Failed at {} / 1 of 2 passed", clock(at - 5 * MINUTE))));
+  }
+}
+
+#[gpui::test]
+fn a_round_opened_again_by_a_new_step_says_why_that_step_failed_after_an_edit_renumbered_it(cx: &mut TestAppContext) {
+  let at = now();
+  let steps = format!(
+    "Decisions\n{}chapter 2 / round muted: Round 2\n    began {}\n  passed  3. Collect it\n  passed  4. Commit it\n  active  5. Send it\n    stop     check failed: exit status: 1, expected 0\n",
+    round_one(at - 60 * MINUTE),
+    at - 30 * MINUTE
+  );
+  let current = "Decisions: stopped at step 5 of 5, for the agent\nstop: check failed: exit status: 1, expected 0\nprompt: Send\ncheck: command `true` must pass\nnext: fix what failed\n";
+  let mut events = events_of_one(at - 60 * MINUTE);
+  events.extend([
+    (at - 25 * MINUTE, "Step 4 passed: Collect it"),
+    (at - 20 * MINUTE, "Step 5 passed: Commit it"),
+    (at - 20 * MINUTE, "Chapter 2 passed: Round 2"),
+    (at - 15 * MINUTE, "Took the edited saga"),
+    (at - 5 * MINUTE, "Check failed on step 6: the list is empty (exit status: 1, expected 0)"),
+    (at, "Took the edited saga"),
+  ]);
+  let (_, cx) = window_of(1000., vec![tabbed("csv"), looped("decisions", view(&steps, current), &events)], cx);
+
+  click(cx, "loop-field-0");
+
+  drawn(cx, "loop-at-work Failed: the list is empty (exit status: 1, expected 0)");
+  drawn(cx, &standing_words(&format!("Failed at {} / 2 of 3 passed", clock(at - 5 * MINUTE))));
+}
+
+#[gpui::test]
 fn where_a_loop_stands_takes_one_line_over_its_name_and_its_button(cx: &mut TestAppContext) {
   let read = running("decisions", "Decisions", MORNING, now() - 43 * MINUTE);
   let standing = standing_words("Running for 43m / 0 of 2 passed");
