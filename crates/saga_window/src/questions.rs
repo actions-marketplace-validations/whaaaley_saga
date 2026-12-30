@@ -121,6 +121,7 @@ mod tests {
       title: String::from("same title"),
       detail: String::new(),
       saga: String::from("gone"),
+      at: None,
     }
   }
 

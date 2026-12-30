@@ -1,6 +1,5 @@
 use crate::components::dialog::Close;
 use crate::components::{chapter_row, dialog};
-use crate::icons::SMALL_ICON;
 use crate::parse::Mark;
 use crate::style::{MUTED, TEXT};
 use gpui::{AnyElement, FontWeight, IntoElement, ParentElement, Styled, div, px, rgb};
@@ -15,10 +14,10 @@ pub struct Shortcut {
 
 pub fn legend() -> Vec<(AnyElement, String)> {
   vec![
-    (chapter_row::mark_glyph(Some(Mark::Check), SMALL_ICON), String::from(chapter_row::mark_meaning(Mark::Check))),
-    (chapter_row::mark_glyph(Some(Mark::Review), SMALL_ICON), String::from(chapter_row::mark_meaning(Mark::Review))),
-    (chapter_row::mark_glyph(Some(Mark::Build), SMALL_ICON), String::from(chapter_row::mark_meaning(Mark::Build))),
-    (chapter_row::mark_glyph(Some(Mark::User), SMALL_ICON), String::from(chapter_row::mark_meaning(Mark::User))),
+    (chapter_row::mark_glyph(Some(Mark::Check)).into_any_element(), String::from(chapter_row::mark_meaning(Mark::Check))),
+    (chapter_row::mark_glyph(Some(Mark::Review)).into_any_element(), String::from(chapter_row::mark_meaning(Mark::Review))),
+    (chapter_row::mark_glyph(Some(Mark::Build)).into_any_element(), String::from(chapter_row::mark_meaning(Mark::Build))),
+    (chapter_row::mark_glyph(Some(Mark::User)).into_any_element(), String::from(chapter_row::mark_meaning(Mark::User))),
   ]
 }
 

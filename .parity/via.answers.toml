@@ -1,4 +1,10 @@
 [files]
+[files.".canon-shared/docs-lengths.toml"]
+
+[[files.".canon-shared/docs-lengths.toml".file]]
+why = "The rule on the three lengths comes to each project together with its docs in the new form, canon's first."
+verdict = "project"
+behavior = "which lengths canon check holds a project's docs to"
 [files.".canon-shared/edge-go.toml"]
 
 [[files.".canon-shared/edge-go.toml".file]]
@@ -36,6 +42,11 @@ why = "saga is Rust: rustup sets it up, its window crate builds against Wayland,
 verdict = "project"
 behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
 
+[[files.".github/workflows/check.yaml".366fcfbe9162]]
+why = "Saga is Rust with a window: CI sets up Rust and the window's libraries, and on Windows tries the zip a release ships."
+verdict = "project"
+behavior = "which language and platforms a tool's CI checks"
+
 [[files.".github/workflows/check.yaml".44bbd8b96e35]]
 why = "saga is Rust: rustup sets it up, its window crate builds against Wayland, X11 and fontconfig headers, and CI keeps the build and the passed tests between runs"
 verdict = "project"
@@ -51,11 +62,6 @@ why = "saga is Rust: rustup sets it up, its window crate builds against Wayland,
 verdict = "project"
 behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
 
-[[files.".github/workflows/check.yaml".d90553883dcd]]
-why = "saga is Rust: rustup sets it up, its window crate builds against Wayland, X11 and fontconfig headers, and CI keeps the build and the passed tests between runs"
-verdict = "project"
-behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
-
 [[files.".github/workflows/check.yaml".eb2f0af2c4a3]]
 why = "saga runs on Linux; only its window ships for Windows too, so one Linux job and one Windows job replace the Go test matrix"
 verdict = "project"
@@ -67,21 +73,21 @@ why = "saga marks a release as the latest only once its programs are built, and 
 verdict = "project"
 behavior = "aligning would point the install command at a release with no program yet"
 
-[[files.".github/workflows/release.yaml".f9bb8d7850db]]
-why = "saga marks a release as the latest only once its programs are built, and until then keeps the one before"
+[[files.".github/workflows/release.yaml".87f30245dfc8]]
+why = "Saga ships two programs, one a window, so scripts of its own pack each system's archive, and the release is the latest once all are up."
 verdict = "project"
-behavior = "aligning would point the install command at a release with no program yet"
+behavior = "which programs and archives a release holds"
 
-[[files.".github/workflows/release.yaml".fd21edc22169]]
+[[files.".github/workflows/release.yaml".f9bb8d7850db]]
 why = "saga marks a release as the latest only once its programs are built, and until then keeps the one before"
 verdict = "project"
 behavior = "aligning would point the install command at a release with no program yet"
 [files.".gitignore"]
 
-[[files.".gitignore".ddce066ac642]]
-why = "saga is Rust and builds into /target, with no go.work, proposals, prototypes, poc or node_modules"
+[[files.".gitignore".72369d87c399]]
+why = "saga is Rust and builds into /target, with no go.work, notes, proposals, prototypes, poc or node_modules"
 verdict = "project"
-behavior = "aligning would ignore Go workspace files saga never has and stop ignoring its build output"
+behavior = "Cargo's build output would show up in every git status."
 [files."AGENTS.md"]
 
 [[files."AGENTS.md".2a674ce11439]]
@@ -94,6 +100,12 @@ behavior = "aligning would leave an agent to guess which of the docs files state
 why = "CLAUDE.md links to AGENTS.md, saga's index for agents, as the README no longer holds the contract"
 verdict = "project"
 behavior = "aligning would load the introduction for Claude in place of the index of the contract"
+[files."docs/about-speed.md"]
+
+[[files."docs/about-speed.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/agent-interface.md"]
 
 [[files."docs/agent-interface.md".file]]
@@ -106,12 +118,6 @@ behavior = "aligning would drop the output contract saga's renderer is tested ag
 why = "saga's two crates, the CLI and the window, need a map of how they fit"
 verdict = "project"
 behavior = "aligning would drop the map of saga's crates"
-[files."docs/benchmarks.md"]
-
-[[files."docs/benchmarks.md".file]]
-why = "saga has no benchmark suite to report"
-verdict = "project"
-behavior = "aligning would publish benchmarks saga has not measured"
 [files."docs/ci.md"]
 
 [[files."docs/ci.md".file]]
@@ -136,6 +142,12 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's contract is too long for a README someone new reads, so docs/development.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
+[files."docs/filter-output.md"]
+
+[[files."docs/filter-output.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/gates.md"]
 
 [[files."docs/gates.md".file]]
@@ -148,12 +160,12 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's contract is too long for a README someone new reads, so docs/harness.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
-[files."docs/performance.md"]
+[files."docs/keep-a-value.md"]
 
-[[files."docs/performance.md".file]]
-why = "saga has no performance write-up yet; a later chapter weighs writing one as the Go tools do"
+[[files."docs/keep-a-value.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
 verdict = "project"
-behavior = "aligning would add a document with nothing measured behind it"
+behavior = "which pages a project's docs have"
 [files."docs/reference.md"]
 
 [[files."docs/reference.md".file]]
@@ -161,6 +173,12 @@ why = "saga's README is its whole contract, which agents read through CLAUDE.md,
 verdict = "project"
 behavior = "aligning would move saga's contract out of the README agents read"
 notes = "splitting the README into a short one and docs/reference.md is a chapter of the work saga for the user to decide"
+[files."docs/run-the-benchmarks.md"]
+
+[[files."docs/run-the-benchmarks.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/sagas.md"]
 
 [[files."docs/sagas.md".file]]
@@ -173,6 +191,12 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "saga's setup lists the via targets and reviewer scripts a saga config runs"
 verdict = "project"
 behavior = "aligning would drop the reviewer setup saga needs"
+[files."docs/start.md"]
+
+[[files."docs/start.md".file]]
+why = "Only a project whose reference, benchmarks or techniques outgrow its README keeps this page in docs/."
+verdict = "project"
+behavior = "which pages a project's docs have"
 [files."docs/window.md"]
 
 [[files."docs/window.md".file]]
@@ -233,6 +257,11 @@ why = "saga is Rust: its page names the rust topic and its README a Release and 
 verdict = "project"
 behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
 
+[[files."scripts/check".cfa75a1cf7fb]]
+why = "saga is Rust: its page names the rust topic and its README a Release and License badge block, with no Go Reference badge for a crate that is no Go module"
+verdict = "project"
+behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
+
 [[files."scripts/check".e3ea32210608]]
 why = "saga is Rust: cargo fmt and clippy check it in place of gofmt, go vet and exhaustive"
 verdict = "project"
@@ -249,6 +278,18 @@ behavior = "aligning would release an archive that may not start on the systems 
 why = "saga ships one Linux archive of saga and saga-window, built by this script in the release workflow"
 verdict = "project"
 behavior = "aligning would drop the archive the release uploads"
+[files."scripts/ci/pack-windows.sh"]
+
+[[files."scripts/ci/pack-windows.sh".file]]
+why = "Only saga ships a window with licenses, icons and a launcher entry, so only it packs archives with scripts."
+verdict = "project"
+behavior = "what a release archive holds"
+[files."scripts/ci/pack.sh"]
+
+[[files."scripts/ci/pack.sh".file]]
+why = "Only saga ships a window with licenses, icons and a launcher entry, so only it packs archives with scripts."
+verdict = "project"
+behavior = "what a release archive holds"
 [files."scripts/compared"]
 
 [[files."scripts/compared".file]]

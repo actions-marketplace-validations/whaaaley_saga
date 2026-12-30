@@ -2,7 +2,7 @@ use anyhow::Context;
 use std::path::Path;
 use toml_edit::TableLike;
 
-fn is_shared(path: &str) -> bool {
+pub(crate) fn is_shared(path: &str) -> bool {
   let global = crate::config::global_dir().and_then(|folder| std::fs::canonicalize(folder).ok());
   let file = std::fs::canonicalize(Path::new(path)).ok();
   global.zip(file).is_some_and(|(global, file)| file.starts_with(global))

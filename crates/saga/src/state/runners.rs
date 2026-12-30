@@ -10,6 +10,9 @@ use std::path::Path;
 struct Runners {
   #[serde(default)]
   runner: Vec<Identity>,
+  /// The hooks that run after an agent, which nothing waits for before the saga ends.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  hook: Vec<Identity>,
 }
 
 pub(crate) fn runners_path(name: &str) -> String {
@@ -22,7 +25,7 @@ fn read_runners(name: &str) -> Runners {
 }
 
 fn write_runners(name: &str, runners: &Runners) -> anyhow::Result<()> {
-  if runners.runner.is_empty() {
+  if runners.runner.is_empty() && runners.hook.is_empty() {
     return store::remove_present(Path::new(&runners_path(name)));
   }
   let text = toml::to_string(runners).map_err(anyhow::Error::from)?;
@@ -36,9 +39,17 @@ pub(crate) fn record_runner(name: &str, runner: &Identity) -> anyhow::Result<()>
   write_runners(name, &runners)
 }
 
+pub(crate) fn record_hook(name: &str, hook: &Identity) -> anyhow::Result<()> {
+  let mut runners = read_runners(name);
+  runners.hook.retain(process::alive);
+  runners.hook.push(hook.clone());
+  write_runners(name, &runners)
+}
+
 pub(crate) fn forget_runner(_guard: &fs::File, name: &str, pid: u32) {
   let mut runners = read_runners(name);
   runners.runner.retain(|runner| runner.pid != pid && process::holds_pid(runner));
+  runners.hook.retain(process::alive);
   if let Err(problem) = write_runners(name, &runners) {
     warn::warn(format!("{:#}", problem));
   }
@@ -49,8 +60,12 @@ pub(crate) fn has_live_runners(name: &str) -> bool {
 }
 
 pub(crate) fn stop_runners(name: &str) {
-  for runner in read_runners(name).runner.iter().filter(|runner| process::holds_pid(runner)) {
+  let runners = read_runners(name);
+  for runner in runners.runner.iter().filter(|runner| process::holds_pid(runner)) {
     process::stop_group(runner.pid);
+  }
+  for hook in runners.hook.iter().filter(|hook| process::alive(hook)) {
+    process::stop_tree(hook.pid);
   }
   let _ = fs::remove_file(runners_path(name));
 }

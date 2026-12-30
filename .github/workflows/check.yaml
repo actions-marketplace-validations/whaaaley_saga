@@ -188,6 +188,12 @@ jobs:
           cargo build --package saga --target x86_64-unknown-linux-musl
           cargo test --package saga_window --test windows --locked --no-run
 
+      # The zip a release ships, unpacked as a user does it: the icon inside the program, and the shortcut.
+      - name: Install from the zip
+        run: |
+          scripts/ci/pack-windows.sh target/debug/saga-window.exe
+          SAGA_ZIP="$(cygpath -w "$PWD/saga-window-windows-x86_64.zip")" cargo test --package saga_window --test windows --locked -- --ignored --nocapture --test-threads 1 the_unpacked
+
       - name: Set up WSL
         uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
@@ -199,7 +205,7 @@ jobs:
         env:
           SAGA_IN_WSL: ${{ github.workspace }}/target/x86_64-unknown-linux-musl/debug/saga
           SAGA_SCREENSHOTS: ${{ runner.temp }}/screenshots
-        run: cargo test --package saga_window --test windows --locked -- --ignored --nocapture
+        run: cargo test --package saga_window --test windows --locked -- --ignored --nocapture the_window_works
 
       - name: Keep the screenshots
         if: ${{ !cancelled() }}

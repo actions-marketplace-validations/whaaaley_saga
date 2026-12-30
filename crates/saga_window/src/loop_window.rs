@@ -1,6 +1,7 @@
+use crate::list_rows::ListRow;
 use crate::log_window::{MORNING, SETTLED, click, drawn, draws, find, now, opened, settle, shown_saga};
 use crate::notices::{HeardPoll, Polled, RunKey, events_read};
-use crate::parse::View;
+use crate::parse::{Label, Mark, View};
 use crate::sign_off::SignOffs;
 use crate::tabs::{Lifecycle, Listed, SagaTab};
 use crate::{SagaWindow, fixtures, parse};
@@ -11,6 +12,7 @@ use std::time::Duration;
 
 const MINUTE: u64 = 60_000;
 
+#[derive(Clone)]
 pub(crate) struct Read {
   pub(crate) saga: &'static str,
   pub(crate) view: View,
@@ -82,7 +84,7 @@ pub(crate) fn running(saga: &'static str, name: &str, at: u64, began: u64) -> Re
 
 const FAILURE: &str = "Check failed on step 5: the list is empty (exit status: 1, expected 0)";
 
-fn failed(saga: &'static str, name: &str, at: u64, failed_at: u64) -> Read {
+pub(crate) fn failed(saga: &'static str, name: &str, at: u64, failed_at: u64) -> Read {
   let steps = format!(
     "{}  passed  4. Collect it\n  active  5. Commit it\n    stop     check failed: exit status: 1, expected 0\n",
     second_round(name, at, failed_at - 30 * MINUTE)
@@ -139,7 +141,7 @@ pub(crate) fn land(window: &Entity<SagaWindow>, project: &Path, reads: Vec<Read>
   land_all(window, vec![polled_as(project, reads, 1, true)], cx);
 }
 
-fn window_of(width: f32, reads: Vec<Read>, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
+pub(crate) fn window_of(width: f32, reads: Vec<Read>, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
   let (window, cx) = opened(width, SETTLED, cx);
   land(&window, Path::new("/p"), reads, cx);
   (window, cx)
@@ -152,6 +154,10 @@ fn clock(at: u64) -> String {
   } else {
     format!("{}, {}", moment.day.short(), moment.to_minute())
   }
+}
+
+fn row_clock(at: u64) -> String {
+  crate::loops::row_time(at, now())
 }
 
 fn above_and_below(part: Bounds<Pixels>, whole: Bounds<Pixels>) -> (Pixels, Pixels) {
@@ -168,7 +174,7 @@ fn a_loop_stands_under_the_tabs_and_not_among_them(cx: &mut TestAppContext) {
   let second = drawn(cx, &format!("loop-1 Rounds: {words}"));
   let label = drawn(cx, "loops-label");
   assert!(label.right() <= first.left() && first.right() < second.left(), "{label:?} {first:?} {second:?}");
-  assert_eq!(drawn(cx, "loops-bar").top(), px(crate::style::TOP_BAR_HEIGHT));
+  assert_eq!(drawn(cx, "loops-bar").top(), px(crate::grid::BAR));
   click(cx, "tab-0");
   assert!(draws(cx, "loops-bar") && draws(cx, "title"));
   assert_eq!(drawn(cx, "issues-sidebar").top(), drawn(cx, "loops-bar").bottom());
@@ -192,7 +198,7 @@ fn everything_in_the_loops_bar_is_centered_top_and_bottom(cx: &mut TestAppContex
     let bar = drawn(cx, "loops-bar");
     let line = px(1.);
     let room = Bounds::from_corners(bar.origin, gpui::point(bar.right(), bar.bottom() - line));
-    assert_eq!(bar.size.height, px(37.));
+    assert_eq!(bar.size.height, px(36.));
     let parts: &[&str] = if width == 1000. { &["icon", "name", "words"] } else { &["icon", "name"] };
     if width == 1000. {
       let (above, below) = above_and_below(drawn(cx, "loops-label"), room);
@@ -203,7 +209,7 @@ fn everything_in_the_loops_bar_is_centered_top_and_bottom(cx: &mut TestAppContex
       assert!(draws(cx, &format!("loop-title {}", ["Decisions", "Rounds"][opened])));
       for index in 0..2 {
         let field = drawn(cx, &format!("loop-field-{index}"));
-        assert_eq!((above_and_below(field, room), field.size.height), ((px(5.), px(5.)), px(26.)));
+        assert_eq!((above_and_below(field, room), field.size.height), ((px(3.5), px(3.5)), px(28.)));
         for part in parts {
           let (above, below) = above_and_below(drawn(cx, &format!("loop-{part}-{index}")), field);
           assert_eq!(above, below, "{part} of {index} at {width} with {opened} open");
@@ -257,24 +263,47 @@ fn a_loop_says_where_it_stands(cx: &mut TestAppContext) {
   }
 }
 
+fn standing_words(words: &str) -> String {
+  format!("loop-standing {}", words.to_uppercase())
+}
+
 #[gpui::test]
-fn a_press_on_a_loop_shows_its_runs_and_not_its_steps(cx: &mut TestAppContext) {
+fn a_press_on_a_loop_shows_its_round_on_top_and_the_runs_before_it_below(cx: &mut TestAppContext) {
   let at = now();
   let (window, cx) = window_of(1000., vec![tabbed("csv"), failed("decisions", "Decisions", at - 60 * MINUTE, at)], cx);
 
   click(cx, "loop-field-0");
 
-  drawn(cx, &format!("loop-standing FAILED AT {}", clock(at)));
+  drawn(cx, &standing_words(&format!("Failed at {} / 1 of 2 passed", clock(at))));
   drawn(cx, "loop-title Decisions");
-  drawn(cx, &format!("loop-last-good {}", clock(at - 60 * MINUTE)));
-  let newest = drawn(cx, &format!("loop-run-0 Failed {}: the list is empty (exit status: 1, expected 0), 30m", clock(at)));
-  let before = drawn(cx, &format!("loop-run-1 Passed {}: Round 1, 18m", clock(at - 60 * MINUTE)));
-  assert_eq!(newest.bottom(), before.top());
-  assert_eq!([newest, before].map(|row| row.size.height), [px(36.); 2]);
-  assert!(!draws(cx, "loop-run-text-2") && !draws(cx, "step-text-1") && !draws(cx, "title"));
+  drawn(cx, &format!("loop-fact Last good run: {}", clock(at - 60 * MINUTE)));
+  drawn(cx, "loop-at-work Failed: the list is empty (exit status: 1, expected 0)");
+  let steps = [4, 5].map(|step| drawn(cx, &format!("step-text-{step}")));
+  let before = drawn(cx, &format!("loop-run-0 Passed {}: Round 1, 18m", row_clock(at - 60 * MINUTE)));
+  assert!(steps[0].bottom() < steps[1].top() && steps[1].bottom() < before.top(), "{steps:?} {before:?}");
+  assert_eq!(before.size.height, px(crate::grid::ROW));
+  assert!(![1, 2, 3].iter().any(|step| draws(cx, &format!("step-text-{step}"))) && !draws(cx, "loop-run-text-1") && !draws(cx, "title"));
   let words = format!("status-glance Failed at {}", clock(at));
   assert!(draws(cx, &words));
   assert!(window.read_with(cx, |window, _| window.signing.is_none()));
+}
+
+#[gpui::test]
+fn where_a_loop_stands_takes_one_line_over_its_name_and_its_button(cx: &mut TestAppContext) {
+  let read = running("decisions", "Decisions", MORNING, now() - 43 * MINUTE);
+  let standing = standing_words("Running for 43m / 0 of 2 passed");
+  let of = |width: f32, cx: &mut TestAppContext| {
+    let (_, cx) = window_of(width, vec![read.clone()], cx);
+    click(cx, "loop-field-0");
+    [standing.as_str(), "loop-title Decisions", "hold Stop after this check"].map(|part| drawn(cx, part))
+  };
+  let height = of(1000., cx)[0].size.height;
+  for width in [360., 393.] {
+    let [standing, title, button] = of(width, cx);
+
+    assert_eq!((standing.size.height, standing.right()), (height, px(width - 12.)), "{width}");
+    assert!(standing.bottom() <= title.top() && standing.bottom() <= button.top() && title.right() < button.left(), "{width}: {title:?} {button:?}");
+  }
 }
 
 #[gpui::test]
@@ -287,18 +316,193 @@ fn a_loop_whose_review_rejects_says_what_it_found(cx: &mut TestAppContext) {
 
   click(cx, "loop-field-0");
 
-  drawn(cx, &format!("loop-run-0 Failed {}: Review found something: src/export.rs:12: The comma is lost, 39m", clock(at)));
+  drawn(cx, "loop-at-work Failed: Review found something: src/export.rs:12: The comma is lost");
 }
 
 #[gpui::test]
-fn a_run_under_way_shows_how_long_it_has_gone_and_an_earlier_day_its_date(cx: &mut TestAppContext) {
+fn a_round_under_way_stands_on_top_and_an_earlier_day_shows_its_date(cx: &mut TestAppContext) {
   let at = now();
   let (_, cx) = window_of(1000., vec![running("decisions", "Decisions", MORNING, at - 4 * MINUTE)], cx);
 
   click(cx, "loop-field-0");
 
-  drawn(cx, &format!("loop-run-0 Running {}: Round 2, 4m", clock(at - 4 * MINUTE)));
-  drawn(cx, &format!("loop-run-1 Passed {}: Round 1, 18m", clock(MORNING)));
+  drawn(cx, &standing_words("Running for 4m / 0 of 2 passed"));
+  drawn(cx, "loop-segments");
+  drawn(cx, "loop-fact Next run: set when this one ends");
+  drawn(cx, &format!("loop-run-0 Passed {}: Round 1, 18m", row_clock(MORNING)));
+  assert!(draws(cx, "step-text-4") && draws(cx, "step-text-5") && !draws(cx, "loop-run-text-1"));
+}
+
+/// Round 2 at its fifth step, at the gate named.
+fn at_gate(at: u64, running: &str, check: &str, agent: Option<&str>) -> Read {
+  let steps = format!(
+    "{}  passed  4. Collect it\n  active  5. Review it (round 2)\n    round 1\n      answered 1. decisions.md:404: The row says more than the user did\n    round 2\n  locked  6. Commit it\n",
+    second_round("Decisions", MORNING, at - 16 * MINUTE)
+  );
+  let current = format!("Decisions: running step 5 of 6, round 2\nrunning: {running}\nprompt: Review\ncheck: {check}\nnext: stop\n");
+  let marks = "Decisions 4 command_succeed\nDecisions 5 agent_review\nDecisions 6 command_succeed\n";
+  let view = parse::view(fixtures::exited(1, &steps), fixtures::exited(1, &current), fixtures::exited(1, marks));
+  let mut read = looped("decisions", view, &events_of_one(MORNING));
+  read.sign_offs.agent = agent.map(|printed| crate::tabs::agent_read(fixtures::exited(0, printed), false, Path::new("/p")));
+  read
+}
+
+#[gpui::test]
+fn a_loop_s_page_says_who_works_on_the_round_and_since_when(cx: &mut TestAppContext) {
+  let at = now();
+  let began = at - 3 * MINUTE;
+  let ran = |agent: &str, step: usize| format!("{agent} step {step}: Review it\nrunning {}\nrun: started {began} {agent} round 2\n{{\"model\":\"Codex Astra medium\"}}\n", at - 9 * MINUTE);
+  let (reviewer, builder, elsewhere) = (ran("reviewer", 5), ran("builder", 5), ran("reviewer", 4));
+  let check = format!("check step 5: Review it\nrunning {began}\n");
+  let command = "command `scripts/check test` must pass";
+  let approves = "the reviewer approves";
+  let since = format!("since {}", clock(began));
+  let cases = [
+    ("check", command, Some(check.as_str()), format!("Command: `scripts/check test`, {since}")),
+    ("check", command, None, String::from("Command: `scripts/check test`")),
+    ("review", approves, Some(reviewer.as_str()), format!("Reviewer: Codex Astra medium, {since}")),
+    ("review", approves, Some(elsewhere.as_str()), String::from("Reviewer: ")),
+    ("build", command, Some(builder.as_str()), format!("Builder: Codex Astra medium, {since}")),
+  ];
+  for (gate, check, agent, said) in cases {
+    let (_, cx) = window_of(1000., vec![at_gate(at, gate, check, agent)], cx);
+
+    click(cx, "loop-field-0");
+
+    drawn(cx, &format!("loop-at-work {said}"));
+  }
+}
+
+fn rows_of(window: &Entity<SagaWindow>, cx: &VisualTestContext) -> Vec<ListRow> {
+  window.read_with(cx, |window, _| window.lazy.borrow().rows.to_vec())
+}
+
+fn has_finding(rows: &[ListRow]) -> bool {
+  rows.iter().any(|row| matches!(row, ListRow::Detail(step) if step.title.contains("says more than the user did")))
+}
+
+#[gpui::test]
+fn each_step_of_the_round_names_its_gate_and_a_review_shows_what_it_found(cx: &mut TestAppContext) {
+  let (window, cx) = window_of(1000., vec![at_gate(now(), "review", "the reviewer approves", None)], cx);
+
+  click(cx, "loop-field-0");
+
+  let rows = rows_of(&window, cx);
+  let marks: Vec<(usize, Option<Mark>)> = rows
+    .iter()
+    .filter_map(|row| match row {
+      ListRow::Step(step) => Some((step.number, step.mark)),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(marks, [(4, Some(Mark::Check)), (5, Some(Mark::Review)), (6, Some(Mark::Check))]);
+  assert!(has_finding(&rows), "{rows:?}");
+}
+
+/// Two rounds of a loop, the first with a review that sent it back once.
+fn reviewed_once() -> Read {
+  let steps = format!(
+    "Decisions\nchapter 1 / round muted: Round 1\n    began {}\n  passed  1. Collect it\n  passed  2. Review it (2 rounds)\n    round 1\n      answered 1. decisions.md:404: The row says more than the user did\n    round 2\nchapter 2 / round muted: Round 2\n  active  3. Collect it\n",
+    MORNING - 18 * MINUTE
+  );
+  let current = "Decisions: waiting at step 3 of 3\nstop: waits until 2030-12-08 09:05\nprompt: Collect\ncheck: file a\nnext: stop\n";
+  let marks = "Decisions 1 command_succeed\nDecisions 2 agent_review\nDecisions 3 file_exists\n";
+  let mut reviewed = waiting("decisions", "Decisions", MORNING);
+  reviewed.view = parse::view(fixtures::exited(1, &steps), fixtures::exited(1, current), fixtures::exited(1, marks));
+  reviewed
+}
+
+#[gpui::test]
+fn a_press_on_a_run_opens_its_steps_with_what_the_reviewer_found_and_another_folds_it(cx: &mut TestAppContext) {
+  let review = ["detail round 1", "detail 1. decisions.md:404: The row says more than the user did", "detail round 2", "detail no findings"];
+  for width in [420., 1000.] {
+    let (_, cx) = window_of(width, vec![reviewed_once()], cx);
+    click(cx, "loop-field-0");
+    assert!(!draws(cx, "step-text-1") && !review.iter().any(|part| draws(cx, part)), "{width}");
+
+    click(cx, "loop-run-text-0");
+    let opened: Vec<Bounds<Pixels>> = ["loop-run-text-0", "step-text-1", "step-text-2"].iter().chain(&review).map(|part| drawn(cx, part)).collect();
+    assert!(opened.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()), "{width}: {opened:?}");
+    assert!(opened.iter().all(|part| part.right() <= px(width - 12.)), "{width}: {opened:?}");
+
+    click(cx, "loop-run-text-0");
+    assert!(!draws(cx, "step-text-1") && !review.iter().any(|part| draws(cx, part)), "{width}");
+  }
+}
+
+#[gpui::test]
+fn a_press_on_a_step_of_an_opened_run_shows_what_ran_there(cx: &mut TestAppContext) {
+  let folder = fixtures::socket_folder("loop-step");
+  let answer = "for step; do :; done\n[ \"$step\" = --agent-output ] && step=3\nprintf 'check step %s: Ran at %s\\nended 1 2 check passed\\nrun: started 1 check round 1\\ntool: true\\nrun: ended 2 check passed\\n' \"$step\" \"$step\"";
+  let program = fixtures::program(&folder, &format!("#!/bin/sh\n{answer}\n"));
+  let (window, cx) = opened(1000., SETTLED, cx);
+  window.update(cx, |window, _| window.sagas = vec![program]);
+  land(&window, &folder, vec![reviewed_once()], cx);
+  let shown = |cx: &mut VisualTestContext| {
+    let title = window.read_with(cx, |window, _| Some(window.shown_state()?.agent.as_ref()?.run.title.clone()));
+    title.filter(|_| draws(cx, "run-step"))
+  };
+  click(cx, "loop-field-0");
+  click(cx, "loop-run-text-0");
+
+  for step in [1, 2] {
+    click(cx, &format!("step-text-{step}"));
+    let title = Some(format!("Ran at {step}"));
+    wait_for(cx, |cx| shown(cx) == title);
+    assert_eq!(shown(cx), title);
+  }
+  let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui::test]
+fn a_loop_that_rests_shows_its_next_round_not_yet_lit_and_when_it_begins(cx: &mut TestAppContext) {
+  let (year, now) = (Moment::now().written(), now());
+  let (day, _) = year.split_once(' ').unwrap();
+  let until = |stop: &str| {
+    let steps = format!("Decisions\n{}chapter 2 / round muted: Round 2\n  active  3. Collect it\n  locked  4. Commit it\n", round_one(now));
+    looped(
+      "decisions",
+      view(&steps, &format!("Decisions: waiting at step 3 of 4\n{stop}prompt: Collect\ncheck: file a\nnext: stop\n")),
+      &events_of_one(now),
+    )
+  };
+  let cases = [
+    (until(&format!("stop: waits until {day} 09:07\n")), "09:07", [3, 4]),
+    (until("stop: waits until 2020-12-08 09:05\n"), "Dec 8, 09:05", [3, 4]),
+    (waiting("decisions", "Decisions", MORNING), "when its wait is over", [4, 5]),
+  ];
+  for (read, next, steps) in cases {
+    let (window, cx) = window_of(1000., vec![read], cx);
+
+    click(cx, "loop-field-0");
+
+    drawn(cx, &format!("loop-fact Next run: {next}"));
+    let shown: Vec<(usize, Label)> = rows_of(&window, cx)
+      .into_iter()
+      .filter_map(|row| match row {
+        ListRow::Step(step) => Some((step.number, step.label)),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(shown, steps.map(|step| (step, Label::Locked)));
+    assert!(draws(cx, "loop-run-text-0") && !draws(cx, "loop-segments"));
+  }
+}
+
+#[gpui::test]
+fn a_round_with_another_already_written_says_the_next_comes_after_it(cx: &mut TestAppContext) {
+  let mut read = running("decisions", "Decisions", MORNING, now());
+  let steps = format!(
+    "{}  active  4. Collect it\nchapter 4 / wait muted: Wait for round 3\n  locked  5. Waited\nchapter 5 / round muted: Round 3\n  locked  6. Collect it\n",
+    second_round("Decisions", MORNING, now())
+  );
+  read.view = view(&steps, "Decisions: running step 4 of 6\nrunning: check\nprompt: Collect\ncheck: command `true` must pass\nnext: stop\n");
+  let (_, cx) = window_of(1000., vec![read], cx);
+
+  click(cx, "loop-field-0");
+
+  drawn(cx, "loop-fact Next run: after this one");
+  assert!(draws(cx, "step-text-4") && !draws(cx, "step-text-6"));
 }
 
 #[gpui::test]
@@ -307,7 +511,7 @@ fn a_loop_that_never_ran_says_so(cx: &mut TestAppContext) {
 
   click(cx, "loop-field-0");
 
-  assert!(draws(cx, "loop-last-good none yet") && draws(cx, "loop-runs-none"));
+  assert!(draws(cx, "loop-fact Last good run: none yet") && draws(cx, "loop-runs-none"));
 }
 
 #[gpui::test]
@@ -317,8 +521,10 @@ fn a_small_window_keeps_a_loop_s_icon_and_name(cx: &mut TestAppContext) {
   assert!(draws(cx, "loop-icon-0") && draws(cx, "loop-name-0"));
   assert!(!draws(cx, "loops-label") && !draws(cx, "loop-words-0") && !draws(cx, "loop-words-1"));
   click(cx, "loop-field-1");
-  let row = drawn(cx, "loop-run-text-0");
-  assert!(row.right() <= px(420.), "{row:?}");
+  for row in ["loop-run-text-0", "step-text-5", "loop-at-work Failed: the list is empty (exit status: 1, expected 0)"] {
+    let row = drawn(cx, row);
+    assert!(row.right() <= px(420.), "{row:?}");
+  }
 }
 
 #[gpui::test]
@@ -381,7 +587,7 @@ fn a_loop_that_asks_opens_its_dialog_and_keeps_its_buttons_on_its_page(cx: &mut 
 
   click(cx, "dialog-close");
   assert!(!draws(cx, "dialog-close") && draws(cx, "accept") && draws(cx, "reject"));
-  assert!(draws(cx, "loop-standing WAITS FOR YOU"));
+  assert!(draws(cx, "loop-standing WAITS FOR YOU / 1 OF 3 PASSED"));
 }
 
 #[gpui::test]
@@ -432,7 +638,186 @@ fn a_run_that_ends_on_a_skipped_step_ended_with_that_step(cx: &mut TestAppContex
 
   click(cx, "loop-field-0");
 
-  drawn(cx, &format!("loop-run-0 Passed {}: Round 1, 20m", clock(ended)));
+  drawn(cx, &format!("loop-run-0 Passed {}: Round 1, 20m", row_clock(ended)));
+}
+
+#[gpui::test]
+fn a_run_says_what_it_did_how_often_it_was_sent_back_and_how_long_it_worked(cx: &mut TestAppContext) {
+  for (printed, sent_back, words) in [
+    ("tool+ Decisions added: 12, overruled: 1\n", 2, "Round 1: Decisions added: 12, overruled: 1, sent back 2 times"),
+    ("tool+ Decisions added: 12\n", 1, "Round 1: Decisions added: 12, sent back once"),
+    ("tool+ [main 3f2] docs: add\ntool+  1 file changed\n", 0, "Round 1"),
+    ("", 0, "Round 1"),
+  ] {
+    let folder = fixtures::socket_folder("loop-did");
+    let output = format!("check step 2: Commit it\nended 1 2 check passed\nrun: started 1 check round 1\ntool: scripts/decided --finish\n{printed}run: ended 2 check passed\n");
+    std::fs::write(folder.join("output"), output).unwrap();
+    let program = fixtures::program(&folder, "#!/bin/sh\n[ \"$*\" = 'status --saga decisions --agent-output --step 2' ] && cat output\nexit 0\n");
+    let (window, cx) = opened(1000., SETTLED, cx);
+    window.update(cx, |window, _| window.sagas = vec![program]);
+    let mut read = waiting("decisions", "Decisions", MORNING);
+    let rejected = std::iter::repeat_n((MORNING, String::from("Review rejected on step 2: 1. a.md:1: Wrong")), sent_back);
+    read.events.extend(rejected);
+    read.events.push((MORNING, String::from("Run ended on step 1: builder check passed 240000 1 0 0 0 0 0 0")));
+    read.events.push((MORNING, String::from("Run ended on step 2: check check passed 60000 1 0 0 0 0 0 0")));
+    read.events.push((MORNING, String::from("Run ended on step 4: check check passed 990000 1 0 0 0 0 0 0")));
+    land(&window, &folder, vec![read], cx);
+
+    click(cx, "loop-field-0");
+
+    let row = format!("loop-run-0 Passed {}: {words}, 5m", row_clock(MORNING));
+    wait_for(cx, |cx| draws(cx, &row));
+    drawn(cx, &row);
+    let _ = std::fs::remove_dir_all(&folder);
+  }
+}
+
+#[gpui::test]
+fn a_round_that_asks_whether_its_next_step_is_due_has_nobody_at_work(cx: &mut TestAppContext) {
+  let mut read = running("decisions", "Decisions", MORNING, now());
+  let steps = format!("{}  passed  4. Collect it\n  active  5. Commit it\n", second_round("Decisions", MORNING, now()));
+  read.view = view(&steps, "Decisions: running step 5 of 5\nrunning: when\nprompt: Commit\ncheck: command `true` must pass\nnext: stop\n");
+  let (window, cx) = window_of(1000., vec![read], cx);
+
+  click(cx, "loop-field-0");
+
+  drawn(cx, &standing_words("Running / 1 of 2 passed"));
+  let state = window.read_with(cx, |window, _| window.shown_state().unwrap().view.clone());
+  assert_eq!(crate::loops::of(state.as_ref(), &[], now()).unwrap().at_work(None), None);
+}
+
+#[gpui::test]
+fn a_small_window_says_what_a_run_did_whole_on_lines_of_its_own(cx: &mut TestAppContext) {
+  let mut read = waiting("decisions", "Decisions", MORNING);
+  read.events.push((MORNING, String::from("Review rejected on step 2: 1. a.md:1: Wrong")));
+  for (width, under) in [(420., true), (719., true), (720., false)] {
+    let (_, cx) = window_of(width, vec![read.clone()], cx);
+    click(cx, "loop-field-0");
+
+    let label = drawn(cx, "loop-run-text-0");
+    assert_eq!(draws(cx, "loop-run-told-0"), under, "{width}");
+    if under {
+      let told = drawn(cx, "loop-run-told-0");
+      assert!(told.top() >= label.bottom() && told.left() == label.left() && told.right() <= px(width - 12.), "{width}: {told:?} {label:?}");
+    }
+  }
+}
+
+#[gpui::test]
+fn rounds_with_nothing_to_do_stand_in_one_line_and_a_wait_in_none(cx: &mut TestAppContext) {
+  let skipped = |chapter: usize, step: usize| format!("chapter {chapter} / round muted: Round {chapter}\n  skipped {step}. Collect it\n    reason   nothing from: list\n");
+  let steps = format!(
+    "Decisions\n{}{}{}chapter 4 / wait muted: Wait\n  skipped 5. Waited\n    reason   nothing from: wait\nchapter 5 / round muted: Round 5\n  active  6. Collect it\n",
+    round_one(MORNING),
+    skipped(2, 3),
+    skipped(3, 4)
+  );
+  let mut read = waiting("decisions", "Decisions", MORNING);
+  read.view = view(&steps, "Decisions: waiting at step 6 of 6\nstop: waits until 2030-12-08 09:05\nprompt: Collect\ncheck: file a\nnext: stop\n");
+  read.events.push((MORNING + 2 * MINUTE, String::from("Step 4 skipped: Collect it: nothing from: list")));
+  for width in [420., 1000.] {
+    let (_, cx) = window_of(width, vec![read.clone()], cx);
+
+    click(cx, "loop-field-0");
+
+    drawn(cx, &format!("loop-run-0 Skipped {}: 2 rounds skipped, not due, no time", row_clock(MORNING + 2 * MINUTE)));
+    drawn(cx, "loop-run-glyph-0 skipped.svg");
+    drawn(cx, &format!("loop-run-1 Passed {}: Round 1, 18m", row_clock(MORNING)));
+    drawn(cx, "loop-run-glyph-1 checked.svg");
+    assert!(!draws(cx, "loop-run-text-2"));
+    click(cx, "loop-run-text-0");
+    assert!(draws(cx, "step-text-3") && draws(cx, "step-text-4") && !draws(cx, "step-text-1"));
+  }
+}
+
+/// Two rounds passed over with a wait between them, then the next round.
+fn skipped_around_a_wait(wait: &str) -> Read {
+  let skipped = |chapter: usize, step: usize| format!("chapter {chapter} / round muted: Round {chapter}\n  skipped {step}. Collect it\n    reason   nothing from: list\n");
+  let steps = format!(
+    "Decisions\n{}{}chapter 3 / wait muted: Wait\n{wait}{}chapter 5 / round muted: Round 5\n  active  6. Collect it\n",
+    round_one(MORNING),
+    skipped(2, 3),
+    skipped(4, 5)
+  );
+  let mut read = waiting("decisions", "Decisions", MORNING);
+  read.view = view(&steps, "Decisions: waiting at step 6 of 6\nstop: waits until 2030-12-08 09:05\nprompt: Collect\ncheck: file a\nnext: stop\n");
+  read.events.push((MORNING + 2 * MINUTE, String::from("Step 5 skipped: Collect it: nothing from: list")));
+  read
+}
+
+#[gpui::test]
+fn rounds_skipped_on_both_sides_of_a_wait_open_without_its_step(cx: &mut TestAppContext) {
+  let (_, cx) = window_of(1000., vec![skipped_around_a_wait("  skipped 4. Waited\n    reason   nothing from: wait\n")], cx);
+  click(cx, "loop-field-0");
+  drawn(cx, &format!("loop-run-0 Skipped {}: 2 rounds skipped, not due, no time", row_clock(MORNING + 2 * MINUTE)));
+
+  click(cx, "loop-run-text-0");
+
+  assert_eq!([3, 4, 5].map(|step| draws(cx, &format!("step-text-{step}"))), [true, false, true]);
+}
+
+#[gpui::test]
+fn a_wait_that_is_over_is_no_run_and_no_good_one(cx: &mut TestAppContext) {
+  let mut read = skipped_around_a_wait("  passed  4. Waited\n");
+  read.events.push((MORNING + 9 * MINUTE, String::from("Step 4 passed: Waited")));
+  let (_, cx) = window_of(1000., vec![read], cx);
+
+  click(cx, "loop-field-0");
+
+  drawn(cx, &format!("loop-fact Last good run: {}", clock(MORNING)));
+  assert!(draws(cx, "loop-run-text-1") && !draws(cx, "loop-run-text-2"));
+  click(cx, "loop-run-text-0");
+  assert_eq!([3, 4, 5].map(|step| draws(cx, &format!("step-text-{step}"))), [true, false, true]);
+}
+
+#[gpui::test]
+fn a_wait_whose_command_runs_is_still_a_wait(cx: &mut TestAppContext) {
+  let mut read = waiting("decisions", "Decisions", MORNING);
+  let steps = format!("Decisions\n{}chapter 2 / wait muted: Wait for round 2\n    began {}\n  active  3. Waited\n{LATER}", round_one(MORNING), MORNING + 7 * MINUTE);
+  read.view = view(&steps, "Decisions: running step 3 of 5\nrunning: check\nprompt: Nothing to do\ncheck: command `scripts/due` must pass\nnext: stop\n");
+  let (_, cx) = window_of(1000., vec![read], cx);
+  drawn(cx, &format!("loop-0 Decisions: Waits since {}", clock(MORNING)));
+
+  click(cx, "loop-field-0");
+
+  drawn(cx, "loop-fact Next run: when its wait is over");
+  assert!(draws(cx, "loop-run-text-0") && !draws(cx, "loop-run-text-1"));
+}
+
+#[gpui::test]
+fn who_worked_on_the_step_before_isn_t_said_of_a_new_run_or_a_new_check(cx: &mut TestAppContext) {
+  let at = now();
+  let began = at - 3 * MINUTE;
+  let agent = format!("reviewer step 5: Review it\nrunning {began}\nrun: started {began} reviewer round 2\n{{\"model\":\"Codex Astra medium\"}}\n");
+  let known = at_gate(at, "review", "the reviewer approves", Some(&agent));
+  let untold = at_gate(at, "review", "the reviewer approves", None);
+  let checked = at_gate(at, "check", "command `true` must pass", None);
+  for (between, run) in [(None, 2), (Some(checked), 1)] {
+    let (window, cx) = window_of(1000., vec![known.clone()], cx);
+    click(cx, "loop-field-0");
+    land(&window, Path::new("/p"), vec![untold.clone()], cx);
+    drawn(cx, &format!("loop-at-work Reviewer: Codex Astra medium, since {}", clock(began)));
+
+    for (read, run) in between.map(|read| (read, 1)).into_iter().chain([(untold.clone(), run)]) {
+      land_all(&window, vec![polled_as(Path::new("/p"), vec![read], run, false)], cx);
+    }
+
+    drawn(cx, "loop-at-work Reviewer: ");
+  }
+}
+
+#[gpui::test]
+fn a_loop_says_how_often_it_runs_in_its_file_s_own_words(cx: &mut TestAppContext) {
+  let mut read = waiting("decisions", "Decisions", MORNING);
+  let steps = format!("Decisions\n    runs every 6 hours\n{}chapter 2 / round muted: Round 2\n  active  3. Collect it\n", round_one(MORNING));
+  read.view = view(&steps, "Decisions: waiting at step 3 of 3\nstop: waits until 2030-12-08 09:05\nprompt: Collect\ncheck: file a\nnext: stop\n");
+  let (_, cx) = window_of(1000., vec![read, waiting("rounds", "Rounds", MORNING)], cx);
+
+  click(cx, "loop-field-0");
+  drawn(cx, "loop-fact Runs: every 6 hours");
+
+  click(cx, "loop-field-1");
+  assert!(!draws(cx, "loop-fact Runs: every 6 hours"));
 }
 
 #[gpui::test]
@@ -445,7 +830,7 @@ fn a_loop_started_anew_shows_nothing_of_the_run_before_it(cx: &mut TestAppContex
 
   drawn(cx, &format!("loop-0 Decisions: Failed at {}", clock(at - 30 * MINUTE)));
   click(cx, "loop-field-0");
-  assert!(draws(cx, "loop-run-text-1"));
+  assert!(draws(cx, "loop-run-text-0") && draws(cx, "step-text-5"));
   land_all(&window, vec![polled_as(Path::new("/p"), vec![running("decisions", "Decisions", MORNING, at)], 3, false)], cx);
   land_all(&window, vec![polled_as(Path::new("/p"), vec![waiting("decisions", "Decisions", MORNING)], 4, false)], cx);
   assert!(draws(cx, "loop-run-text-0") && !draws(cx, "loop-run-text-1"));
@@ -612,7 +997,7 @@ fn a_tab_has_as_much_room_before_its_icon_as_above_it_and_twice_that_after(cx: &
   for (frame, icon, words) in [("tab-0", "tab-icon-0", "tab-words-0"), ("log-button", "log-icon", "log-words")] {
     let (frame, icon, words) = (drawn(cx, frame), drawn(cx, icon), drawn(cx, words));
     let spaces = (icon.top() - frame.top(), frame.bottom() - icon.bottom(), icon.left() - frame.left(), words.left() - icon.right());
-    assert_eq!(spaces, (px(6.), px(6.), px(6.), px(12.)));
+    assert_eq!(spaces, (px(8.), px(8.), px(8.), px(16.)));
   }
 }
 

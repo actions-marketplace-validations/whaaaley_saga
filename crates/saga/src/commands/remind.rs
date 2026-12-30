@@ -4,6 +4,7 @@ use crate::config::{self, REMIND};
 use crate::gates::{outcome, review};
 use crate::output::message::{self, Message, TOOK_EDIT};
 use crate::output::print::Shown;
+use crate::output::wording::{self, Sent, Wording};
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::types::State;
 use crate::requests::request;
@@ -28,11 +29,12 @@ pub(crate) fn remind() -> Outcome {
   let Some(command) = tools.get(REMIND).and_then(|command| command.as_str()).filter(|command| !command.trim().is_empty()) else {
     return Ok(0);
   };
+  let wording = wording::load()?.reminder()?;
   let mut failures = Vec::new();
   for name in status::listed()? {
-    let Some((session, reminder)) = due(&name, after.saturating_mul(MINUTE))? else { continue };
+    let Some((session, reminder)) = due(&name, after.saturating_mul(MINUTE), &wording)? else { continue };
     let env = [("SAGA_NAME", OsStr::new(&name)), ("SAGA_SESSION", OsStr::new(&session))];
-    match hook::run(command, Some(&reminder), &env, Stdio::null()) {
+    match hook::run(command, Some(&reminder), &env, Stdio::null(), hook::HOOK_TIMEOUT) {
       Ok(_) => println!("reminded: {}", name),
       Err(why) => failures.push(format!("saga.hooks.remind failed for {}: {}", name, why)),
     }
@@ -42,7 +44,7 @@ pub(crate) fn remind() -> Outcome {
 }
 
 /// Whose saga it is and its reminder, once it has stood still this long, noted as sent before anything runs.
-fn due(name: &str, after: u64) -> anyhow::Result<Option<(String, String)>> {
+fn due(name: &str, after: u64, wording: &Wording) -> anyhow::Result<Option<(String, Sent)>> {
   let _guard = store::lock_to_read()?;
   let Ok((saga, state)) = store::load(name) else { return Ok(None) };
   let state = outcome::as_it_stands(name, state);
@@ -62,7 +64,7 @@ fn due(name: &str, after: u64) -> anyhow::Result<Option<(String, String)>> {
   let note = folder.join(name);
   fs::create_dir_all(&folder).and_then(|_| fs::write(&note, "")).with_context(|| format!("cannot write {}", note.display()))?;
   let block = message::render(&Message::Block(Box::new(shown.block(&seen)?)));
-  let reminder = format!("{} has not moved for {} minutes\n\n{}\n", saga.name, (now - moved) / MINUTE, block.join("\n"));
+  let reminder = wording.filled(&[("saga", &saga.name), ("minutes", &((now - moved) / MINUTE).to_string()), ("status", &block.join("\n"))]);
   Ok(Some((owners::owner(name).unwrap_or_default(), reminder)))
 }
 

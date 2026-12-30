@@ -69,7 +69,10 @@ pub(crate) fn disturbed(saga: &Saga, stored: &State) -> Vec<String> {
 
 pub(crate) fn shared_edit(stored: &State) -> anyhow::Result<Option<String>> {
   let edited = stored.shared.is_some() && ids::shared_text(&stored.saga)? != stored.shared;
-  Ok(edited.then(|| format!("{} is shared by every project: copy it into this project to edit it", stored.saga)))
+  let (path, name) = (&stored.saga, include::stem(&stored.saga));
+  Ok(
+    edited.then(|| format!("{path} is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, copy the file to .saga/sagas/{name}.toml and run saga go --saga {name}")),
+  )
 }
 
 fn trimmed(saga: &Saga, stored: State) -> State {
@@ -135,7 +138,7 @@ fn recorded(saga: &Saga, mut state: State) -> State {
 
 fn still_stopped(saga: &Saga, active: &Active) -> Option<Stopped> {
   let chapter = progress::chapter_of(saga, active)?;
-  let reviews = matches!(chapter.check, crate::format::saga::Check::Verdict {}) && !chapter.by_user;
+  let reviews = matches!(chapter.check, crate::format::saga::Check::Verdict { .. }) && !chapter.by_user;
   match active.stopped.clone() {
     Some(Stopped::Rejected { by_user }) => Some(Stopped::Rejected { by_user }),
     Some(Stopped::SignOff) => chapter.by_user.then_some(Stopped::SignOff),

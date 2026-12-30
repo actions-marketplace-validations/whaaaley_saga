@@ -1,6 +1,9 @@
 use crate::features;
+use crate::format::ids;
 use crate::format::saga::{Asks, Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, Texts, When, WrittenCheck};
 use crate::format::version::SAGA_VERSION;
+use crate::gates::points;
+use crate::output::wording::is_one_line;
 use anyhow::Context;
 use lib::local_time::Moment;
 use std::borrow::Cow;
@@ -66,6 +69,15 @@ pub(crate) fn resolve_saga(argument: &str) -> anyhow::Result<String> {
   })
 }
 
+/// The project's own saga of this name, as `start` would find it.
+pub(crate) fn own_saga(name: &str) -> anyhow::Result<Option<String>> {
+  match saga_place(name) {
+    Err(Unfound::Nowhere) => Ok(None),
+    Err(both) => Err(both.refusal(name, String::new())),
+    Ok(path) => Ok(Some(path).filter(|path| !ids::is_shared(path))),
+  }
+}
+
 pub(crate) fn chapter_place(name: &str) -> Result<String, Unfound> {
   if is_path(name) {
     return Ok(String::from(name));
@@ -114,7 +126,7 @@ pub(crate) fn read_saga(path: &str) -> anyhow::Result<Saga> {
 }
 
 pub(crate) fn saga_from(path: &str, text: &str) -> anyhow::Result<Saga> {
-  let (name, spliced) = splice(path, text, Vec::new())?;
+  let (Head { name, runs }, spliced) = splice(path, text, Vec::new())?;
   let kinds = crate::features::kinds()?;
   let mut chapter = Vec::new();
   let mut entries = Vec::new();
@@ -149,7 +161,13 @@ pub(crate) fn saga_from(path: &str, text: &str) -> anyhow::Result<Saga> {
     });
     chapter.extend(chapters);
   }
-  Ok(Saga { name, chapter, entries })
+  Ok(Saga { name, runs, chapter, entries })
+}
+
+/// What a saga file says of itself as a whole.
+pub(crate) struct Head {
+  name: String,
+  runs: Option<String>,
 }
 
 pub(crate) type Spliced = (Option<String>, Option<String>, Option<String>, Option<String>, Option<Vec<String>>, Vec<Chapter>);
@@ -160,13 +178,17 @@ fn printable(what: &str, text: &str, path: &str) -> anyhow::Result<()> {
   Ok(())
 }
 
-pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Result<(String, Vec<Spliced>)> {
+pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Result<(Head, Vec<Spliced>)> {
   let file: SagaFile = toml::from_str(text).with_context(|| format!("{} is not a valid saga", path))?;
   if let Some(version) = file.version.filter(|version| *version != SAGA_VERSION) {
     return Err(anyhow::anyhow!("{} declares saga version {}, but this saga reads version {}: update the file first", path, version, SAGA_VERSION));
   }
   anyhow::ensure!(!file.chapter.is_empty(), "{} has no steps", path);
   printable("the saga name", &file.name, path)?;
+  if let Some(runs) = &file.runs {
+    printable("runs", runs, path)?;
+    anyhow::ensure!(!runs.trim().is_empty(), "runs in {} is empty: say how often the saga runs, such as \"every 6 hours\"", path);
+  }
   for (index, entry) in file.chapter.iter().enumerate() {
     let at = format!("step entry {}", index + 1);
     if let Some(id) = &entry.id {
@@ -207,13 +229,19 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
       Some(WrittenCheck::UserReview { user_only }) => (true, user_only.unwrap_or(false)),
       _ => (false, false),
     };
+    if let Some(WrittenCheck::AgentReview { answers: Some(answers) }) = &entry.check {
+      check_points(answers, path)?;
+    }
     let check = entry.check.map(|written| match written {
       WrittenCheck::CommandSucceed { run, output, cwd } => Check::Command { run, output, cwd },
       WrittenCheck::FileExists { path, cwd } => Check::Exists { path, cwd },
       WrittenCheck::FileUpdated { path, cwd } => Check::Updated { path, cwd },
       WrittenCheck::FileSections { path, sections, cwd } => Check::Sections { path, sections, cwd },
       WrittenCheck::AgentBuild { run, output, cwd } => Check::Build { run, output, cwd },
-      WrittenCheck::AgentReview {} | WrittenCheck::UserReview { .. } => Check::Verdict {},
+      WrittenCheck::AgentReview { answers } => Check::Verdict {
+        answers: answers.unwrap_or_default().iter().map(|point| String::from(point.trim())).collect(),
+      },
+      WrittenCheck::UserReview { .. } => Check::Verdict { answers: Vec::new() },
     });
     if let Some(Check::Sections { sections, .. }) = &check {
       check_sections(sections, path)?;
@@ -223,12 +251,12 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
     check_when(entry.when.as_deref(), check.as_ref(), by_user, number, path)?;
     let not_before = entry.not_before.as_deref().map(|time| read_time(time, number, path)).transpose()?;
     check_texts(&entry.texts, path)?;
-    let written = [&entry.texts.next, &entry.texts.next_dirty];
+    let written = [&entry.texts.next, &entry.texts.next_dirty, &entry.texts.reviewer_brief, &entry.texts.builder_brief];
     let holds_text = written.iter().any(|text| text.is_some());
     match (entry.saga, entry.prompt, check) {
       (Some(included), prompt, None) => {
         let plain = entry.on_dirty.is_none() && !holds_text;
-        anyhow::ensure!(plain, "step {} of {} includes a saga, so it takes no on_dirty or next text", number, path);
+        anyhow::ensure!(plain, "step {} of {} includes a saga, so it takes no on_dirty, next text or brief", number, path);
         let mut chapters = spliced_chapters(&included, inside.clone())?;
         if let Some(prompt) = &prompt {
           chapters.iter_mut().for_each(|chapter| open_with(chapter, prompt.trim()));
@@ -237,11 +265,15 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
         entries.push((entry.id, entry.label, entry.kind, milestone.take(), entry.needs, chapters));
       }
       (None, Some(prompt), Some(check)) => {
-        let is_agent = matches!(check, Check::Verdict {}) && !by_user;
+        let is_agent = matches!(check, Check::Verdict { .. }) && !by_user;
         let review_text = entry.texts.next_dirty.is_some();
         let allowed = !is_agent || entry.texts.next.is_none();
         anyhow::ensure!(allowed, "step {} of {} holds next, which an agent step takes as next_dirty", number, path);
         anyhow::ensure!(is_agent || !review_text, "step {} of {} holds next_dirty, which only an agent step takes", number, path);
+        let reviewed = matches!(check, Check::Verdict { .. });
+        anyhow::ensure!(reviewed || entry.texts.reviewer_brief.is_none(), "step {} of {} holds reviewer_brief, which only a reviewed step takes", number, path);
+        let built = matches!(check, Check::Build { .. });
+        anyhow::ensure!(built || entry.texts.builder_brief.is_none(), "step {} of {} holds builder_brief, which only an agent_build step takes", number, path);
         let steps = match entry.on_dirty {
           None => Vec::new(),
           Some(_) if !is_agent => return Err(anyhow::anyhow!("step {} of {} holds on_dirty, which only an agent step takes", number, path)),
@@ -250,6 +282,8 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
         let texts = Texts {
           next: entry.texts.next.or(file.texts.next.clone()),
           next_dirty: entry.texts.next_dirty.or(file.texts.next_dirty.clone()),
+          reviewer_brief: entry.texts.reviewer_brief.or(file.texts.reviewer_brief.clone()),
+          builder_brief: entry.texts.builder_brief.or(file.texts.builder_brief.clone()),
         };
         let chapter = Chapter {
           title: titled(entry.label.as_deref().filter(|_| !open.is_empty()), &prompt),
@@ -273,7 +307,8 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
     return Err(anyhow::anyhow!("milestone {} holds no chapters", empty));
   }
 
-  Ok((file.name, entries))
+  let head = Head { name: file.name, runs: file.runs };
+  Ok((head, entries))
 }
 
 fn check_kind(entry: &ChapterEntry, place: usize, path: &str) -> anyhow::Result<()> {
@@ -288,7 +323,7 @@ fn milestone_label(entry: &ChapterEntry, value: &toml::Value, number: usize, pat
   let label = value
     .as_str()
     .with_context(|| format!("step {} of {}: milestone is a label now: write milestone = \"<label>\" on its own entry before the chapters it holds", number, path))?;
-  let texts = [&entry.texts.next, &entry.texts.next_dirty];
+  let texts = [&entry.texts.next, &entry.texts.next_dirty, &entry.texts.reviewer_brief, &entry.texts.builder_brief];
   let others = [&entry.id, &entry.label, &entry.kind, &entry.prompt, &entry.saga, &entry.on_dirty, &entry.when, &entry.not_before];
   let alone = others.iter().all(|other| other.is_none()) && texts.iter().all(|text| text.is_none()) && entry.check.is_none() && entry.needs.is_none();
   anyhow::ensure!(alone, "step {} of {}: a milestone entry holds only its label", number, path);
@@ -317,7 +352,7 @@ pub(crate) fn fix_steps(gate: &str, inside: Vec<PathBuf>) -> anyhow::Result<Vec<
   let (source, steps) = read_chapters(gate, inside)?;
   for step in &steps {
     anyhow::ensure!(
-      !matches!(step.check, Check::Verdict {}),
+      !matches!(step.check, Check::Verdict { .. }),
       "the fix `{}` in {} is an agent or user check; a fix is a command or file check",
       step.title,
       source.display()
@@ -327,9 +362,21 @@ pub(crate) fn fix_steps(gate: &str, inside: Vec<PathBuf>) -> anyhow::Result<Vec<
   Ok(steps)
 }
 
+fn check_points(points: &[String], path: &str) -> anyhow::Result<()> {
+  anyhow::ensure!(!points.is_empty(), "answers in {} must name at least one point", path);
+  let mut names = Vec::new();
+  for point in points {
+    let name = points::name_of(point);
+    anyhow::ensure!(!name.is_empty() && !name.contains(['\r', '\n']), "answers in {} must hold points of one line each", path);
+    anyhow::ensure!(!names.contains(&name), "answers in {} names {} twice", path, point.trim());
+    names.push(name);
+  }
+  Ok(())
+}
+
 fn check_when(when: Option<&str>, check: Option<&Check>, by_user: bool, number: usize, path: &str) -> anyhow::Result<()> {
   let Some(when) = when else { return Ok(()) };
-  if matches!(check, Some(Check::Verdict {})) {
+  if matches!(check, Some(Check::Verdict { .. })) {
     let gate = if by_user { "a user_review" } else { "an agent_review" };
     return Err(anyhow::anyhow!("step {} of {}: when is not allowed on {} step: put it on the chapter", number, path, gate));
   }
@@ -353,12 +400,9 @@ fn ask_first(chapters: &mut [Chapter], not_before: Option<u64>, run: Option<Stri
 
 pub(crate) fn check_texts(texts: &Texts, path: &str) -> anyhow::Result<()> {
   let written = [&texts.next, &texts.next_dirty];
-  anyhow::ensure!(
-    !written.iter().any(|text| text.as_deref().is_some_and(|line| line.contains('\n'))),
-    "{} holds a next text with a newline, which must stay one line",
-    path
-  );
-  Ok(())
+  anyhow::ensure!(written.iter().all(|text| text.as_ref().is_none_or(is_one_line)), "{} holds a next text with a newline, which must stay one line", path);
+  texts.reviewer_brief.iter().try_for_each(|brief| brief.check_reviewer(&format!("reviewer_brief in {}", path)))?;
+  texts.builder_brief.iter().try_for_each(|brief| brief.check_builder(&format!("builder_brief in {}", path)))
 }
 
 fn titled(label: Option<&str>, prompt: &str) -> String {
@@ -392,6 +436,6 @@ fn check_sections(sections: &[String], path: &str) -> anyhow::Result<()> {
 pub(crate) fn folder_of(check: &Check) -> Option<&String> {
   match check {
     Check::Command { cwd, .. } | Check::Build { cwd, .. } | Check::Exists { cwd, .. } | Check::Updated { cwd, .. } | Check::Sections { cwd, .. } => cwd.as_ref(),
-    Check::Verdict {} => None,
+    Check::Verdict { .. } => None,
   }
 }

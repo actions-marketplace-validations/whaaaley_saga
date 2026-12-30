@@ -1,7 +1,7 @@
 use gpui::{AssetSource, SharedString, Styled, Svg, px, svg};
 use std::borrow::Cow;
 
-/// The size of an icon, a spinner or a mark. Only this file can make one, so there are no others than the two below.
+/// How wide an icon, a spinner or a mark is as seen. Only this file can make one, so there are no others than the two below.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct IconSize(f32);
 
@@ -11,9 +11,9 @@ impl IconSize {
   }
 }
 
-pub(crate) const BIG_ICON: IconSize = IconSize(20.);
+pub(crate) const BIG_ICON: IconSize = IconSize(16.);
 
-pub(crate) const SMALL_ICON: IconSize = IconSize(16.);
+pub(crate) const SMALL_ICON: IconSize = IconSize(12.);
 
 pub(crate) fn icon(path: impl Into<SharedString>, size: IconSize) -> Svg {
   svg().path(path).size(px(size.pixels()))
@@ -77,7 +77,13 @@ pub(crate) const SKIPPED_PATH: &str = "skipped.svg";
 
 pub(crate) const PAUSE_PATH: &str = "pause.svg";
 
-pub(crate) const ICONS: [(&str, &[u8]); 29] = [
+pub(crate) const MINIMIZE_PATH: &str = "minimize-window.svg";
+
+pub(crate) const MAXIMIZE_PATH: &str = "maximize-window.svg";
+
+pub(crate) const RESTORE_PATH: &str = "restore-window.svg";
+
+pub(crate) const ICONS: [(&str, &[u8]); 32] = [
   (SPINNER_PATH, include_bytes!("../../../assets/icons/spinner.svg")),
   (CHECKED_PATH, include_bytes!("../../../assets/icons/check-circle-fill.svg")),
   (UNCHECKED_PATH, include_bytes!("../../../assets/icons/circle.svg")),
@@ -107,6 +113,9 @@ pub(crate) const ICONS: [(&str, &[u8]); 29] = [
   (CLOCK_PATH, include_bytes!("../../../assets/icons/clock-bold.svg")),
   (SKIPPED_PATH, include_bytes!("../../../assets/icons/skip-forward-bold.svg")),
   (PAUSE_PATH, include_bytes!("../../../assets/icons/pause.svg")),
+  (MINIMIZE_PATH, include_bytes!("../../../assets/icons/minimize-window.svg")),
+  (MAXIMIZE_PATH, include_bytes!("../../../assets/icons/maximize-window.svg")),
+  (RESTORE_PATH, include_bytes!("../../../assets/icons/restore-window.svg")),
 ];
 
 pub(crate) const INTER_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.otf");
@@ -138,6 +147,23 @@ mod tests {
 
       assert!(loaded.is_some_and(|bytes| bytes.starts_with(b"<svg")), "{}", path);
     }
+  }
+
+  #[test]
+  fn what_is_seen_of_every_icon_begins_at_its_left_edge_and_ends_at_its_right_one() {
+    let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(Assets));
+    let side = 160;
+    let size = gpui::size(gpui::DevicePixels(side), gpui::DevicePixels(side));
+    let ends = |bytes: &[u8]| {
+      let drawn = renderer.render_parsed(&renderer.parse_svg(bytes).unwrap(), gpui::SvgSize::Size(size)).unwrap();
+      let width = drawn.size(0).width.0 as usize;
+      let seen = |column: usize| drawn.as_bytes(0).unwrap().chunks_exact(4 * width).any(|row| row[4 * column + 3] > 127);
+      [(0..width).find(|at| seen(*at)), (0..width).rfind(|at| seen(*at)).map(|at| width - 1 - at)]
+    };
+    let drawn = ICONS.iter().map(|(path, bytes)| (path, ends(bytes)));
+    let off: Vec<_> = drawn.filter(|(_, ends)| ends.iter().any(|end| end.is_none_or(|end| end > 2))).collect();
+
+    assert!(off.is_empty(), "off by tenths of a pixel: {off:?}");
   }
 
   #[test]

@@ -14,6 +14,7 @@ mod fixtures;
 mod focus;
 mod glance;
 mod go_to;
+mod grid;
 mod icons;
 mod issues;
 mod keybindings;
@@ -39,6 +40,7 @@ mod style;
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;
 mod tabs;
+mod title_bar;
 mod toasts;
 mod unstarted;
 mod watch;
@@ -48,6 +50,7 @@ mod wsl;
 mod components {
   pub mod agent_output;
   pub mod agent_sidebar;
+  pub mod approvals;
   pub mod band;
   pub mod chapter_row;
   pub mod close_button;
@@ -55,6 +58,7 @@ mod components {
   pub mod diff;
   pub mod diff_block;
   pub mod fade;
+  pub mod field;
   pub mod file_name;
   pub mod finding;
   pub mod header;
@@ -85,6 +89,8 @@ mod components {
   pub mod tabs;
   pub mod toasts;
   pub mod viewer;
+  pub mod window_buttons;
+  pub mod window_frame;
 }
 
 const WINDOW_WIDTH: f32 = 1280.;

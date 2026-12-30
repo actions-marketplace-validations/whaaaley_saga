@@ -1,6 +1,7 @@
 use crate::Outcome;
 use crate::output::message::{self, Message, Said};
 use crate::output::print;
+use crate::output::wording;
 use anyhow::Context;
 use std::fs;
 use std::io::Write;
@@ -54,9 +55,22 @@ fn ask_read_hook() -> anyhow::Result<()> {
   Ok(())
 }
 
+/// Writes the wording once, for the user to change. A file that is there stays as it is.
+fn write_wording() -> anyhow::Result<()> {
+  let path = wording::path()?;
+  if path.exists() {
+    return Ok(());
+  }
+  path.parent().map(fs::create_dir_all).transpose().with_context(|| format!("cannot write {}", path.display()))?;
+  fs::write(&path, wording::STARTER).with_context(|| format!("cannot write {}", path.display()))?;
+  message::print(&Message::Said(Said::Wrote(path.display().to_string())));
+  Ok(())
+}
+
 pub(crate) fn init() -> Outcome {
   ask_read_hook()?;
+  write_wording()?;
   print::print_lines(STOP_HOOK.map(String::from).to_vec());
-  print::print_lines(print::hint_lines("copy the chapters in saga's library/ folder into ~/.config/saga/ or the project, then saga start <name>"));
+  print::print_lines(print::hint_lines(wording::Said::SetUp));
   Ok(0)
 }

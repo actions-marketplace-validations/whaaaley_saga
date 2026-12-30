@@ -22,7 +22,7 @@ for release in debian:12-slim debian:stable-slim; do
     apt-get update -qq
     apt-get install -qq -y libxcb1 libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 > /dev/null
     mkdir /unpacked
-    tar -xzf /saga.tar.gz -C /unpacked
+    tar -xzf /saga.tar.gz -C /unpacked saga saga-window -C / applications icons
     for binary in saga saga-window; do
       printed=$("/unpacked/$binary" --version)
       if [ "$printed" != "$binary $SAGA_VERSION" ]; then

@@ -4,8 +4,8 @@ use lib::counts::counted;
 
 pub(crate) fn gate_name(chapter: &Chapter, builder: bool) -> &'static str {
   match &chapter.check {
-    Check::Verdict {} if chapter.by_user => "user_review",
-    Check::Verdict {} => "agent_review",
+    Check::Verdict { .. } if chapter.by_user => "user_review",
+    Check::Verdict { .. } => "agent_review",
     Check::Exists { .. } => "file_exists",
     Check::Updated { .. } => "file_updated",
     Check::Sections { .. } => "file_sections",
@@ -22,8 +22,9 @@ pub(crate) fn describe(check: &Check, by_user: bool) -> String {
     Check::Updated { path, .. } if path.ends_with('/') => format!("a file in {} must be written this step and not be empty", path),
     Check::Updated { path, .. } => format!("file {} must be written this step and not be empty", path),
     Check::Sections { path, sections, .. } => format!("`{}` must hold {}", path, counted(sections.len(), "section", "sections")),
-    Check::Verdict {} if by_user => String::from("the user signs off"),
-    Check::Verdict {} => String::from("the reviewer approves"),
+    Check::Verdict { .. } if by_user => String::from("the user signs off"),
+    Check::Verdict { answers } if answers.is_empty() => String::from("the reviewer approves"),
+    Check::Verdict { answers } => format!("the reviewer approves and answers {}", answers.join(", ")),
   };
   match folder_of(check) {
     Some(cwd) => format!("{} in {}", what, cwd),
@@ -42,7 +43,7 @@ pub(crate) fn fingerprint_fields(check: &Check) -> Vec<String> {
     Check::Exists { path, .. } => vec![String::from("file"), path.clone()],
     Check::Updated { path, .. } => vec![String::from("file_updated"), path.clone()],
     Check::Sections { path, sections, .. } => [vec![String::from("file_sections"), path.clone(), format!("sections {}", sections.len())], sections.clone()].concat(),
-    Check::Verdict {} => vec![String::from("verdict")],
+    Check::Verdict { answers } => [vec![String::from("verdict")], answers.clone()].concat(),
   };
   if let Some(cwd) = folder_of(check) {
     fields.push(format!("cwd {}", cwd));

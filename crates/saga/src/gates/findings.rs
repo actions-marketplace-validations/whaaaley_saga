@@ -18,6 +18,17 @@ struct Printed {
   findings: Option<Vec<Raised>>,
   #[serde(default, deserialize_with = "present")]
   reason: Option<String>,
+  #[serde(default)]
+  answers: Vec<Answered>,
+}
+
+/// A part left out reads as blank, which answers nothing, so the rest of the line still counts.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default)]
+pub(crate) struct Answered {
+  pub(crate) point: String,
+  pub(crate) checked: String,
+  pub(crate) found: String,
 }
 
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
@@ -33,17 +44,18 @@ pub(crate) fn answered_id(output: &str) -> Option<String> {
   parsed.get("id")?.as_str().map(String::from)
 }
 
-pub(crate) fn read(output: &str, id: &str) -> Option<Vote> {
+pub(crate) fn reply(output: &str, id: &str) -> Option<(Vote, Vec<Answered>)> {
   let printed = serde_json::from_str::<Printed>(last_line(output)?).ok().filter(|printed| printed.id == id)?;
-  match (printed.verdict.as_str(), printed.findings, printed.reason) {
-    ("approve", None, None) => Some(Vote::Approve),
-    ("reject", Some(found), None) if found.is_empty() => Some(Vote::Escalate {
+  let vote = match (printed.verdict.as_str(), printed.findings, printed.reason) {
+    ("approve", None, None) => Vote::Approve,
+    ("reject", Some(found), None) if found.is_empty() => Vote::Escalate {
       reason: String::from("the reviewer rejected without findings"),
-    }),
-    ("reject", Some(found), None) if !found.iter().any(blank) => Some(without_doubtful(found)),
-    ("escalate", None, Some(reason)) => Some(Vote::Escalate { reason }),
-    _ => None,
-  }
+    },
+    ("reject", Some(found), None) if !found.iter().any(blank) => without_doubtful(found),
+    ("escalate", None, Some(reason)) => Vote::Escalate { reason },
+    _ => return None,
+  };
+  Some((vote, printed.answers))
 }
 
 pub(crate) fn silent() -> Vote {
@@ -64,12 +76,8 @@ pub(crate) fn broken(printed: &str, errors: &str) -> Vote {
   }
 }
 
-pub(crate) fn given_up(first: Option<Vote>, late: bool) -> Vote {
-  match (first, late) {
-    (Some(first), _) => first,
-    (None, true) => Vote::Failed { why: String::from(TIMED_OUT) },
-    (None, false) => silent(),
-  }
+pub(crate) fn timed_out() -> Vote {
+  Vote::Failed { why: String::from(TIMED_OUT) }
 }
 
 pub(crate) fn told(vote: &Vote) -> (&'static str, &[Skipped]) {
@@ -98,7 +106,7 @@ fn skip(raised: &Raised, reason: String) -> Skipped {
   Skipped { finding: line_of(raised), reason }
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
   text.split(['\r', '\n']).map(str::trim).filter(|part| !part.is_empty()).collect::<Vec<&str>>().join(" ")
 }
 
@@ -154,6 +162,10 @@ pub(crate) fn settle(vote: Vote) -> (Answer, Judged) {
 mod tests {
   use super::*;
   use std::fs;
+
+  fn read(output: &str, id: &str) -> Option<Vote> {
+    reply(output, id).map(|(vote, _)| vote)
+  }
 
   fn raised(problem: &str, level: Level) -> Raised {
     let finding = serde_json::json!({ "rule": "it works", "at": "src/a.rs:3", "lines": "let a = 1;", "problem": problem, "level": level, "harm": "high" });
@@ -287,11 +299,8 @@ mod tests {
   }
 
   #[test]
-  fn a_reviewer_out_of_time_leaves_its_first_answer_or_a_time_out() {
-    let first = reject(vec![raised("one", Level::Certain)]);
-
-    assert_eq!(given_up(Some(first.clone()), true), first);
-    let late = given_up(None, true);
+  fn a_reviewer_out_of_time_counts_as_rejected() {
+    let late = timed_out();
     assert_eq!(late, Vote::Failed { why: String::from("review timed out") });
     assert_eq!(told(&late), ("rejected", &[][..]));
   }
@@ -374,7 +383,7 @@ mod tests {
 
   #[test]
   fn the_lines_the_brief_teaches_are_the_ones_read() {
-    let taught = crate::output::message::verdict_instruction("k1");
+    let taught = crate::output::wording::STARTER.replace("{id}", "k1");
     let approve = "{\"verdict\": \"approve\", \"id\": \"k1\"}";
     let from = taught.find("{\"verdict\": \"reject\"").unwrap();
     let to = taught[from..].find("]}").unwrap() + from + 2;

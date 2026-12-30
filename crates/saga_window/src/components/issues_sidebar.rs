@@ -1,11 +1,14 @@
+use crate::components::approvals::{META_SIZE, SMALL_SIZE, part_bar};
 use crate::components::moving;
 use crate::components::scroll::Scroll;
+use crate::grid;
+use crate::grid::{BEHIND_ICON, EDGE, ICON_COLUMN};
 use crate::icons;
-use crate::icons::{BIG_ICON, CHECKED_PATH, IconSize, LOCK_PATH, SMALL_ICON, UNCHECKED_PATH};
+use crate::icons::{BIG_ICON, CHECKED_PATH, LOCK_PATH, UNCHECKED_PATH};
 use crate::issues;
 use crate::issues::{DepLine, Issue, IssueStatus, Listing, Row};
 use crate::list_rows::{Estimate, OVERDRAW, changed_range, splice_in_place};
-use crate::style::{BLUE, EDGE, GREEN, LINE, LINE_RATIO, MUTED, PANEL, RED, TEXT, TOP_BAR_HEIGHT, first_line_icon_top};
+use crate::style::{BLUE, GREEN, LINE, LINE_RATIO, MUTED, PANEL, RED, TEXT, first_line_icon_top};
 use crate::system;
 use gpui::{AnyElement, InteractiveElement, IntoElement, ListAlignment, ListState, ParentElement, StatefulInteractiveElement, Styled, div, list, px, rgb};
 use std::path::Path;
@@ -13,15 +16,15 @@ use std::sync::Arc;
 
 pub(crate) const ISSUES_SIDEBAR_WIDTH: f32 = 380.;
 
-const SMALL_SIZE: f32 = 11.;
-const META_SIZE: f32 = 12.;
-const DEP_INDENT: f32 = 24.;
+const DEP_INDENT: f32 = ICON_COLUMN;
 const ROW_ESTIMATE: f32 = 64.;
 
 pub(crate) struct IssuesInput<'a> {
   pub issues: &'a Arc<Listing>,
   pub project: &'a Path,
   pub failure: Option<&'a str>,
+  pub approvals: Option<AnyElement>,
+  pub width: f32,
 }
 
 #[derive(PartialEq)]
@@ -84,14 +87,14 @@ impl IssuesPane {
   }
 }
 
-fn state_icon(issue: Option<&Issue>, locked: bool, size: IconSize) -> AnyElement {
+fn state_icon(issue: Option<&Issue>, locked: bool) -> AnyElement {
   let (path, color) = match issue {
-    Some(issue) if issue.status == IssueStatus::InProgress => return moving::spinner(size, BLUE).into_any_element(),
+    Some(issue) if issue.status == IssueStatus::InProgress => return moving::spinner(BIG_ICON, BLUE).into_any_element(),
     Some(issue) if issue.status == IssueStatus::Closed => (CHECKED_PATH, GREEN),
     Some(_) if locked => (LOCK_PATH, MUTED),
     _ => (UNCHECKED_PATH, MUTED),
   };
-  icons::icon(path, size).flex_none().text_color(rgb(color)).into_any_element()
+  icons::icon(path, BIG_ICON).flex_none().text_color(rgb(color)).into_any_element()
 }
 
 fn meta(issue: &Issue) -> String {
@@ -110,15 +113,17 @@ fn dep_line(line: DepLine, listing: &Listing) -> AnyElement {
     Some(found) => format!("{} {}", line.id, found.title),
     None => String::from(line.id),
   };
+  let [icon_id, text_id] = [line.id, line.id].map(String::from);
+  let icon = state_icon(line.found, line.found.is_some_and(|found| listing.locked(found)));
+  let icon = div().w(px(BIG_ICON.pixels())).debug_selector(move || format!("dep-icon-{icon_id}")).child(icon);
   div()
     .flex()
     .items_center()
-    .gap_2()
     .pl(px(line.depth as f32 * DEP_INDENT))
     .text_size(px(META_SIZE))
     .text_color(rgb(MUTED))
-    .child(state_icon(line.found, line.found.is_some_and(|found| listing.locked(found)), SMALL_ICON))
-    .child(div().min_w(px(0.)).truncate().child(text))
+    .child(div().flex_none().w(px(ICON_COLUMN)).child(icon))
+    .child(div().debug_selector(move || format!("dep-text-{text_id}")).min_w(px(0.)).truncate().child(text))
     .into_any_element()
 }
 
@@ -128,18 +133,18 @@ fn issue_row(index: usize, issue: &Issue, listing: &Listing, project: &Path) -> 
   let title = div().whitespace_normal().text_size(px(14.)).line_height(px(14. * LINE_RATIO)).text_color(title_color).child(issue.title.clone());
   let meta = div().text_size(px(META_SIZE)).line_height(px(META_SIZE * LINE_RATIO)).text_color(rgb(MUTED)).child(meta(issue));
   let deps: Vec<AnyElement> = listing.dep_lines(issue).into_iter().map(|line| dep_line(line, listing)).collect();
-  let mut text = div().flex_1().min_w(px(0.)).flex().flex_col().gap(px(3.)).child(title).child(meta);
+  let mut text = div().debug_selector(move || format!("issue-text-{index}")).flex_1().min_w(px(0.)).flex().flex_col().gap(px(3.)).child(title).child(meta);
   if !deps.is_empty() {
     text = text.child(div().flex().flex_col().gap_1().pt(px(6.)).children(deps));
   }
-  let icon = div().flex_none().mt(px(first_line_icon_top(14., BIG_ICON))).child(state_icon(Some(issue), locked, BIG_ICON));
+  let icon = div().debug_selector(move || format!("issue-icon-{index}")).child(state_icon(Some(issue), locked));
+  let icon = grid::column(EDGE, BEHIND_ICON).flex().pt(px(first_line_icon_top(14., 14. * LINE_RATIO, BIG_ICON))).child(icon);
   let mut row = div()
     .id(("issue", index))
     .debug_selector(move || format!("issue-{}", index))
     .w_full()
     .flex()
     .items_start()
-    .gap_3()
     .px(px(EDGE))
     .py_2()
     .child(icon)
@@ -172,31 +177,20 @@ fn row(at: usize, listing: &Listing, failure: Option<&str>, project: &Path) -> A
 
 pub(crate) fn issues_sidebar(input: IssuesInput, pane: &mut IssuesPane) -> AnyElement {
   pane.sync(input.issues, input.failure);
-  let label = div().flex_1().text_size(px(SMALL_SIZE)).text_color(rgb(MUTED)).child("ISSUES");
-  let count = div().text_size(px(SMALL_SIZE)).text_color(rgb(MUTED)).child(format!("{} open", input.issues.open));
-  let top = div()
-    .flex_none()
-    .flex()
-    .items_center()
-    .h(px(TOP_BAR_HEIGHT))
-    .px(px(EDGE))
-    .pt(px(1.))
-    .border_b_1()
-    .border_color(rgb(LINE))
-    .child(label)
-    .child(count);
+  let top = part_bar("ISSUES", format!("{} open", input.issues.open));
   let (listing, failure, project) = (pane.listing.clone(), pane.failure.clone(), input.project.to_path_buf());
   let rows = list(pane.state.clone(), move |at, _, _| row(at, &listing, failure.as_deref(), &project)).pb(px(EDGE));
   div()
     .debug_selector(|| String::from("issues-sidebar"))
     .flex_none()
-    .w(px(ISSUES_SIDEBAR_WIDTH))
+    .w(px(input.width))
     .h_full()
     .flex()
     .flex_col()
     .bg(rgb(PANEL))
     .border_r_1()
     .border_color(rgb(LINE))
+    .children(input.approvals)
     .child(top)
     .child(pane.scroll.list_area(rows).flex_1().min_h(px(0.)))
     .into_any_element()
@@ -224,6 +218,8 @@ mod tests {
         issues: listing,
         project: Path::new("/"),
         failure: *failure,
+        approvals: None,
+        width: ISSUES_SIDEBAR_WIDTH,
       };
       div().size_full().flex().child(issues_sidebar(input, pane))
     }
@@ -274,6 +270,29 @@ mod tests {
     assert_eq!(first, (true, false));
     let last = cx.debug_bounds("issue-299").expect("the last issue");
     assert!(last.bottom() <= px(400.), "{:?}", last);
+  }
+
+  #[gpui::test]
+  fn an_issue_and_what_it_waits_for_stand_on_the_grid(cx: &mut TestAppContext) {
+    let (held, cx) = opened(3, cx);
+    let mut issues: Vec<Issue> = (0..3).map(|at| held.borrow().listing.issue(at).clone()).collect();
+    issues[0].deps = vec![String::from("sg-001")];
+    issues[1].deps = vec![String::from("sg-002")];
+    issues[1].status = IssueStatus::Closed;
+    held.borrow_mut().listing = Arc::new(Listing::new(issues));
+
+    for width in [420., 600., 1600.] {
+      cx.simulate_resize(size(px(width), px(400.)));
+      redraw(cx);
+      stand_on_the_grid(cx);
+    }
+  }
+
+  fn stand_on_the_grid(cx: &mut VisualTestContext) {
+    let parts = ["issues-title", "issue-icon-0", "issue-text-0", "dep-icon-sg-001", "dep-text-sg-001", "dep-icon-sg-002", "dep-text-sg-002"];
+    let bounds = parts.map(|part| cx.debug_bounds(part).unwrap_or_else(|| panic!("{part} is not drawn")));
+    assert_eq!(bounds.map(|part| f32::from(part.left())), [12., 12., 44., 44., 76., 76., 108.]);
+    assert_eq!([1, 3, 5].map(|icon| bounds[icon].size.width), [px(16.); 3]);
   }
 
   #[gpui::test]

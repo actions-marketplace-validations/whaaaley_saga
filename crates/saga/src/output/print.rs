@@ -2,7 +2,7 @@ use crate::features;
 use crate::format::saga::{Chapter, Check, Saga};
 use crate::gates::{outcome, router};
 use crate::output::message::{self, Block, Guide, Message};
-use crate::output::texts::{ASKED_HINT, COMPLETE_HINT};
+use crate::output::wording::{Said, Wording};
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::point;
 use crate::progression::types::{Judged, Refused, Reply, State, Stopped};
@@ -119,50 +119,45 @@ impl Shown<'_> {
     self.state.refused.as_ref().filter(|_| seen.decision == Decision::Stop(Stop::Rejected { by_user: true }))
   }
 
-  fn hint(&self, decision: &Decision) -> String {
-    let fixing = self.state.fixing().is_some();
+  /// The stop as the toml names it.
+  fn said(&self, decision: &Decision) -> Said {
     let gate = self.chapter().map(|chapter| (&chapter.check, chapter.by_user));
-    String::from(match decision {
-      Decision::InFlight => "saga wakes you only when it stops for you",
-      Decision::Ready(_) => "saga go runs every gate it can until one does not pass",
-      Decision::Stop(Stop::Complete) => COMPLETE_HINT,
-      Decision::Stop(Stop::Held) => "only the user lets it go on, in the window; saga go starts nothing until then",
-      Decision::Stop(Stop::Paused) => return format!("saga go --saga {} takes it up again where it stopped", shell_quoted(self.name)),
-      Decision::Stop(Stop::Asks) => ASKED_HINT,
-      Decision::Stop(Stop::Until(_)) => "saga goes on by itself then; to move it, edit not_before in the saga file",
-      Decision::Stop(Stop::Stuck(_)) => "going tries again, with the count of failures started over",
-      Decision::Stop(Stop::Unmet(_)) => "saga checks the needs again when you go",
-      Decision::Stop(Stop::Failed(_)) if self.asks_when() => "the step has not begun: saga asks its when again when you go",
-      Decision::Stop(_) if fixing => "going runs this fix's check; the review runs again once every fix passes",
-      Decision::Stop(stop) => match gate {
-        Some((_, true)) if *stop != (Stop::Rejected { by_user: false }) => "going asks the user again",
-        Some((Check::Verdict {}, _)) => "going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix",
-        _ => "saga runs this check again when you go",
+    let by_review = Decision::Stop(Stop::Rejected { by_user: false });
+    match decision {
+      Decision::InFlight => Said::Running,
+      Decision::Ready(_) => Said::Ready,
+      Decision::Stop(Stop::Complete) => Said::Complete,
+      Decision::Stop(Stop::Held) => Said::StoppedByTheUser,
+      Decision::Stop(Stop::Paused) => Said::Paused,
+      Decision::Stop(Stop::Asks) => Said::AsksTheUser,
+      Decision::Stop(Stop::Until(_)) => Said::WaitsUntil,
+      Decision::Stop(Stop::Stuck(_)) => Said::Stuck,
+      Decision::Stop(Stop::Unmet(_)) => Said::Needs,
+      Decision::Stop(Stop::Failed(_)) if self.asks_when() => Said::WhenFailed,
+      Decision::Stop(Stop::Failed(_)) if self.state.fixing().is_some() => Said::FixFailed,
+      Decision::Stop(Stop::Rejected { .. }) if self.state.fixing().is_some() => Said::Fix,
+      Decision::Stop(Stop::Failed(_) | Stop::Rejected { .. }) => match gate {
+        Some((_, true)) if *decision != by_review => Said::UserRejected,
+        Some((Check::Verdict { .. }, _)) => Said::ReviewRejected,
+        _ => Said::CheckFailed,
       },
-    })
+    }
   }
 
-  fn next(&self, decision: &Decision) -> Option<String> {
-    let built_in = match decision {
-      Decision::InFlight | Decision::Stop(Stop::Until(_)) => "stop",
-      Decision::Ready(_) => "run saga go",
-      Decision::Stop(Stop::Complete) => return None,
-      Decision::Stop(Stop::Held) => "stop, and wait for the user",
-      Decision::Stop(Stop::Paused) => "tell the user the saga is paused, then stop",
-      Decision::Stop(Stop::Asks) => "show the user the work, then stop",
-      Decision::Stop(Stop::Stuck(_)) => "tell the user why it is stuck, then stop; run saga go once you have their answer",
-      Decision::Stop(Stop::Failed(_)) => return Some(self.written(false).filter(|_| !self.asks_when()).unwrap_or_else(|| String::from("fix what failed, then run saga go"))),
-      Decision::Stop(Stop::Unmet(_)) => "fix what failed, then run saga go",
-      Decision::Stop(Stop::Rejected { .. }) => return Some(self.written(true).unwrap_or_else(|| String::from("fix each finding, then run saga go"))),
-    };
-    Some(String::from(built_in))
+  /// What the step itself says comes next. Only a stop the agent works on has it.
+  fn own_next(&self, said: Said) -> Option<Wording> {
+    match said {
+      Said::CheckFailed | Said::FixFailed => self.written(false),
+      Said::ReviewRejected | Said::Fix | Said::UserRejected => self.written(true),
+      _ => None,
+    }
   }
 
-  fn written(&self, rejected: bool) -> Option<String> {
+  fn written(&self, rejected: bool) -> Option<Wording> {
     let chapter = self.chapter()?;
     let own = self.working()?.texts.next.clone();
     let dirty = chapter.texts.next_dirty.clone();
-    let reviews = matches!(chapter.check, Check::Verdict {}) && !chapter.by_user;
+    let reviews = matches!(chapter.check, Check::Verdict { .. }) && !chapter.by_user;
     match (reviews, self.state.fixing()) {
       (true, None) => dirty,
       (true, Some(_)) => own.or(dirty.filter(|_| rejected)),
@@ -221,12 +216,10 @@ impl Shown<'_> {
   }
 
   fn guide(&self, decision: &Decision) -> anyhow::Result<Guide> {
-    let named = (store::started()?.len() > 1).then(|| String::from(self.name));
-    Ok(Guide {
-      hint: self.hint(decision),
-      next: self.next(decision),
-      named,
-    })
+    let name = shell_quoted(self.name);
+    let go = if store::started()?.len() > 1 { format!("saga go --saga {}", name) } else { String::from("saga go") };
+    let said = self.said(decision);
+    Ok(Guide::of(said, &[("go", &go), ("name", &name)], self.own_next(said).as_ref()))
   }
 
   pub(crate) fn left(&self, seen: &Seen, passes: Vec<String>, wakes: bool) -> anyhow::Result<Block> {
@@ -262,12 +255,8 @@ pub(crate) fn print_answered(name: &str, saga: &Saga, state: &State) -> anyhow::
   Ok(())
 }
 
-pub(crate) fn hint_lines(hint: &str) -> Vec<String> {
-  message::render(&Message::Hint(Guide {
-    hint: String::from(hint),
-    next: None,
-    named: None,
-  }))
+pub(crate) fn hint_lines(said: Said) -> Vec<String> {
+  message::render(&Message::Hint(Guide::of(said, &[("go", "saga go")], None)))
 }
 
 pub(crate) fn print_lines(lines: Vec<String>) {

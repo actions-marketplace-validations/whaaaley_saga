@@ -4,16 +4,18 @@ use super::{Component, Draw, State};
 use crate::columns::{Columns, Widths};
 use crate::components::agent_output::AgentRun;
 use crate::components::agent_sidebar::{Entry, Prepared, SidebarInput, SidebarLog};
+use crate::components::approvals::{ApprovalRow, ApprovalsInput, NoteRow, OpenRow};
 use crate::components::band::BandInput;
 use crate::components::chapter_row::{Drawn, Pick};
 use crate::components::dialog::Close;
 use crate::components::diff;
 use crate::components::diff::Kind;
 use crate::components::fade::Fill;
+use crate::components::field::Field;
 use crate::components::finding;
 use crate::components::issues_sidebar::{IssuesInput, IssuesPane};
 use crate::components::log_view::LogInput;
-use crate::components::loop_page::LoopPage;
+use crate::components::loop_page::LoopHead;
 use crate::components::loops_bar::{LoopTab, LoopsBarInput};
 use crate::components::raw_view::RawPane;
 use crate::components::requests::RequestRow;
@@ -26,18 +28,21 @@ use crate::components::tabs::{SidebarToggle, Tab, TabBarInput, TabState};
 use crate::components::toasts::ToastCard;
 use crate::components::viewer;
 use crate::components::viewer::Viewer;
+use crate::components::window_buttons::{Held, TitleBar};
+use crate::components::window_frame;
 use crate::components::{
-  agent_output, agent_sidebar, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, loop_page, loops_bar, message, pill, raw_view, requests, saga_view, scroll_fade,
+  agent_output, agent_sidebar, approvals, band, chapter_row, close_button, dialog, fade, file_name, header, hold_button, issues_sidebar, log_view, long_text, loop_page, loops_bar, message, pill, raw_view, requests, saga_view, scroll_fade,
   section_heading, shine, shortcuts, sign_off, status_bar, switcher, tabs, toasts,
 };
 use crate::go_to;
 use crate::go_to::Toward;
+use crate::grid::EDGE;
 use crate::icons;
-use crate::icons::{SEARCH_PATH, SMALL_ICON};
+use crate::icons::SEARCH_PATH;
 use crate::issues::{Issue, Listing};
 use crate::list_rows::{LazyList, ListRow};
 use crate::log::{Log, LogList};
-use crate::loops::{LoopRun, Outcome};
+use crate::loops::{AtWork, LoopRun, Outcome};
 use crate::notices::{Heard, RunKey};
 use crate::now::Now;
 use crate::parse::Mark;
@@ -45,11 +50,12 @@ use crate::preview::stress;
 use crate::preview::stress::{Arriving, Sweep};
 use crate::preview::text_field::{TextField, text_field};
 use crate::sign_off::Focus;
-use crate::style::{AMBER, BACKGROUND, BLUE, EDGE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, RED, SURFACE, TEXT};
+use crate::style::{AMBER, BACKGROUND, BLUE, GREEN, LINE, MONO_FAMILY, MUTED, PANEL, SURFACE, TEXT};
 use crate::tabs::{FirstRead, SagaTab, bar_share};
+use crate::title_bar::{CORNER, Frame};
 use crate::toasts::{TOAST_TOP, ToastKind};
 use crate::{animation, columns, issues, keybindings, list_rows, parse, screens, style};
-use gpui::{AnyElement, App, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, div, point, px, rgb};
+use gpui::{AnyElement, App, AppContext, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Rgba, StatefulInteractiveElement, Styled, WindowButton, div, point, px, rgb};
 use lib::local_time::Moment;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -78,6 +84,7 @@ pub(super) fn components() -> Vec<Component> {
   vec![
     component("Window", "Saga view", &["components/saga_view"], saga_views()),
     component("Window", "Tab bar", &["components/tabs", "components/tab_scroll"], tab_bars()),
+    component("Window", "Title bar", &["components/window_buttons", "components/window_frame"], title_bars()),
     component("Window", "Loops bar", &["components/loops_bar"], loops_bars()),
     component("Window", "Loop page", &["components/loop_page"], loop_pages()),
     component("Window", "Log", &["components/log_view"], log_views()),
@@ -98,6 +105,7 @@ pub(super) fn components() -> Vec<Component> {
     component("Sidebars", "Run log", &["components/agent_sidebar"], run_logs()),
     component("Sidebars", "Run log entries", &["components/agent_sidebar", "components/diff_block"], run_log_entries()),
     component("Sidebars", "Issues", &["components/issues_sidebar"], issue_lists()),
+    component("Sidebars", "Approvals above the issues", &["components/approvals", "components/field", "components/issues_sidebar"], approval_lists()),
     component("Over the window", "Sign off dialog", &["components/sign_off", "components/dialog"], sign_off_dialogs()),
     component("Over the window", "Screenshot viewer", &["components/viewer", "picture"], viewers()),
     component("Over the window", "Switcher", &["components/switcher"], switchers()),
@@ -167,8 +175,7 @@ fn columns_in(width: f32, saga: &Saga, cx: &App) -> Columns {
 }
 
 fn saga_band(width: f32, saga: &Saga, scroll: &Scroll, input: BandInput, cx: &App) -> AnyElement {
-  let key = |text: &str| columns::measure(cx, text, 14., FontWeight::NORMAL);
-  band::band_view(input, scroll, columns_in(width, saga, cx), &key).into_any_element()
+  band::band_view(input, scroll, columns_in(width, saga, cx)).into_any_element()
 }
 
 fn band_input(saga: &Saga) -> BandInput<'_> {
@@ -192,17 +199,17 @@ fn listed(saga: &Saga, asking: Option<usize>) -> Vec<ListRow> {
   list_rows::folded(list_rows::saga_rows(&saga.status, asking), &HashSet::new())
 }
 
-fn drawn(rows: &[ListRow], columns: Columns) -> Drawn {
+fn drawn(_rows: &[ListRow], columns: Columns) -> Drawn {
   Drawn {
     buttons: HashMap::new(),
     opens: HashMap::new(),
     pulses: HashMap::new(),
-    chaptered: rows.iter().any(|row| matches!(row, ListRow::Header(_))),
     selected: None,
     columns,
     going: TabState::Running,
     glide: Rc::new(|_: crate::tabs::Row, _: &mut gpui::Window, _: &mut gpui::App| {}),
     fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
+    fold_run: Rc::new(|_: usize, _: &mut gpui::Window, _: &mut gpui::App| {}),
     opened: HashSet::new(),
     open: unopened(),
     pauses: None,
@@ -277,6 +284,7 @@ fn status_line(event: Option<(&str, u64)>, raw: bool) -> AnyElement {
 fn status_line_of(event: Option<&(u64, String)>, raw: bool, (issues, run_log): (bool, Option<bool>)) -> AnyElement {
   let toggle = |open| SidebarToggle { open, on_toggle: Rc::new(|_, _| {}) };
   let input = StatusBarInput {
+    round: [px(0.); 2],
     glance: event.map(|_| String::from("Working on step 12, 2m ago")),
     event,
     note: None,
@@ -444,6 +452,10 @@ fn log_views() -> Vec<State> {
 const CLOSED: (bool, Option<bool>) = (false, Some(false));
 
 fn bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>) -> AnyElement {
+  titled_bar(tabs, shown, None)
+}
+
+fn titled_bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>, title: Option<TitleBar>) -> AnyElement {
   let toggle = |open| SidebarToggle { open, on_toggle: Rc::new(|_, _| {}) };
   let shown = shown.into();
   tabs::tab_bar(TabBarInput {
@@ -453,6 +465,8 @@ fn bar(tabs: Vec<Tab>, shown: impl Into<Option<usize>>) -> AnyElement {
     scroll: gpui::ScrollHandle::new(),
     on_show: Rc::new(|_, _, _| {}),
     on_close: Rc::new(|_, _, _| {}),
+    on_switch: Rc::new(|_, _| {}),
+    title,
   })
 }
 
@@ -485,33 +499,96 @@ fn loops_bars() -> Vec<State> {
 
 fn loop_pages() -> Vec<State> {
   const MINUTE: u64 = 60_000;
-  let drawn = |name, width, narrow| {
-    let list = loop_page::RunsList::new();
+  let drawn = |name, width| {
     let run = |outcome, minutes: u64, text: &str, took: Option<u64>| LoopRun {
+      first: minutes as usize,
+      last: minutes as usize,
+      did: (outcome == Outcome::Passed).then(|| String::from("Pages read: 14, corrected: 3")),
+      sent_back: if outcome == Outcome::Passed { 2 } else { 0 },
       outcome,
       at: 1_766_500_000_000 - minutes * MINUTE,
       text: String::from(text),
       took,
     };
     let runs = [
-      run(Outcome::Running, 2, "Round 15", Some(2 * MINUTE)),
       run(Outcome::Failed, 40, "check failed: exit status: 1, expected 0", Some(4 * MINUTE)),
       run(Outcome::Passed, 90, "Round 13", Some(12 * MINUTE)),
+      run(Outcome::Skipped, 120, "2 rounds skipped, not due", None),
       run(Outcome::Halted, 150, "Round 12", None),
     ];
     state(name, width, Some(400.), move |_, _| {
-      let page = LoopPage {
-        words: String::from("Failed at 8:40 AM"),
-        color: RED,
-        name: String::from("marketing"),
+      let status = parse::parse_status("Marketing\nchapter 15: Round 15\n  passed  43. Collect it\n  active  44. Review it\n  locked  45. Commit it\n");
+      let head = LoopHead {
+        words: String::from("Running for 2m / 1 of 3 passed"),
+        color: MUTED,
+        name: String::from("Marketing"),
         button: None,
-        runs: runs.to_vec(),
-        narrow,
+        facts: vec![("Next run", String::from("set when this one ends")), ("Runs", String::from("every 6 hours")), ("Last good run", String::from("07:10"))],
+        at_work: Some(AtWork {
+          who: "Reviewer",
+          what: String::from("Codex Astra medium"),
+          since: Some(1_766_500_000_000),
+        }),
+        segments: Some(header::segments(&status, false, TabState::Running).into_any_element()),
       };
-      div().size_full().flex().flex_col().child(loop_page::loop_page(page, &list)).into_any_element()
+      let fold: loop_page::FoldRun = std::rc::Rc::new(|_, _, _| {});
+      let past = runs.iter().enumerate().map(|(index, run)| crate::list_rows::PastRun { index, run: run.clone(), open: false });
+      let rows = past.map(|past| loop_page::run_row(&past, false, &fold)).collect::<Vec<_>>();
+      let page = div().size_full().flex().flex_col().child(loop_page::loop_head(head)).child(loop_page::runs_heading());
+      page.children(rows).into_any_element()
     })
   };
-  vec![drawn("Every kind of run", COLUMN, false), drawn("In a small window", 420., true)]
+  vec![drawn("A round under way", COLUMN), drawn("In a small window", 420.)]
+}
+
+fn title_bars() -> Vec<State> {
+  let all = [WindowButton::Minimize, WindowButton::Maximize, WindowButton::Close];
+  let windows = move || Frame {
+    left: Vec::new(),
+    right: all.to_vec(),
+    maximized: false,
+    active: true,
+    native: false,
+    tiling: None,
+  };
+  let row = |frame: &Frame, width: f32, tabs: usize, ringed: Option<WindowButton>| {
+    let title = TitleBar {
+      frame: frame.clone(),
+      width,
+      ringed,
+      held: Held::default(),
+      on_act: Rc::new(|_, _, _| {}),
+    };
+    let states = [TabState::Running, TabState::Complete, TabState::Working, TabState::Waits, TabState::Paused, TabState::Quiet, TabState::Problem, TabState::Bell];
+    let names = ["CSV export", "Faster search", "Dark mode", "Invite emails", "Reports", "Settings", "Import", "Login fix"];
+    titled_bar(names.into_iter().zip(states).take(tabs).map(|(name, state)| tab(name, state)).collect(), 0, Some(title))
+  };
+  let drawn = move |name, width, tabs, frame: Frame| state(name, width, None, move |_, _| row(&frame, width, tabs, None));
+  let left = Frame {
+    left: vec![WindowButton::Close, WindowButton::Minimize, WindowButton::Maximize],
+    right: Vec::new(),
+    ..windows()
+  };
+  let floating = Frame {
+    tiling: Some(gpui::Tiling::default()),
+    ..windows()
+  };
+  vec![
+    drawn("One tab", COLUMN, 1, windows()),
+    drawn("More tabs than fit", COLUMN, 8, windows()),
+    drawn("Maximized", COLUMN, 2, Frame { maximized: true, ..windows() }),
+    drawn("Another window has the focus", COLUMN, 2, Frame { active: false, ..windows() }),
+    state("Close ringed", COLUMN, None, move |_, _| row(&windows(), COLUMN, 2, Some(WindowButton::Close))),
+    drawn("Buttons at the left", COLUMN, 2, left),
+    drawn("At 420, Log without its name", 420., 1, windows()),
+    drawn("At 360, a short tab", 360., 1, windows()),
+    drawn("At 320, the switcher's button", 320., 1, windows()),
+    state("Floating on Linux", COLUMN, Some(240.), move |_, _| {
+      let margins = floating.margins();
+      let shown = div().size_full().rounded(px(CORNER)).bg(rgb(BACKGROUND)).child(row(&floating, COLUMN - f32::from(margins.left + margins.right), 2, None));
+      window_frame::window_frame(Some(&floating), shown, Rc::new(|_, _, _| {}), gpui::size(px(COLUMN), px(240.)))
+    }),
+  ]
 }
 
 fn tab_bars() -> Vec<State> {
@@ -1003,6 +1080,8 @@ impl LongBacklog {
       issues: &self.issues,
       project: Path::new("/"),
       failure: None,
+      approvals: None,
+      width: issues_sidebar::ISSUES_SIDEBAR_WIDTH,
     };
     issues_sidebar::issues_sidebar(input, &mut pane)
   }
@@ -1116,6 +1195,8 @@ fn issue_lists() -> Vec<State> {
         issues: &found,
         project: Path::new(""),
         failure,
+        approvals: None,
+        width: issues_sidebar::ISSUES_SIDEBAR_WIDTH,
       };
       issues_sidebar::issues_sidebar(input, &mut pane.borrow_mut())
     })
@@ -1126,6 +1207,62 @@ fn issue_lists() -> Vec<State> {
     shown("A later read failed, the last backlog kept", found(), UNREAD, 780.),
     shown("The first read failed", Vec::new(), UNREAD, 160.),
     shown("Empty", Vec::new(), None, 160.),
+  ]
+}
+
+fn waiting(asked: &[(&str, &str)], open: Option<usize>) -> Vec<ApprovalRow> {
+  let row = |(index, (title, place)): (usize, &(&str, &str))| ApprovalRow {
+    title: String::from(*title),
+    place: String::from(*place),
+    ringed: false,
+    open: (open == Some(index)).then(|| OpenRow {
+      prompt: Some(String::from("Look at the export button in both pictures.")),
+      detail: Vec::new(),
+      facts: Some(String::from("6 files, +214 -38")),
+      next: Some(String::from("Accept goes on with: Draw the button beside the table's title")),
+      screens: None,
+      buttons: accepting(BLUE),
+    }),
+    on_press: Rc::new(|_, _, _| {}),
+  };
+  asked.iter().enumerate().map(row).collect()
+}
+
+fn approval_lists() -> Vec<State> {
+  const ASKED: [(&str, &str); 3] = [
+    ("The export button looks right", "csv / export / Step 6 / Waiting"),
+    ("The new names read well", "tally / Step 3 / Checking step 5"),
+    ("The totals are the ones on the invoice", "invoices / Step 12 / Waiting"),
+  ];
+  let shown = |name, asked: Vec<(&'static str, &'static str)>, open: Option<usize>, note: bool| {
+    let found = Arc::new(Listing::new(issues::parse(samples::ISSUES).unwrap_or_default()));
+    let (scroll, pane) = (Scroll::new(rgb(LINE)), RefCell::new(IssuesPane::new()));
+    let reason: OnceCell<gpui::Entity<Field>> = OnceCell::new();
+    state(name, issues_sidebar::ISSUES_SIDEBAR_WIDTH, Some(780.), move |_, cx| {
+      let rows = waiting(&asked, open);
+      let reason = reason.get_or_init(|| cx.new(|cx| Field::new("Optional reason", cx))).clone();
+      let note = note.then(|| NoteRow {
+        title: String::from("site sent back for changes"),
+        place: String::from("site / Step 4 / Rejected"),
+        field: reason.into_any_element(),
+        writing: true,
+        buttons: buttons(("Dismiss", "Add note"), BLUE),
+      });
+      let input = IssuesInput {
+        issues: &found,
+        project: Path::new(""),
+        failure: None,
+        approvals: approvals::approvals(ApprovalsInput { note, rows }, &scroll),
+        width: issues_sidebar::ISSUES_SIDEBAR_WIDTH,
+      };
+      issues_sidebar::issues_sidebar(input, &mut pane.borrow_mut())
+    })
+  };
+  vec![
+    shown("Three wait", ASKED.to_vec(), None, false),
+    shown("One is open", ASKED.to_vec(), Some(0), false),
+    shown("A reason after a rejection", ASKED[1..].to_vec(), None, true),
+    shown("More than half the pane holds", ASKED.repeat(5), None, false),
   ]
 }
 
@@ -1405,7 +1542,7 @@ fn close_buttons() -> Vec<State> {
 fn marks() -> Vec<State> {
   let named = |glyph: AnyElement, name: &str| div().flex().items_center().gap_2().child(glyph).child(div().text_color(rgb(MUTED)).child(String::from(name)));
   let gates = state("Gates", COLUMN, None, move |_, _| {
-    let shown = [Mark::Check, Mark::Review, Mark::Build, Mark::User].map(|mark| named(chapter_row::mark_glyph(Some(mark), SMALL_ICON), parse::mark_word(mark)));
+    let shown = [Mark::Check, Mark::Review, Mark::Build, Mark::User].map(|mark| named(chapter_row::mark_glyph(Some(mark)).into_any_element(), parse::mark_word(mark)));
     padded().children(shown).into_any_element()
   });
   let tabs = state("Tab states", COLUMN, None, move |_, _| {
@@ -1446,9 +1583,11 @@ fn text_effects() -> Vec<State> {
   ]
 }
 
-pub(crate) const COLORS: [(&str, u32, &str); 18] = [
+pub(crate) const COLORS: [(&str, u32, &str); 20] = [
   ("BACKGROUND", style::BACKGROUND, "the window and its dialogs"),
   ("PANEL", style::PANEL, "sidebars, band and status bar"),
+  ("GRIP", style::GRIP, "the dots that drag the window"),
+  ("GRIP_LIT", style::GRIP_LIT, "those dots under the pointer"),
   ("LINE", style::LINE, "borders, thumbs and a quiet button"),
   ("LIT", style::LIT, "a selected step, a toast under the pointer"),
   ("MUTED", style::MUTED, "labels and locked steps"),

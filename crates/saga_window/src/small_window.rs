@@ -3,7 +3,7 @@ use crate::go_to::placement;
 use crate::list_rows::ListRow;
 use crate::parse::{Run, View};
 use crate::tabs::{FirstRead, Launching, Lifecycle, Row};
-use crate::{Project, SagaWindow, fixtures, parse, sign_off};
+use crate::{Project, SagaWindow, fixtures, loop_window, parse, sign_off};
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualContext, VisualTestContext, px, size};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -39,7 +39,7 @@ fn shown(view: View, width: f32, cx: &mut TestAppContext) -> &mut VisualTestCont
   opened(view, width, cx).1
 }
 
-fn opened(view: View, width: f32, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
+pub(crate) fn opened(view: View, width: f32, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
   let asks = matches!(&view, View::Saga { state: Lifecycle::User, .. }).then(fixtures::review_sign_off);
   let sign_off = asks.or_else(|| sign_off::sign_off("plan", &view, &[]));
   let (opened, cx) = cx.add_window_view(|_, cx| {
@@ -88,8 +88,8 @@ fn a_step_in_a_small_window_takes_most_of_its_width(cx: &mut TestAppContext) {
   for width in [420., 640.] {
     let cx = shown(waiting(), width, cx);
 
-    let text = drawn(cx, "step-text-2").size.width;
-    assert!(text >= px(width * 0.7), "{text:?} of {width}");
+    let text = drawn(cx, "step-text-2");
+    assert_eq!((text.left(), text.right()), (px(88.), px(width - 40.)));
   }
 }
 
@@ -190,7 +190,7 @@ fn nothing_in_a_saga_s_body_moves_but_while_saga_runs_its_gate(cx: &mut TestAppC
     let (opened, cx) = opened(fixing(heading), width, cx);
     let count = |cx: &mut VisualTestContext| opened.read_with(cx, |opened, cx| crate::components::moving::kept(&opened.parts.as_ref().unwrap().body.read(cx).marks));
     let quiet = count(cx);
-    let at = crate::epoch_millis();
+    let at = crate::loops::epoch_millis();
     opened.update(cx, |opened, cx| {
       opened.workers.insert(fixtures::tab("/p", "plan"), crate::glance::Worked { at, until: at + 900_000 });
       cx.notify();
@@ -328,7 +328,7 @@ fn a_long_step_in_a_wider_window_leaves_the_check_and_the_next_action_in_view(cx
   cx.run_until_parked();
 
   let next = drawn(cx, "band-next");
-  assert!(next.bottom() <= px(600. - crate::style::FOOT_HEIGHT), "{next:?}");
+  assert!(next.bottom() <= px(600. - crate::grid::SLIM_BAR), "{next:?}");
 }
 
 #[gpui::test]
@@ -376,7 +376,7 @@ fn a_long_saga_name_in_a_small_window_leaves_its_state_whole(cx: &mut TestAppCon
     let cx = shown(waiting(), width, cx);
 
     let (title, state) = (drawn(cx, "title"), drawn(cx, "state"));
-    assert!(title.right() <= state.left(), "{title:?} runs into {state:?}");
+    assert!(title.right() <= state.left() || title.bottom() <= state.top(), "{title:?} runs into {state:?}");
     assert!(state.right() <= px(width - 12.), "{state:?} leaves the window");
   }
 }
@@ -398,7 +398,7 @@ fn a_wide_window_keeps_its_columns(cx: &mut TestAppContext) {
 
   let bounds = ["step-text-2", "band-step", "band-stop"].map(|selector| drawn(cx, selector));
   let columns = bounds.map(|bounds| (f32::from(bounds.left()), f32::from(bounds.size.width), f32::from(bounds.size.height)));
-  assert_eq!(columns, [(93., 1048., 96.), (174., 967., 96.), (174., 1094., 24.)]);
+  assert_eq!(columns, [(88., 1057., 96.), (232., 913., 96.), (232., 1036., 24.)]);
 }
 
 fn asks_for_a_frame(cx: &mut VisualTestContext) -> bool {
@@ -741,7 +741,7 @@ fn the_two_bars_cross_the_window_with_the_sidebars_between_them(cx: &mut TestApp
   assert_eq!((foot.left(), foot.right(), foot.bottom()), (px(0.), px(1600.), px(1000.)));
   for sidebar in ["issues-sidebar", "run-log"] {
     let sidebar = drawn(cx, sidebar);
-    assert_eq!((sidebar.top(), sidebar.bottom()), (px(crate::style::TOP_BAR_HEIGHT), foot.top()));
+    assert_eq!((sidebar.top(), sidebar.bottom()), (px(crate::grid::BAR), foot.top()));
   }
 }
 
@@ -750,7 +750,7 @@ fn a_sidebar_s_button_opens_and_closes_it_and_moves_nothing_in_the_bars(cx: &mut
   let cx = with_both_sidebars(1600., "Step 1 passed: Write it", cx);
   let places = |cx: &mut VisualTestContext| ["log-button", "tab-0", "issues-toggle", "raw-toggle", "sidebar-toggle"].map(|part| drawn(cx, part));
   let open = places(cx);
-  assert!(open[2].left() == px(6.) && open[4].right() == px(1594.), "{open:?}");
+  assert!(open[2].left() == px(4.) && open[4].right() == px(1596.), "{open:?}");
 
   for (button, sidebar) in [("issues-toggle", "issues-sidebar"), ("sidebar-toggle", "run-log")] {
     click(cx, button);
@@ -784,4 +784,39 @@ fn a_long_event_in_a_small_window_leaves_its_time_and_the_buttons_whole(cx: &mut
     edge = part.right();
   }
   assert!(edge <= px(420.), "{edge:?}");
+}
+
+#[gpui::test]
+fn the_window_tells_the_desktop_which_saga_it_shows(cx: &mut TestAppContext) {
+  let (window, cx) = opened(rejected(), 900., cx);
+  let shown = window.read_with(cx, |window, _| window.saga_name(&window.tabs.tabs[0].clone()));
+  assert_eq!(cx.window_title(), Some(format!("{shown} - Saga")));
+
+  show(cx, |window| window.on_log = true);
+  settle(cx);
+
+  assert_eq!(cx.window_title().as_deref(), Some("Saga"));
+
+  let at = crate::log_window::MORNING;
+  let reads = vec![
+    loop_window::titled("bread", "Bread"),
+    loop_window::tabbed("csv"),
+    loop_window::titled("tea", "Tea"),
+    loop_window::waiting("orders", "Orders", at),
+  ];
+  let (_, cx) = loop_window::window_of(900., reads, cx);
+  let titles = ["tab-0", "tab-2", "loop-field-0", "tab-1", "tab-0"].map(|pressed| {
+    click(cx, pressed);
+    cx.window_title().unwrap()
+  });
+  assert_eq!(titles, ["Bread - Saga", "Tea - Saga", "Orders - Saga", "Saga - Saga", "Bread - Saga"]);
+}
+
+#[gpui::test]
+fn a_saga_called_saga_has_a_title_of_its_own_and_not_the_log_s(cx: &mut TestAppContext) {
+  let (_, cx) = loop_window::window_of(900., vec![loop_window::tabbed("csv")], cx);
+  let log = cx.window_title();
+  click(cx, "tab-0");
+
+  assert_eq!([log, cx.window_title()], ["Saga", "Saga - Saga"].map(|title| Some(String::from(title))));
 }

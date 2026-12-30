@@ -28,7 +28,7 @@ pub fn toast(card: ToastCard, on_dismiss: &Dismissed, on_jump: &Dismissed) -> St
   let title = div().flex_1().min_w_0().font_weight(gpui::FontWeight::SEMIBOLD).text_size(px(14.)).line_height(px(14. * LINE_RATIO));
   let title = title.text_color(rgb(TEXT)).child(card.title);
   let icon = icons::icon(card.icon, BIG_ICON).flex_none().text_color(rgb(card.color));
-  let head = div().flex().items_center().gap_2().child(icon).child(title).child(close);
+  let head = div().flex().items_center().gap_4().child(icon).child(title).child(close);
   let body = div().text_size(px(13.)).line_height(px(13. * LINE_RATIO)).text_color(rgb(MUTED)).child(card.body);
   let mut toast = div().id(("toast", id as usize)).occlude().flex().flex_col().py_3().px_4().rounded(px(6.)).bg(rgb(SURFACE));
   if card.jumps {

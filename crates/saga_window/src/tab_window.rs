@@ -454,7 +454,7 @@ fn the_x_stands_at_the_right_edge_of_every_tab(cx: &mut TestAppContext) {
     for index in 0..3 {
       let [tab, icon, words, close] = ["tab", "tab-icon", "tab-words", "close"].map(|part| drawn(cx, &format!("{part}-{index}")));
       let gaps = (icon.left() - tab.left(), tab.right() - close.right(), close.left() - words.right());
-      assert_eq!(gaps, (px(6.), px(6.), px(8.)), "tab {index} while tab {shown} is shown: {tab:?}");
+      assert_eq!(gaps, (px(8.), px(4.), px(8.)), "tab {index} while tab {shown} is shown: {tab:?}");
     }
   }
 }

@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const PROMPTS: &str = include_str!("../../../library/prompts.toml");
+
 static NEXT_PROJECT: AtomicUsize = AtomicUsize::new(0);
 
 // The round cap each test project's saga config sets: the failing advance that brings a step's count to it holds the step.
@@ -125,6 +127,7 @@ impl Project {
     fs::create_dir_all(root.join("sagas")).unwrap();
     let project = Project { root };
     project.write("quoted.txt", "a quoted line\n");
+    project.write("config-home/saga/prompts.toml", PROMPTS);
     project.write_reviewer();
     project.write_config("{ \"saga\": { \"hooks\": { \"read\": \"sh scripts/review\" }, \"round_cap\": 5 } }");
     project
@@ -4404,7 +4407,7 @@ on_dirty = "steps"
   }
 
   #[test]
-  fn several_started_sagas_name_theirs_in_every_written_command() {
+  fn a_written_text_names_its_saga_where_it_has_the_place() {
     let project = Project::new();
     project.write(
       "sagas/one.toml",
@@ -4414,7 +4417,7 @@ name = "One"
 [[step]]
 prompt = "Write it"
 check = { gate = "file_exists", path = "a.txt" }
-next = "have it run saga go, then saga go again"
+next = "have it run {go}, then {go} again"
 "#,
     );
     project.write("sagas/two.toml", "version = 1\nname = \"Two\"\n\n[[step]]\nprompt = \"Write it\"\ncheck = { gate = \"file_exists\", path = \"b.txt\" }\n");
@@ -4428,7 +4431,7 @@ next = "have it run saga go, then saga go again"
   }
 
   #[test]
-  fn a_written_command_already_naming_its_saga_is_left_as_written() {
+  fn a_written_text_is_printed_as_it_stands() {
     let project = Project::new();
     project.write(
       "sagas/one.toml",
@@ -4438,7 +4441,7 @@ name = "One"
 [[step]]
 prompt = "Write it"
 check = { gate = "file_exists", path = "a.txt" }
-next = "have it run saga go --saga one, then saga go"
+next = "have it run saga go --saga one, then saga go in {folder}"
 "#,
     );
     project.write("sagas/two.toml", "version = 1\nname = \"Two\"\n\n[[step]]\nprompt = \"Write it\"\ncheck = { gate = \"file_exists\", path = \"b.txt\" }\n");
@@ -4447,7 +4450,7 @@ next = "have it run saga go --saga one, then saga go"
 
     let run = project.advance(&["--saga", "one"]);
 
-    let expected = "\nnext: have it run saga go --saga one, then saga go --saga one\n";
+    let expected = "\nnext: have it run saga go --saga one, then saga go in {folder}\n";
     assert!(run.text.ends_with(expected), "{}", run.text);
   }
 
@@ -8847,7 +8850,7 @@ mod lint {
   fn an_empty_prompt_and_an_include_with_a_next_text_are_refused() {
     let refused = [
       ("prompt = \"  \"\ncheck = { gate = \"file_exists\", path = \"a\" }", "the prompt of step entry 1 in sagas/one.toml is empty"),
-      ("saga = \"write\"\nnext = \"go on\"", "step 1 of sagas/one.toml includes a saga, so it takes no on_dirty or next text"),
+      ("saga = \"write\"\nnext = \"go on\"", "step 1 of sagas/one.toml includes a saga, so it takes no on_dirty, next text or brief"),
     ];
     for (step, said) in refused {
       let project = Project::new();
@@ -10783,8 +10786,9 @@ mod settled_decisions {
     project.advance(&[]);
 
     let brief = project.read(".brief");
-    let decisions = "Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:\n60. No upgrade paths\n";
+    let decisions = "Settled decisions the work follows:\n60. No upgrade paths\n";
     assert!(brief.contains(decisions), "{}", brief);
+    assert!(!brief.contains("PLAN.md"), "{}", brief);
   }
 
   #[test]
@@ -14714,7 +14718,7 @@ mod config_search {
       format!("[saga]\nhooks.read = \"sh {}\"\nhooks.issues = \"sh scripts/review\"\n", shared.join("scripts/review").display()),
     )
     .unwrap();
-    fs::create_dir_all(project.root.join("config-home")).unwrap();
+    fs::remove_dir_all(project.root.join("config-home/saga")).unwrap();
     std::os::unix::fs::symlink(&shared, project.root.join("config-home/saga")).unwrap();
 
     let run = project.saga(&["status", "--features"]);
@@ -15976,7 +15980,9 @@ mod editing {
         let args = if command == "lint" { vec!["lint", "plan"] } else { vec![command] };
         let run = project.saga(&args);
         assert_eq!(run.code, 2, "{command}: {}", run.text);
-        assert!(run.text.contains("plan.toml is shared by every project: copy it into this project to edit it"), "{command}: {}", run.text);
+        let said = " by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, copy the file to .saga/sagas/plan.toml and run saga go --saga plan";
+        let refusals: Vec<&str> = run.text.lines().filter_map(|line| line.split_once("plan.toml is shared")).map(|(_, rest)| rest).collect();
+        assert_eq!(refusals, [said], "{command}: {}", run.text);
       }
       project.write(path, &text);
       assert_eq!(project.saga(&["status"]).code, 1);
@@ -15997,6 +16003,382 @@ mod editing {
 
       assert!(taken.text.starts_with("took the edited saga\nPlan: stopped at step 1 of 2, for the agent\n"), "{}", taken.text);
       assert_eq!(project.read(path), edited);
+    }
+  }
+
+  mod moving_to_the_projects_copy {
+    use super::*;
+
+    const SHARED: &str = "config-home/saga/sagas/plan.toml";
+    const COPY: &str = ".saga/sagas/plan.toml";
+    const MOVED: &str = "took the edited saga\n  goes on from .saga/sagas/plan.toml\n";
+
+    fn entries() -> Vec<String> {
+      vec![entry("First", "a"), signed("Second"), entry("Third", "c"), entry("Fourth", "d")]
+    }
+
+    fn text(entries: &[String]) -> String {
+      format!("{HEAD}{}", entries.concat())
+    }
+
+    fn with(place: usize, added: &str) -> String {
+      let mut entries = entries();
+      entries.insert(place, String::from(added));
+      text(&entries)
+    }
+
+    // A run at its second entry, with the first one passed.
+    fn at_the_second(path: &str) -> Project {
+      let project = Project::new();
+      project.write(path, &text(&entries()));
+      project.write("a", "");
+      assert_eq!(project.saga(&["start", "plan"]).code, 0);
+      project.saga(&["go"]);
+      assert!(listing(&project).contains("  active  2. "), "{}", listing(&project));
+      project
+    }
+
+    fn beside_dates_and_ids(project: &Project) -> String {
+      let differs = |line: &&str| ["began ", "asks "].iter().any(|start| line.trim_start().starts_with(start));
+      listing(project).lines().filter(|line| !differs(line)).map(|line| format!("{line}\n")).collect()
+    }
+
+    fn reject(project: &Project) {
+      let run = project.saga(&["reject", "--id", &project.request("sign-off", "").id, "too short"]);
+      assert!(run.code < 2, "{}", run.text);
+    }
+
+    fn pause_after_the_third(project: &Project) {
+      let run = project.saga(&["stop", "--after", "3"]);
+      assert_eq!(run.code, 0, "{}", run.text);
+    }
+
+    fn refused(added: &str, place: usize, reason: &str) {
+      let project = at_the_second(SHARED);
+      let state = project.read(".saga/state/plan.toml");
+      let copy = with(place, added);
+      project.write(COPY, &copy);
+
+      let run = project.saga(&["go"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains(reason), "{}", run.text);
+      assert_eq!(project.read(".saga/state/plan.toml"), state);
+      assert_eq!(project.read(COPY), copy);
+      project.write(COPY, &with(2, added));
+      let run = project.saga(&["go"]);
+      assert!(run.text.starts_with(MOVED), "{}", run.text);
+    }
+
+    #[test]
+    fn the_run_goes_on_from_the_copy_with_what_passed() {
+      let project = at_the_second(SHARED);
+      let edited = with(4, &entry("Fifth", "e"));
+      project.write(SHARED, &edited);
+      project.write(COPY, &edited);
+
+      let run = project.saga(&["go"]);
+
+      assert!(run.text.starts_with(&format!("{MOVED}Plan: stopped at step 2 of 5, for the user\n")), "{}", run.text);
+      assert_eq!(project.read(SHARED), edited);
+      assert!(listing(&project).contains("  passed  1. "), "{}", listing(&project));
+      assert!(!project.saga(&["go"]).text.contains("took the edited saga"));
+    }
+
+    #[test]
+    fn a_copy_moves_the_run_while_the_shared_saga_is_as_it_was() {
+      let project = at_the_second(SHARED);
+      project.write("sagas/plan.toml", &with(2, &entry("Between", "e")));
+
+      let run = project.saga(&["go"]);
+
+      assert!(run.text.starts_with("took the edited saga\n  goes on from sagas/plan.toml\nPlan: stopped at step 2 of 5, for the user\n"), "{}", run.text);
+      assert_eq!(project.read(SHARED), text(&entries()));
+    }
+
+    #[test]
+    fn the_copy_takes_edits_like_any_saga_of_the_project() {
+      let project = at_the_second(SHARED);
+      project.write(COPY, &text(&entries()));
+      project.saga(&["go"]);
+      project.write(COPY, &project.read(COPY).replace("label = \"First\"", "label = \"Renamed\""));
+      project.write(SHARED, "no saga any more");
+
+      let run = project.saga(&["go"]);
+
+      assert!(run.text.starts_with("took the edited saga\nPlan: stopped at step 2 of 4"), "{}", run.text);
+      assert!(listing(&project).contains("Renamed"), "{}", listing(&project));
+    }
+
+    #[test]
+    fn a_moved_run_stands_where_one_of_the_project_would() {
+      let nothing: fn(&Project) = |_| ();
+      for (what, before) in [("a waiting question", nothing), ("a rejection", reject), ("a pause point", pause_after_the_third)] {
+        let [own, moved] = [("sagas/plan.toml", "sagas/plan.toml"), (SHARED, COPY)].map(|(path, copy)| {
+          let project = at_the_second(path);
+          before(&project);
+          let added = entry("Between", "e");
+          let edited = if path == copy {
+            project.read(path).replacen("\n[[step]]\nlabel = \"Third\"", &format!("{added}\n[[step]]\nlabel = \"Third\""), 1)
+          } else {
+            with(2, &added)
+          };
+          assert!(edited.contains("Between"), "{edited}");
+          project.write(copy, &edited);
+          project.saga(&["go"]);
+          beside_dates_and_ids(&project)
+        });
+
+        assert_eq!(moved, own, "{what}");
+      }
+    }
+
+    #[test]
+    fn a_question_that_waits_is_asked_once_and_can_be_accepted_after_the_move() {
+      let project = at_the_second(SHARED);
+      let asked = project.request("sign-off", "").id;
+      project.write(COPY, &with(2, &entry("Between", "e")));
+
+      let moved = project.saga(&["go"]);
+
+      assert!(moved.text.starts_with(MOVED), "{}", moved.text);
+      let open: Vec<String> = project.requests().into_iter().map(|request| request.id).collect();
+      assert_eq!(open, std::slice::from_ref(&asked));
+      let run = project.saga(&["accept", "--id", &asked]);
+      assert!(run.text.contains("passed step 2"), "{}", run.text);
+      assert_eq!(project.saga(&["accept", "--id", &asked]).code, 2);
+    }
+
+    #[test]
+    fn an_accept_right_after_the_copy_moves_the_run_too() {
+      let project = at_the_second(SHARED);
+      project.write(COPY, &with(2, &entry("Between", "e")));
+
+      let run = project.saga(&["accept", "--id", &project.request("sign-off", "").id]);
+
+      assert!(run.text.starts_with(MOVED), "{}", run.text);
+      assert!(run.text.contains("passed step 2"), "{}", run.text);
+      let steps = listing(&project);
+      assert!(steps.contains("  passed  2. Show Second\n"), "{steps}");
+      assert!(steps.contains("  active  3. Write e\n"), "{steps}");
+    }
+
+    #[test]
+    fn a_reject_after_the_copy_moves_the_run_and_takes_its_reason_later() {
+      let project = at_the_second(SHARED);
+      let asked = project.request("sign-off", "").id;
+      project.write(COPY, &with(2, &entry("Between", "e")));
+
+      let rejected = project.saga(&["reject", "--id", &asked, "--no-reason"]);
+      let noted = project.saga(&["reject", "--id", &asked, "--note", "the title is wrong"]);
+
+      assert!(rejected.text.starts_with(MOVED), "{}", rejected.text);
+      assert_eq!(noted.code, 0, "{}", noted.text);
+    }
+
+    #[test]
+    fn a_copy_waits_while_a_check_of_the_run_goes_on() {
+      let slow = "{ gate = \"command_succeed\", run = \"touch checking; i=0; while [ -d .saga ] && [ ! -f go ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\" }";
+      let whole = format!("{HEAD}\n[[step]]\nlabel = \"First\"\nprompt = \"Wait\"\ncheck = {slow}\n{}", signed("Second"));
+      let project = Project::new();
+      project.write(SHARED, &whole);
+      assert_eq!(project.saga(&["start", "plan"]).code, 0);
+      let checking = project.spawn(&["go"]);
+      assert!(wait_until(|| project.root.join("checking").exists()));
+      let copy = format!("{whole}{}", entry("Third", "c"));
+      project.write(COPY, &copy);
+      let state = project.read(".saga/state/plan.toml");
+
+      let second = project.spawn(&["go"]);
+      std::thread::sleep(std::time::Duration::from_millis(500));
+      let during = (project.read(COPY), project.read(".saga/state/plan.toml"));
+      project.write("go", "");
+      checking.wait_with_output().unwrap();
+      second.wait_with_output().unwrap();
+
+      assert_eq!(during, (copy, state));
+      project.saga(&["go"]);
+      let steps = listing(&project);
+      assert!(steps.contains("  passed  1. Wait\n"), "{steps}");
+      assert!(steps.contains("  locked  3. Write c\n"), "{steps}");
+    }
+
+    #[test]
+    fn the_run_of_another_project_stays_on_the_shared_saga() {
+      let first = at_the_second(SHARED);
+      let second = Project::new();
+      let beside = |args: &[&str]| {
+        let config = first.root.join("config-home");
+        Run::from(second.command(args).env("XDG_STATE_HOME", first.state_home()).env("XDG_CONFIG_HOME", config).output().unwrap())
+      };
+      assert_eq!(beside(&["start", "plan"]).code, 0);
+      let (state, steps) = (second.read(".saga/state/plan.toml"), beside(&["status", "--steps"]).text);
+      assert!(steps.contains("  active  1. Write a\n"), "{steps}");
+      first.write(COPY, &with(2, &entry("Between", "e")));
+
+      let moved = first.saga(&["go"]);
+
+      assert!(moved.text.starts_with(MOVED), "{}", moved.text);
+      assert_eq!(second.read(".saga/state/plan.toml"), state);
+      assert_eq!(beside(&["status", "--steps"]).text, steps);
+      second.write("a", "");
+      let gone = beside(&["go"]);
+      assert!(gone.text.contains("Plan: stopped at step 2 of 4, for the user\n"), "{}", gone.text);
+      assert_eq!(first.read(SHARED), text(&entries()));
+    }
+
+    #[test]
+    fn work_put_above_what_passed_is_refused() {
+      let reason = ".saga/sagas/plan.toml has New as entry 1, where First has begun: keep what has begun in its place, and put new work after it";
+      refused(&entry("New", "e"), 0, reason);
+    }
+
+    #[test]
+    fn work_put_above_the_entry_being_worked_is_refused() {
+      let reason = ".saga/sagas/plan.toml has New as entry 2, where Second has begun: keep what has begun in its place, and put new work after it";
+      refused(&entry("New", "e"), 1, reason);
+    }
+
+    #[test]
+    fn a_copy_that_ends_above_what_has_begun_is_refused() {
+      let project = at_the_second(SHARED);
+      project.write(COPY, &text(&entries()[..1]));
+
+      let run = project.saga(&["go"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains(".saga/sagas/plan.toml has nothing as entry 2, where Second has begun: "), "{}", run.text);
+    }
+
+    #[test]
+    fn a_copy_with_ids_of_its_own_keeps_them() {
+      let project = at_the_second(SHARED);
+      let copy: String = ["one", "two", "three", "four"].iter().zip(entries()).map(|(id, entry)| format!("{entry}id = \"{id}\"\n")).collect();
+      project.write(COPY, &format!("{HEAD}{copy}"));
+
+      let run = project.saga(&["go"]);
+
+      assert!(run.text.starts_with(&format!("{MOVED}Plan: stopped at step 2 of 4, for the user\n")), "{}", run.text);
+      assert_eq!(project.read(COPY), format!("{HEAD}{copy}"));
+      assert!(listing(&project).contains("  passed  1. "), "{}", listing(&project));
+    }
+
+    #[test]
+    fn a_copy_in_both_folders_is_refused_until_one_is_gone() {
+      let project = at_the_second(SHARED);
+      project.write(COPY, &text(&entries()));
+      project.write("sagas/plan.toml", &text(&entries()));
+
+      let both = project.saga(&["go"]);
+      fs::remove_file(project.root.join("sagas/plan.toml")).unwrap();
+      let one = project.saga(&["go"]);
+
+      assert_eq!(both.code, 2, "{}", both.text);
+      assert!(both.text.contains("plan is in both sagas/ and .saga/sagas/: rename one"), "{}", both.text);
+      assert!(one.text.starts_with(MOVED), "{}", one.text);
+    }
+
+    #[test]
+    fn a_copy_takes_the_place_of_a_shared_saga_that_is_gone() {
+      let project = at_the_second(SHARED);
+      fs::remove_file(project.root.join(SHARED)).unwrap();
+
+      let gone = project.saga(&["go"]);
+      project.write(COPY, &text(&entries()));
+      let moved = project.saga(&["go"]);
+
+      assert_eq!(gone.code, 2, "{}", gone.text);
+      assert!(gone.text.contains("cannot read ") && gone.text.contains(SHARED), "{}", gone.text);
+      assert!(moved.text.starts_with(MOVED), "{}", moved.text);
+    }
+
+    #[test]
+    fn work_put_above_a_passed_entry_with_an_id_of_its_own_is_refused() {
+      let project = Project::new();
+      let [first, third] = [("First", "a", "first"), ("Third", "c", "third")].map(|(label, file, id)| format!("{}id = \"{id}\"\n", entry(label, file)));
+      project.write(SHARED, &text(&[first.clone(), third.clone()]));
+      project.write("a", "");
+      assert_eq!(project.saga(&["start", "plan"]).code, 0);
+      project.saga(&["go"]);
+      let state = project.read(".saga/state/plan.toml");
+      let copy = text(&[entry("New", "e"), first, third]);
+      project.write(COPY, &copy);
+
+      let run = project.saga(&["go"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains("entry first has begun, so c1 cannot go before it: put c1 after it"), "{}", run.text);
+      assert_eq!((project.read(COPY), project.read(".saga/state/plan.toml")), (copy, state));
+    }
+
+    #[test]
+    fn a_copy_without_the_id_of_what_has_begun_is_refused() {
+      let project = Project::new();
+      project.write(SHARED, &text(&[format!("{}id = \"first\"\n", entry("First", "a"))]));
+      project.write("a", "");
+      assert_eq!(project.saga(&["start", "plan"]).code, 0);
+      project.saga(&["go"]);
+      let state = project.read(".saga/state/plan.toml");
+      let copy = text(&[entry("New", "e"), entry("First", "a")]);
+      project.write(COPY, &copy);
+
+      let run = project.saga(&["go"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains(".saga/sagas/plan.toml has no entry with the id first, under which First has begun: keep that id"), "{}", run.text);
+      assert_eq!((project.read(COPY), project.read(".saga/state/plan.toml")), (copy, state));
+    }
+
+    #[test]
+    fn a_start_of_the_copy_by_another_spelling_of_its_path_says_how_its_run_moves() {
+      let project = at_the_second(SHARED);
+      project.write(COPY, &text(&entries()));
+
+      let run = project.saga(&["start", "./.saga/sagas/plan.toml"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains("run saga go --saga plan to go on from ./.saga/sagas/plan.toml, or start with --force"), "{}", run.text);
+    }
+
+    #[test]
+    fn an_exact_copy_with_ids_takes_the_run_over() {
+      let project = Project::new();
+      let whole = text(&[format!("{}id = \"first\"\n", entry("First", "a")), format!("{}id = \"third\"\n", entry("Third", "c"))]);
+      project.write(SHARED, &whole);
+      project.write("a", "");
+      assert_eq!(project.saga(&["start", "plan"]).code, 0);
+      project.saga(&["go"]);
+      project.write(COPY, &whole);
+
+      let run = project.saga(&["go"]);
+
+      assert!(run.text.starts_with(&format!("{MOVED}Plan: stopped at step 2 of 2, for the agent\n")), "{}", run.text);
+      project.write(SHARED, "no saga any more");
+      assert!(listing(&project).contains("  passed  1. Write a\n"), "{}", listing(&project));
+      assert!(!project.saga(&["go"]).text.contains("took the edited saga"));
+    }
+
+    #[test]
+    fn a_start_of_a_copy_elsewhere_names_no_go_that_would_not_take_it() {
+      let project = at_the_second(SHARED);
+      project.write("drafts/plan.toml", &text(&entries()));
+
+      let run = project.saga(&["start", "drafts/plan.toml"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains("; end it or start with --force"), "{}", run.text);
+      assert!(!run.text.contains("saga go --saga plan"), "{}", run.text);
+    }
+
+    #[test]
+    fn a_start_of_the_copy_says_how_its_run_moves() {
+      let project = at_the_second(SHARED);
+      project.write(COPY, &text(&entries()));
+
+      let run = project.saga(&["start", "plan"]);
+
+      assert_eq!(run.code, 2, "{}", run.text);
+      assert!(run.text.contains("plan is not complete: run saga go --saga plan to go on from .saga/sagas/plan.toml, or start with --force"), "{}", run.text);
     }
   }
 
@@ -16835,7 +17217,7 @@ mod changes_under_review {
     let run = project.review("approve");
 
     assert_eq!(run.code, 0, "{}", run.text);
-    assert!(project.read(".brief").contains("Find what this step changed in the working tree yourself"));
+    assert!(project.read(".brief").contains("Read what changed in the working tree: "));
     assert!(!project.root.join(".saga/review/reviews").exists());
   }
 

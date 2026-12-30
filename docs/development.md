@@ -62,13 +62,13 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/saga/src/requests/` | the user's requests and the saga's hash |
 | `crates/saga/src/gates/` | the gates: command checks, reviews, builds and outcomes |
 | `crates/saga/src/state/` | the state: its types, its store, progression through the steps, the runner record and the history log |
-| `crates/saga/src/output/` | what commands print: the step, its hints and warnings |
+| `crates/saga/src/output/` | what commands print, and in `wording.rs` the one way from `prompts.toml` to an agent |
 | `crates/saga_window/src/` | the window, built as `saga-window`, with its reusable pieces in `crates/saga_window/src/components/` |
 | `crates/saga_window/src/preview/` | the window preview, built as `saga-window-preview` from `window_preview.rs`: its component list, each component's states, and the made-up sagas they draw |
 | `crates/saga_format/src/` | the facts both binaries read about files on disk: the project registry's path and the saga format version |
 | `crates/lib/src/` | the parts that know nothing of saga, as [the architecture](architecture.md#code-that-knows-nothing-of-saga) lists |
 | `assets/` | the window's bundled files: the Inter and JetBrains Mono fonts in `fonts/`, and Phosphor's icons in `icons/`, some moved by a fraction of a pixel to draw sharp, beside the spinner |
-| `crates/saga_window/assets/sounds/` | the window's sounds |
+| `crates/saga_window/assets/` | the window's sounds in `sounds/`, [the app icon](window.md#the-app-icon) at each size in `app-icon/`, and what puts it into a launcher in `launcher/` |
 | `library/` | the starter set of chapters and scripts a user copies, as [The starter set](sagas.md#the-starter-set) states, which saga itself never reads |
 | `scripts/` | `check`, the format, lint and test gate; `ci/`, what CI runs; and `dev/`, tools for working on saga, such as `dev/sounds`, which writes the window's sounds with sox |
 | `crates/saga/benches/compare.rs` | [the comparison](#the-comparison) with other runners |
@@ -91,6 +91,14 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `scripts/check cov` | runs every test with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), and lists each changed line no test runs |
 
 `scripts/check test` ends with `scripts/dev/starter`, which copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
+
+One test calls real models, so no check runs it. Run it after a change to the reviewer's brief or to how saga asks again. It names each read hook to try on a line of its own, best with less capable models, and says how often the first answer was complete, and how often asking again completed one that wasn't:
+
+```sh
+SAGA_REAL_REVIEWERS='<read hook>' cargo test -p saga --test real_reviewers -- --ignored --nocapture
+```
+
+`SAGA_REAL_RUNS` sets how often it asks each reviewer, 5 when unset.
 
 ### In CI
 
@@ -125,9 +133,10 @@ The version:
 The archives:
 
 - `scripts/ci/archive.sh` builds the Linux one in a Debian 12 container, so it runs wherever glibc is 2.36 or newer. It then starts both programs with `--version` in a clean Debian 12 and a clean Debian stable container, each holding only the libraries Install names, and fails before anything is uploaded when either does not start or prints another version.
-- `scripts/ci/build-archive.sh` builds the Mac one on the runner itself.
+- `scripts/ci/build-archive.sh` builds the Mac one on the runner itself. `scripts/ci/pack.sh` packs both, and `scripts/ci/pack-windows.sh` the Windows one.
   Rust signs a program for an Apple processor as it links it, and `curl` does not mark what it downloads as coming from the internet, so a Mac starts both programs as they are.
-- The Windows one holds `saga-window.exe` beside the license files.
+- The Linux one also holds the launcher entry and the icons, in `applications/` and `icons/`, as `~/.local/share` lays them out.
+- The Windows one holds `saga-window.exe` and `install-shortcut.ps1` beside the license files.
   Each archive carries four: saga's own, the two fonts' and the icons'.
 - Each archive job keeps its `target` folder for the next release, so it compiles only what changed. A new Rust compiler starts it from nothing.
 

@@ -21,7 +21,7 @@ pub(crate) fn issues() -> anyhow::Result<i32> {
     println!("issues off");
     return Ok(0);
   }
-  let printed = hook::run(command, None, &[], Stdio::piped()).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
+  let printed = hook::run(command, None, &[], Stdio::piped(), hook::HOOK_TIMEOUT).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
   let issues = printed
     .lines()
     .enumerate()

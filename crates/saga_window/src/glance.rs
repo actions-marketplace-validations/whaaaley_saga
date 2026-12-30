@@ -88,9 +88,12 @@ pub(crate) fn gate(current: Option<&Current>) -> Option<&'static str> {
 }
 
 /// When a saga that waits for a time goes on.
+pub(crate) fn waits_until(current: Option<&Current>) -> Option<Moment> {
+  Moment::read(current?.stop.as_deref()?.strip_prefix("waits until ")?)
+}
+
 fn next_at(current: Option<&Current>, now: u64) -> Option<String> {
-  let time = Moment::read(current?.stop.as_deref()?.strip_prefix("waits until ")?)?;
-  Some(format!("Next at {}", loops::shown(time, Moment::at(now))))
+  Some(format!("Next at {}", loops::shown(waits_until(current)?, Moment::at(now))))
 }
 
 pub(crate) fn glance(view: Option<&View>, asked: bool, worked: Option<Worked>, now: u64) -> Option<Glance> {

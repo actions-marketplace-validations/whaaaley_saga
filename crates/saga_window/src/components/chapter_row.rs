@@ -4,19 +4,22 @@ use crate::components::fade::Fill;
 use crate::components::finding;
 use crate::components::long_text;
 use crate::components::long_text::TextAt;
+use crate::components::loop_page::{self, FoldRun};
 use crate::components::section_heading;
 use crate::components::shine;
 use crate::components::sign_off;
 use crate::components::sign_off::SignOffButtons;
 use crate::components::tabs;
 use crate::components::tabs::TabState;
+use crate::grid;
+use crate::grid::{BAND_NUMBER, EDGE, ICON_COLUMN, ROW_TEXT, SLIM_ROW, STEP, STEP_ICON, STEP_TEXT, UNDER_TEXT};
 use crate::icons;
-use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, PAUSE_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
+use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, PAUSE_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
 use crate::list_rows::{Header, ListRow, Need, NeedState, Skips};
 use crate::parse;
 use crate::parse::{ChapterLine, Label, Mark, Ran, Step, StepLabel};
 use crate::style;
-use crate::style::{AMBER, BLUE, COLUMN_GAP, EDGE, FAINT, GREEN, HEADING_GAP, ICON_BOX, LINE, LINE_RATIO, LIT, MUTED, PANEL, RED, TEXT};
+use crate::style::{AMBER, BLUE, COLUMN_GAP, FAINT, GREEN, HEADING_GAP, ICON_BOX, LINE, LIT, MUTED, PANEL, RED, TEXT};
 use crate::tabs::Row;
 use gpui::{AnyElement, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Rgba, SharedString, StatefulInteractiveElement, Styled, div, px, rgb};
 use std::collections::{HashMap, HashSet};
@@ -38,17 +41,8 @@ pub struct Pauses {
   pub press: Pause,
 }
 
-const CHAPTER_INDENT: f32 = 24.;
-
-fn detail_indent(columns: Columns) -> f32 {
-  if columns.narrow {
-    return EDGE + CHAPTER_INDENT;
-  }
-  EDGE + columns.number + ICON_BOX + COLUMN_GAP * 2.
-}
-
-pub fn clipped(text: impl Into<SharedString>, background: Rgba) -> Div {
-  fade::trailing(text.into(), Fill { background, hovered: None }).w_full()
+pub fn clipped(text: impl IntoElement, background: Rgba) -> Div {
+  fade::trailing(text, Fill { background, hovered: None }).w_full()
 }
 
 fn detail_path(label: &StepLabel) -> Option<&'static str> {
@@ -77,19 +71,24 @@ fn glyph(chapter: &ChapterLine) -> Option<(&'static str, u32)> {
 }
 
 fn icon(chapter: &ChapterLine, going: TabState) -> AnyElement {
-  let shown = match glyph(chapter) {
+  match glyph(chapter) {
     Some((path, color)) => icons::icon(path, BIG_ICON).text_color(rgb(color)).into_any_element(),
     None => tabs::state_icon(&going, BIG_ICON),
-  };
-  div().flex_none().size(px(ICON_BOX)).flex().items_center().justify_center().child(shown).into_any_element()
+  }
 }
 
-fn row(chapter: &ChapterLine, indent: f32, drawing: &Drawn, opened: bool) -> AnyElement {
+/// An icon that begins on a line, level with its first line of text, and the room up to the text behind it.
+pub(crate) fn icon_column(icon: AnyElement, named: String) -> Div {
+  let icon = div().debug_selector(move || named).child(icon);
+  div().flex_none().w(px(ICON_COLUMN)).h(px(ICON_BOX)).flex().items_center().child(icon)
+}
+
+fn row(chapter: &ChapterLine, drawing: &Drawn, opened: bool) -> AnyElement {
   let (pulsing, columns, going) = (drawing.pulses.contains_key(&chapter.number), drawing.columns, drawing.going);
   let line = if columns.narrow {
     narrow_line(chapter, pulsing, columns, opened, going)
   } else {
-    step_line(chapter, None, indent, pulsing, columns, opened, going)
+    step_line(chapter, None, pulsing, columns, opened, going)
   };
   if drawing.selected != Some(chapter.number) {
     return line;
@@ -102,45 +101,48 @@ pub(crate) fn ran(chapter: &ChapterLine) -> bool {
 }
 
 pub fn band_line(chapter: &ChapterLine, label: &str, columns: Columns, opened: bool, going: TabState) -> AnyElement {
-  step_line(chapter, Some(label), 0., false, columns, opened, going)
+  step_line(chapter, Some(label), false, columns, opened, going)
 }
 
-fn text_width(columns: Columns, indent: f32) -> f32 {
-  let mark = if columns.narrow { ICON_BOX } else { columns.mark };
-  columns.list - EDGE * 2. - indent - columns.number - ICON_BOX - mark - COLUMN_GAP * 3.
+fn text_width(columns: Columns, from: f32) -> f32 {
+  let mark = if columns.narrow { BIG_ICON.pixels() } else { columns.mark };
+  columns.list - from - COLUMN_GAP - mark - EDGE
 }
 
 pub(crate) fn band_text_width(columns: Columns) -> f32 {
-  if columns.narrow { columns.list - EDGE * 2. } else { text_width(columns, columns.key + COLUMN_GAP) }
+  if columns.narrow { columns.list - EDGE * 2. } else { text_width(columns, ROW_TEXT) }
 }
 
 fn narrow_line(chapter: &ChapterLine, pulsing: bool, columns: Columns, opened: bool, going: TabState) -> AnyElement {
   let (number, title) = tones(chapter, pulsing);
-  let mut text = long_text::long_text(chapter.title.clone(), text_width(columns, 0.), opened).flex_1().min_w(px(0.)).text_color(title);
-  let mut line = div().flex().items_start().line_height(px(ICON_BOX)).gap(px(COLUMN_GAP)).px(px(EDGE)).py_1();
+  let mut text = long_text::long_text(chapter.title.clone(), text_width(columns, STEP_TEXT), opened).flex_1().min_w(px(0.)).text_color(title);
+  let named = |part: &str| format!("step-{part}-{}", chapter.number);
+  let mut line = line_of(named("row"));
   if highlighted(&chapter.label) {
     text = text.font_weight(FontWeight::SEMIBOLD);
     line = line.bg(rgb(style::BAND));
   }
   line
-    .child(number_column(chapter.number.to_string(), number, columns))
-    .child(icon(chapter, going))
-    .child(text.debug_selector(|| format!("step-text-{}", chapter.number)))
-    .child(mark_glyph(chapter.mark, SMALL_ICON))
+    .child(number_column(chapter.number.to_string(), number, named("number")))
+    .child(icon_column(icon(chapter, going), named("icon")))
+    .child(text.debug_selector(|| named("text")))
+    .child(mark_glyph(chapter.mark).ml(px(COLUMN_GAP)).debug_selector(|| named("mark")))
     .into_any_element()
 }
 
-fn number_column(number: String, color: Hsla, columns: Columns) -> Div {
-  div()
-    .flex_none()
-    .w(px(columns.number))
-    .h(px(ICON_BOX))
-    .flex()
-    .items_center()
-    .justify_end()
-    .font_weight(FontWeight::SEMIBOLD)
-    .text_color(color)
-    .child(number)
+fn line_of(named: String) -> Div {
+  div().debug_selector(move || named).flex().items_start().line_height(px(ICON_BOX)).px(px(EDGE)).py_1()
+}
+
+pub(crate) fn number_column(number: String, color: Hsla, named: String) -> Div {
+  let number = div().debug_selector(move || named).font_weight(FontWeight::SEMIBOLD).text_color(color).child(number);
+  grid::column(EDGE, STEP_ICON).flex().child(number)
+}
+
+/// What a row of the band is about, in a wide window.
+pub(crate) fn key_column(label: &str, color: impl Into<Hsla>, named: String) -> Div {
+  let key = clipped(String::from(label), style::band_shade()).debug_selector(move || named);
+  grid::column(EDGE, BAND_NUMBER).h(px(ICON_BOX)).pr(px(COLUMN_GAP)).text_color(color).child(key)
 }
 
 fn tones(chapter: &ChapterLine, pulsing: bool) -> (Hsla, Hsla) {
@@ -157,53 +159,46 @@ fn tones(chapter: &ChapterLine, pulsing: bool) -> (Hsla, Hsla) {
   (number, title)
 }
 
-fn step_line(chapter: &ChapterLine, band_label: Option<&str>, indent: f32, pulsing: bool, columns: Columns, opened: bool, going: TabState) -> AnyElement {
+fn step_line(chapter: &ChapterLine, band_label: Option<&str>, pulsing: bool, columns: Columns, opened: bool, going: TabState) -> AnyElement {
   let (number, title) = tones(chapter, pulsing);
-  let width = if band_label.is_some() { band_text_width(columns) } else { text_width(columns, indent) };
+  let width = if band_label.is_some() { band_text_width(columns) } else { text_width(columns, STEP_TEXT) };
   let mut text = long_text::long_text(chapter.title.clone(), width, opened).flex_1().min_w(px(0.)).text_color(title);
   if chapter.label == Label::Active {
     text = text.font_weight(FontWeight::SEMIBOLD);
   }
-  let marked = band_label.map_or_else(|| format!("step-text-{}", chapter.number), |_| String::from("band-step"));
-  let text = text.debug_selector(|| marked);
-  let leading = band_label.map(|label| div().flex_none().w(px(columns.key)).h(px(ICON_BOX)).text_color(rgb(MUTED)).child(clipped(String::from(label), style::band_shade())));
+  let named = |part: &str| band_label.map_or_else(|| format!("step-{part}-{}", chapter.number), |_| format!("band-{part}-step"));
+  let text = text.debug_selector(|| if band_label.is_some() { String::from("band-step") } else { named("text") });
+  let leading = band_label.map(|label| key_column(label, rgb(MUTED), named("key")));
   let lit = band_label.is_none() && highlighted(&chapter.label);
   let background = rgb(style::BAND);
-  let mut line = div()
-    .flex()
-    .items_start()
-    .line_height(px(ICON_BOX))
-    .gap(px(COLUMN_GAP))
-    .pl(px(EDGE + indent))
-    .pr(px(EDGE))
-    .py_1()
+  let mut line = line_of(named("row"))
     .children(leading)
-    .child(number_column(chapter.number.to_string(), number, columns))
-    .child(div().flex_none().child(icon(chapter, going)))
+    .child(number_column(chapter.number.to_string(), number, named("number")))
+    .child(icon_column(icon(chapter, going), named("icon")))
     .child(text)
-    .child(div().flex_none().child(mark_column(chapter.mark, chapter.running, columns.mark)));
+    .child(mark_column(chapter.mark, chapter.running, columns.mark, named("mark")).ml(px(COLUMN_GAP)));
   if lit {
     line = line.bg(background);
   }
   line.into_any_element()
 }
 
-pub fn mark_glyph(mark: Option<Mark>, size: IconSize) -> AnyElement {
-  let Some(mark) = mark else { return div().flex_none().size(px(ICON_BOX)).into_any_element() };
+pub fn mark_glyph(mark: Option<Mark>) -> Div {
+  let place = div().flex_none().w(px(BIG_ICON.pixels())).h(px(ICON_BOX)).flex().items_center();
+  let Some(mark) = mark else { return place };
   let path = match mark {
     Mark::Check | Mark::File => GATE_PATH,
     Mark::Review | Mark::Build => ROBOT_PATH,
     Mark::User => PERSON_PATH,
   };
-  let glyph = icons::icon(path, size).text_color(rgb(MUTED));
-  div().flex_none().size(px(ICON_BOX)).flex().items_center().justify_center().child(glyph).into_any_element()
+  place.child(icons::icon(path, BIG_ICON).text_color(rgb(MUTED)))
 }
 
 const SMALL_TEXT: f32 = 12.;
 
 const SMALL_DROP: f32 = (14. - SMALL_TEXT) * 0.363;
 
-fn mark_column(mark: Option<Mark>, running: bool, width: f32) -> AnyElement {
+fn mark_column(mark: Option<Mark>, running: bool, width: f32, named: String) -> Div {
   let word = mark.map(parse::mark_word).unwrap_or_default();
   let text = shine::shine(String::from(word), rgb(MUTED), running);
   let label = div().relative().top(px(SMALL_DROP)).text_size(px(SMALL_TEXT)).text_color(rgb(MUTED)).child(text);
@@ -216,8 +211,7 @@ fn mark_column(mark: Option<Mark>, running: bool, width: f32) -> AnyElement {
     .justify_end()
     .gap(px(MARK_GAP))
     .child(label)
-    .child(mark_glyph(mark, SMALL_ICON))
-    .into_any_element()
+    .child(mark_glyph(mark).debug_selector(move || named))
 }
 
 pub fn mark_meaning(mark: Mark) -> &'static str {
@@ -229,15 +223,16 @@ pub fn mark_meaning(mark: Mark) -> &'static str {
   }
 }
 
-const STEP_LINE: f32 = 13. * LINE_RATIO;
+const STEP_LINE: f32 = SLIM_ROW - STEP * 2.;
 
-fn round_label(step: &Step, ran: Option<&Ran>, inset: f32) -> AnyElement {
+fn round_label(step: &Step, ran: Option<&Ran>) -> AnyElement {
   let part = |text: String, color: u32| div().max_w_full().text_size(px(13.)).line_height(px(STEP_LINE)).text_color(rgb(color)).child(text);
   let who = ran.and_then(Ran::who).map(|who| part(String::from(who), MUTED).debug_selector(|| format!("round-reviewer {}", who)));
   let spent = ran.map(|ran| ran.tokens).filter(|(new, cached)| new + cached > 0);
   let spent = spent.map(|(new, cached)| part(format!("{} new, {} cached", parse::compact(new), parse::compact(cached)), FAINT));
-  let row = div().pl(px(inset)).pr(px(EDGE)).py_1().flex().flex_wrap().items_center().gap_x_3();
-  row.child(part(step.title.clone(), MUTED)).children(who).children(spent).into_any_element()
+  let row = under_step("round-row").flex().flex_wrap().items_center().gap_x_3();
+  let title = div().debug_selector(|| String::from("round-label")).child(part(step.title.clone(), MUTED).debug_selector(|| format!("detail {}", step.title)));
+  row.child(title).children(who).children(spent).into_any_element()
 }
 
 pub(crate) fn fix_mark(label: &StepLabel) -> Option<&'static str> {
@@ -260,27 +255,33 @@ pub(crate) fn step_color(label: &StepLabel) -> u32 {
   }
 }
 
-fn detail_words(step: &Step) -> Div {
-  match step.label {
-    StepLabel::Open | StepLabel::Answered | StepLabel::Skipped => finding::finding(&step.title),
-    _ => div().child(step.title.clone()),
-  }
+fn under_step(named: &'static str) -> Div {
+  div().debug_selector(|| String::from(named)).pl(px(STEP_TEXT)).pr(px(EDGE)).py_1()
 }
 
-pub fn step_row(step: &Step, inset: f32, going: TabState) -> AnyElement {
+fn detail_words(step: &Step) -> Div {
+  let words = match step.label {
+    StepLabel::Open | StepLabel::Answered | StepLabel::Skipped => finding::finding(&step.title),
+    _ => div().child(step.title.clone()),
+  };
+  words.debug_selector(|| format!("detail {}", step.title))
+}
+
+pub fn step_row(step: &Step, going: TabState) -> AnyElement {
   let color: Hsla = rgb(step_color(&step.label)).into();
   let mut title = div().text_size(px(13.)).line_height(px(STEP_LINE)).text_color(color).child(detail_words(step));
   if step.label == StepLabel::Active {
     title = title.font_weight(FontWeight::SEMIBOLD);
   }
-  let inset = div().pl(px(inset)).pr(px(EDGE)).py_1();
-  if step.label == StepLabel::Active {
-    let turning = div().flex_none().mt(px(style::first_line_icon_top(13., SMALL_ICON))).child(tabs::state_icon(&going, SMALL_ICON));
-    return inset.flex().items_start().gap_2().child(turning).child(title.flex_1().min_w(px(0.))).into_any_element();
-  }
-  let Some(path) = detail_path(&step.label) else { return inset.child(title).into_any_element() };
-  let glyph = icons::icon(path, SMALL_ICON).flex_none().mt(px(style::first_line_icon_top(13., SMALL_ICON))).text_color(color);
-  inset.flex().items_start().gap_2().child(glyph).child(title.flex_1().min_w(px(0.))).into_any_element()
+  let glyph = match detail_path(&step.label) {
+    _ if step.label == StepLabel::Active => tabs::state_icon(&going, BIG_ICON),
+    Some(path) => icons::icon(path, BIG_ICON).text_color(color).into_any_element(),
+    None => return under_step("reason-row").child(title).into_any_element(),
+  };
+  let glyph = div().debug_selector(|| String::from("finding-icon")).child(glyph);
+  let icon = grid::column(STEP_TEXT, UNDER_TEXT).flex().pt(px(style::first_line_icon_top(13., STEP_LINE, BIG_ICON))).child(glyph);
+  let title = title.debug_selector(|| String::from("finding-text")).flex_1().min_w(px(0.));
+  under_step("finding-row").flex().items_start().child(icon).child(title).into_any_element()
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -299,6 +300,7 @@ pub(crate) fn heading_color(heading: Heading, state: &Label) -> Rgba {
 }
 
 fn heading_block(text: AnyElement, gap: f32) -> Div {
+  let text = div().debug_selector(|| String::from("chapter-heading")).child(text);
   div().px(px(EDGE)).pt(px(gap)).pb_1().child(text)
 }
 
@@ -476,7 +478,6 @@ pub struct Drawn {
   pub buttons: HashMap<usize, SignOffButtons>,
   pub opens: HashMap<usize, crate::screens::Open>,
   pub pulses: HashMap<usize, Rgba>,
-  pub chaptered: bool,
   pub selected: Option<usize>,
   pub columns: Columns,
   pub going: TabState,
@@ -485,41 +486,40 @@ pub struct Drawn {
   pub opened: HashSet<TextAt>,
   pub open: long_text::Open,
   pub pauses: Option<Pauses>,
+  pub fold_run: FoldRun,
 }
 
-fn skipped_row(skips: &Skips, inset: f32, fold: &Fold) -> AnyElement {
+fn skipped_row(skips: &Skips, fold: &Fold) -> AnyElement {
   let (key, fold) = ((skips.step, skips.round), fold.clone());
   let words = div().text_size(px(13.)).line_height(px(STEP_LINE)).text_color(rgb(MUTED)).child(format!("{} skipped", skips.count));
   let path = if skips.open { ARROW_UP_PATH } else { ARROW_DOWN_PATH };
   let arrow = icons::icon(path, SMALL_ICON).flex_none().text_color(rgb(MUTED));
   let row = div().id(SharedString::from(format!("skipped-{}-{}", key.0, key.1))).debug_selector(move || format!("skipped-{}-{}", key.0, key.1));
   row
-    .pl(px(inset))
+    .pl(px(STEP_TEXT))
     .pr(px(EDGE))
     .py_1()
     .flex()
     .items_center()
-    .gap_2()
     .cursor_pointer()
-    .child(arrow)
+    .child(grid::column(STEP_TEXT, UNDER_TEXT).child(arrow))
     .child(words)
     .on_click(move |_, window, cx| fold(key, window, cx))
     .into_any_element()
 }
 
 pub fn list_row(row: &ListRow, drawing: &Drawn, pick: &Pick) -> AnyElement {
-  let (buttons, chaptered, columns) = (&drawing.buttons, drawing.chaptered, drawing.columns);
-  let indent = step_indent(chaptered, columns);
+  let (buttons, columns) = (&drawing.buttons, drawing.columns);
   let drawn = match row {
     ListRow::Milestone(milestone) => self::header(milestone, Heading::Milestone, &drawing.glide, None),
     ListRow::Header(chapter) => self::header(chapter, Heading::Chapter, &drawing.glide, drawing.pauses.as_ref()),
     ListRow::Step(chapter) => {
       let (number, ran, pick) = (chapter.number, ran(chapter), pick.clone());
       let at = TextAt::List(number);
-      let open = long_text::is_long(&chapter.title, text_width(columns, indent)).then(|| drawing.open.clone());
+      let open = long_text::is_long(&chapter.title, text_width(columns, STEP_TEXT)).then(|| drawing.open.clone());
       div()
         .id(("step", number))
-        .child(self::row(chapter, indent, drawing, drawing.opened.contains(&at)))
+        .child(self::row(chapter, drawing, drawing.opened.contains(&at)))
         .on_click(move |_, window, cx| {
           pick(number, ran, window, cx);
           if let Some(open) = &open {
@@ -528,18 +528,21 @@ pub fn list_row(row: &ListRow, drawing: &Drawn, pick: &Pick) -> AnyElement {
         })
         .into_any_element()
     }
-    ListRow::Detail(step) => step_row(step, content_inset(row, chaptered, columns), drawing.going),
-    ListRow::Round(step, ran) => round_label(step, ran.as_ref(), content_inset(row, chaptered, columns)),
-    ListRow::Skipped(skips) => skipped_row(skips, content_inset(row, chaptered, columns), &drawing.fold),
+    ListRow::Detail(step) => step_row(step, drawing.going),
+    ListRow::Round(step, ran) => round_label(step, ran.as_ref()),
+    ListRow::Skipped(skips) => skipped_row(skips, &drawing.fold),
+    ListRow::Runs => loop_page::runs_heading(),
+    ListRow::NoRuns => loop_page::no_runs(),
+    ListRow::Run(past) => loop_page::run_row(past, drawing.columns.narrow, &drawing.fold_run),
     ListRow::Buttons(number) => {
-      let inline = div().pl(px(content_inset(row, chaptered, columns))).pr(px(EDGE)).pt(px(4.)).pb(px(8.));
+      let inline = div().pl(px(STEP_TEXT)).pr(px(EDGE)).pt(px(4.)).pb(px(8.));
       match buttons.get(number) {
         Some(pair) => inline.child(sign_off::band_buttons(pair)).into_any_element(),
         None => inline.into_any_element(),
       }
     }
     ListRow::Screens(number, paths) => {
-      let inline = div().pl(px(content_inset(row, chaptered, columns))).pr(px(EDGE)).pb(px(10.));
+      let inline = div().pl(px(STEP_TEXT)).pr(px(EDGE)).pb(px(8.));
       match drawing.opens.get(number) {
         Some(open) => inline.child(crate::screens::screens_strip(*number, paths, open.clone())).into_any_element(),
         None => inline.into_any_element(),
@@ -553,19 +556,6 @@ pub fn list_row(row: &ListRow, drawing: &Drawn, pick: &Pick) -> AnyElement {
     item = item.bg(*fill);
   }
   item.child(drawn).into_any_element()
-}
-
-fn step_indent(chaptered: bool, columns: Columns) -> f32 {
-  if chaptered && !columns.narrow { CHAPTER_INDENT } else { 0. }
-}
-
-pub(crate) fn content_inset(row: &ListRow, chaptered: bool, columns: Columns) -> f32 {
-  let indent = step_indent(chaptered, columns);
-  match row {
-    ListRow::Milestone(..) | ListRow::Header(_) => EDGE,
-    ListRow::Step(_) => EDGE + indent,
-    ListRow::Detail(_) | ListRow::Round(..) | ListRow::Skipped(_) | ListRow::Buttons(_) | ListRow::Screens(..) => detail_indent(columns) + indent,
-  }
 }
 
 fn highlighted(label: &Label) -> bool {
@@ -666,7 +656,7 @@ mod tests {
     let cx = cx.add_empty_window();
     let mut place = |width: f32, model: Option<&str>, tokens: (u64, u64)| {
       let round = ran(1, "reviewer", tokens, model);
-      cx.draw(point(px(0.), px(0.)), size(px(width), px(200.)), move |_, _| div().w(px(width)).child(round_label(&line(StepLabel::Round), Some(&round), 20.)));
+      cx.draw(point(px(0.), px(0.)), size(px(width), px(200.)), move |_, _| div().w(px(width)).child(round_label(&line(StepLabel::Round), Some(&round))));
       cx.debug_bounds(format!("round-reviewer {}", model.unwrap_or("unknown reviewer")).leak()).unwrap()
     };
 
@@ -714,17 +704,18 @@ mod tests {
           ListRow::Step(labeled(Label::Active)),
           ListRow::Step(locked),
           ListRow::Round(line(StepLabel::Round), Some(ran(1, "reviewer", (84_000, 1_200_000), Some("one")))),
+          ListRow::Screens(3, Vec::new()),
         ];
         let drawing = Drawn {
           opens: HashMap::new(),
           buttons: HashMap::new(),
           pulses: HashMap::new(),
-          chaptered: true,
           selected: None,
           columns: COLUMNS,
           going: TabState::Running,
           glide: unglided(),
           fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
+          fold_run: Rc::new(|_: usize, _: &mut gpui::Window, _: &mut gpui::App| {}),
           opened: HashSet::new(),
           open: Rc::new(|_: TextAt, _: &mut gpui::Window, _: &mut gpui::App| {}),
           pauses: None,
@@ -737,7 +728,7 @@ mod tests {
     let view = drawn.clone();
     cx.draw(point(px(0.), px(0.)), size(px(900.), px(2_000.)), move |_, cx| cx.new(|_| Shown(view)).into_any_element());
 
-    assert_eq!(*drawn.borrow(), 7);
+    assert_eq!(*drawn.borrow(), 8);
   }
 
   #[gpui::test]
@@ -751,12 +742,12 @@ mod tests {
       opens: HashMap::new(),
       buttons: HashMap::new(),
       pulses: HashMap::new(),
-      chaptered: false,
       selected: None,
       columns: COLUMNS,
       going: TabState::Running,
       glide: unglided(),
       fold: Rc::new(|_: (usize, usize), _: &mut gpui::Window, _: &mut gpui::App| {}),
+      fold_run: Rc::new(|_: usize, _: &mut gpui::Window, _: &mut gpui::App| {}),
       opened: HashSet::new(),
       open: Rc::new(|_: TextAt, _: &mut gpui::Window, _: &mut gpui::App| {}),
       pauses: None,
@@ -781,7 +772,7 @@ mod tests {
       fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let labels = [StepLabel::Answered, StepLabel::Round, StepLabel::Stuck, StepLabel::Active, StepLabel::Stopped];
         *self.0.borrow_mut() = labels.len();
-        div().flex().flex_col().children(labels.into_iter().map(|label| step_row(&line(label), 40., TabState::Running)))
+        div().flex().flex_col().children(labels.into_iter().map(|label| step_row(&line(label), TabState::Running)))
       }
     }
     let view = drawn.clone();
@@ -807,13 +798,7 @@ mod tests {
     assert_eq!(fix_mark(&StepLabel::Stopped), Some(UNCHECKED_PATH));
   }
 
-  const COLUMNS: Columns = Columns {
-    list: 600.,
-    narrow: false,
-    number: 34.,
-    key: 90.,
-    mark: 120.,
-  };
+  const COLUMNS: Columns = Columns { list: 600., narrow: false, mark: 120. };
 
   fn line(label: StepLabel) -> Step {
     Step { label, title: String::from("needs") }
@@ -827,7 +812,7 @@ mod tests {
         label,
         title: String::from("1. high harm, likely: a.rs:3: wrong (rule: it works)"),
       };
-      cx.draw(point(px(0.), px(0.)), size(px(600.), px(200.)), move |_, _| step_row(&step, 20., TabState::Running));
+      cx.draw(point(px(0.), px(0.)), size(px(600.), px(200.)), move |_, _| step_row(&step, TabState::Running));
       cx.debug_bounds("finding-harm").is_some() && cx.debug_bounds("finding-level").is_some()
     };
 
@@ -906,8 +891,8 @@ mod tests {
       title: String::from("an empty file at .saga/probe.md passes"),
     };
     cx.draw(gpui::point(px(0.), px(0.)), gpui::size(px(600.), px(200.)), move |_, _| {
-      let warned = div().debug_selector(|| String::from("warned")).child(step_row(&row(StepLabel::Warned), 0., TabState::Running));
-      let stuck = div().debug_selector(|| String::from("stuck")).child(step_row(&row(StepLabel::Stuck), 0., TabState::Running));
+      let warned = div().debug_selector(|| String::from("warned")).child(step_row(&row(StepLabel::Warned), TabState::Running));
+      let stuck = div().debug_selector(|| String::from("stuck")).child(step_row(&row(StepLabel::Stuck), TabState::Running));
       div().w(px(600.)).child(warned).child(stuck).into_any_element()
     });
 
@@ -979,11 +964,6 @@ mod tests {
   }
 
   #[test]
-  fn a_step_s_findings_start_past_its_measured_number_column_and_the_chapter_indent() {
-    assert_eq!(content_inset(&ListRow::Detail(line(StepLabel::Open)), true, COLUMNS), EDGE + 34. + ICON_BOX + COLUMN_GAP * 2. + CHAPTER_INDENT);
-  }
-
-  #[test]
   fn the_active_row_is_highlighted() {
     assert!(highlighted(&Label::Active));
   }
@@ -1004,7 +984,7 @@ mod tests {
     impl Render for Shown {
       fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let skips = |round: usize, open: bool| Skips { step: 6, round, count: 2, open };
-        div().flex().flex_col().child(skipped_row(&skips(1, false), 40., &self.0)).child(skipped_row(&skips(2, true), 40., &self.0))
+        div().flex().flex_col().child(skipped_row(&skips(1, false), &self.0)).child(skipped_row(&skips(2, true), &self.0))
       }
     }
     let (_, cx) = cx.add_window_view(move |_, _| Shown(fold));

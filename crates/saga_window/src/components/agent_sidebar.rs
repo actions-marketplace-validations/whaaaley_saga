@@ -12,9 +12,11 @@ use crate::components::long_text::{self, TextAt};
 use crate::components::scroll_fade::scroll_fade;
 use crate::components::section_heading;
 use crate::components::shine;
+use crate::grid::{BAR, EDGE, ICON_COLUMN, SLIM_BAR};
 use crate::list_rows;
+use crate::loops;
 use crate::parse;
-use crate::style::{AMBER, BAND, BLUE, EDGE, FOOT_HEIGHT, GREEN, HEADING_GAP, LINE, LINE_RATIO, MONO_FAMILY, MUTED, PANEL, RED, TEXT, TOP_BAR_HEIGHT};
+use crate::style::{AMBER, BAND, BLUE, GREEN, HEADING_GAP, LINE, LINE_RATIO, MONO_FAMILY, MUTED, PANEL, RED, TEXT};
 use gpui::{AnyElement, FontFeatures, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, relative, rgb};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -41,8 +43,14 @@ pub struct SidebarInput<'a> {
 }
 
 fn top_bar(run: Option<&AgentRun>, time: Option<String>) -> AnyElement {
-  let label = div().flex_1().text_size(px(SMALL_SIZE)).line_height(px(SMALL_SIZE * LINE_RATIO)).text_color(rgb(MUTED)).child("RUN LOG");
-  let mut bar = div().flex_none().flex().items_center().h(px(TOP_BAR_HEIGHT)).px(px(EDGE)).pt(px(1.)).border_b_1().border_color(rgb(LINE)).child(label);
+  let label = div()
+    .debug_selector(|| String::from("run-log-title"))
+    .flex_1()
+    .text_size(px(SMALL_SIZE))
+    .line_height(px(SMALL_SIZE * LINE_RATIO))
+    .text_color(rgb(MUTED))
+    .child("RUN LOG");
+  let mut bar = div().flex_none().flex().items_center().h(px(BAR)).px(px(EDGE)).pt(px(1.)).border_b_1().border_color(rgb(LINE)).child(label);
   if let (Some(run), Some(time)) = (run, time) {
     let dot = div().flex_none().size(px(8.)).rounded_full().bg(rgb(if run.running { BLUE } else { GREEN }));
     bar = bar.child(div().flex().items_center().text_size(px(SMALL_SIZE)).text_color(rgb(MUTED)).child(dot).child(div().pl_2().child(time)));
@@ -191,11 +199,32 @@ fn result(round: &Round, said: Vec<String>) -> AnyElement {
   let said: Vec<String> = agent_output::reviewed_by(round).into_iter().chain(said).collect();
   let lines = (!said.is_empty()).then(|| {
     div().flex().flex_col().px(px(EDGE)).py_2().children(said.into_iter().map(|line| match finding::split(&line) {
-      (_, Some(_)) if line.starts_with("skipped: ") => finding::finding(&line).whitespace_normal().text_color(rgb(MUTED)).into_any_element(),
+      _ if line.starts_with("answer: ") => answer_view(&line["answer: ".len()..]),
+      (_, Some(_)) if ["skipped: ", "kept: "].iter().any(|word| line.starts_with(word)) => finding::finding(&line).whitespace_normal().text_color(rgb(MUTED)).into_any_element(),
       _ => printed_line(line, MUTED),
     }))
   });
   div().bg(rgb(BAND)).child(bar).children(lines).children(round.verdict.as_ref().and_then(verdict_view)).into_any_element()
+}
+
+/// The point an answer is about, which stands in quotes before it, and what was said.
+fn named(answer: &str) -> (String, &str) {
+  let mut names = serde_json::Deserializer::from_str(answer).into_iter::<String>();
+  match names.next() {
+    Some(Ok(point)) => (point, answer[names.byte_offset()..].trim_start_matches(':').trim_start()),
+    _ => (String::from(answer), ""),
+  }
+}
+
+fn answer_view(answer: &str) -> AnyElement {
+  let (point, text) = named(answer);
+  let part = |part: &str| {
+    let selector = format!("answer-{}-{}", part, point);
+    div().debug_selector(move || selector).whitespace_normal()
+  };
+  let name = part("point").text_color(rgb(TEXT)).child(point.clone());
+  let text = part("text").text_color(rgb(MUTED)).child(String::from(text));
+  div().flex().flex_col().pb_2().child(name).child(text).into_any_element()
 }
 
 fn verdict_view(verdict: &Verdict) -> Option<AnyElement> {
@@ -203,14 +232,25 @@ fn verdict_view(verdict: &Verdict) -> Option<AnyElement> {
     Verdict::Approve => return None,
     Verdict::Escalate(reason) => div().text_color(rgb(MUTED)).whitespace_normal().child(reason.clone()),
     Verdict::Reject(findings) => div().flex().flex_col().gap_2().children(findings.iter().enumerate().map(|(index, finding)| {
-      let number = div().flex_none().pr_2().text_color(rgb(RED)).child(format!("{}.", index + 1));
+      let number = div()
+        .debug_selector(move || format!("result-number-{}", index + 1))
+        .flex_none()
+        .w(px(ICON_COLUMN))
+        .text_color(rgb(RED))
+        .child(format!("{}.", index + 1));
       let place = div().text_color(rgb(TEXT)).child(finding.place.clone());
       let text = div().whitespace_normal().text_color(rgb(MUTED)).child(finding.text.clone());
-      div()
-        .flex()
-        .items_start()
-        .child(number)
-        .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(place).child(text).children(finding.marks.as_ref().map(finding::marks_line)))
+      div().flex().items_start().child(number).child(
+        div()
+          .debug_selector(move || format!("result-finding-{}", index + 1))
+          .flex_1()
+          .min_w(px(0.))
+          .flex()
+          .flex_col()
+          .child(place)
+          .child(text)
+          .children(finding.marks.as_ref().map(finding::marks_line)),
+      )
     })),
   };
   Some(div().px(px(EDGE)).py_2().bg(rgb(BAND)).child(shown).into_any_element())
@@ -275,6 +315,10 @@ pub(crate) struct Prepared {
   pub(crate) run: Arc<AgentRun>,
   pub(crate) entries: Arc<Part>,
   model: Option<String>,
+  /// Who runs it, while it runs.
+  pub(crate) worker: Option<loops::Worker>,
+  /// What its command printed, when that is one line.
+  pub(crate) did: Option<String>,
 }
 
 const FREED_IN_PLACE: usize = 1_000;
@@ -315,9 +359,12 @@ impl Drop for Part {
 impl Prepared {
   fn new(run: AgentRun, entries: Vec<Entry>) -> Prepared {
     let model = agent_output::reviewer_model(&run.lines);
+    let (worker, did) = (loops::Worker::of(&run), loops::printed_line(&run));
     let run = AgentRun { lines: Vec::new(), ..run };
     Prepared {
       model,
+      worker,
+      did,
       run: Arc::new(run),
       entries: Arc::new(Part::new(entries)),
     }
@@ -609,13 +656,21 @@ pub fn agent_sidebar(input: SidebarInput, log: &SidebarLog, measure: &dyn Fn(&st
     .flex()
     .child(div().text_color(rgb(TEXT)).child(agent_output::agent_title(run)))
     .child(div().pl_1().text_color(rgb(MUTED)).child(format!("on step {}", run.step)));
-  let head = div().flex_none().p(px(EDGE)).border_b_1().border_color(rgb(LINE)).child(named).child(step_text(run, input.width, input.opened, input.open));
+  let head = div()
+    .debug_selector(|| String::from("run-head"))
+    .flex_none()
+    .p(px(EDGE))
+    .pb(px(EDGE - 1.))
+    .border_b_1()
+    .border_color(rgb(LINE))
+    .child(named)
+    .child(step_text(run, input.width, input.opened, input.open));
   let model = log.entries.model.as_ref();
   let footer = div()
     .flex_none()
     .flex()
     .items_center()
-    .h(px(FOOT_HEIGHT))
+    .h(px(SLIM_BAR))
     .px(px(EDGE))
     .line_height(px(SMALL_SIZE * LINE_RATIO))
     .border_t_1()
@@ -859,13 +914,42 @@ mod tests {
       marks: finding::split("high harm, certain: wrong").1,
     }]));
     let skipped = vec![String::from("skipped: low harm, likely: a.rs:4: odd (rule: it works): the quoted lines are not in a.rs")];
-    for (round, said) in [(rejected, Vec::new()), (round(2, Some("reviewer")), skipped)] {
+    let kept = vec![String::from("kept: low harm, likely: a.rs:4: odd (rule: it works)")];
+    for (round, said) in [(rejected, Vec::new()), (round(2, Some("reviewer")), skipped), (round(3, Some("reviewer")), kept)] {
       let mut ended = round;
       ended.ended = Some((1_000, String::from("rejected")));
       cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| result(&ended, said));
 
       assert!(cx.debug_bounds("finding-harm").is_some());
     }
+  }
+
+  #[gpui::test]
+  fn a_result_draws_the_answer_to_each_point_under_its_name(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    let mut approved = round(1, Some("reviewer"));
+    approved.verdict = Some(Verdict::Approve);
+    approved.ended = Some((1_000, String::from("approved")));
+    let said = [r#"answer: "Correctness": opened a.rs; nothing"#, r#"answer: "Security": ran it; nothing"#].map(String::from).to_vec();
+
+    cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| result(&approved, said));
+
+    let [first, text, second] = ["answer-point-Correctness", "answer-text-Correctness", "answer-point-Security"].map(|part| cx.debug_bounds(part).unwrap());
+    assert_eq!((first.left(), text.left(), second.left()), (px(EDGE), px(EDGE), px(EDGE)));
+    assert!(first.bottom() <= text.top() && text.bottom() < second.top(), "{:?} {:?} {:?}", first, text, second);
+  }
+
+  #[gpui::test]
+  fn a_point_whose_name_holds_a_colon_is_drawn_whole(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    let mut approved = round(1, Some("reviewer"));
+    approved.verdict = Some(Verdict::Approve);
+    let said = [r#"answer: "Security: permissions": ran it: nothing"#, r#"answer: "Security: \"secrets\"": read it; nothing"#].map(String::from).to_vec();
+
+    cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| result(&approved, said));
+
+    let drawn = ["answer-point-Security: permissions", "answer-text-Security: permissions", "answer-point-Security: \"secrets\""].map(|part| cx.debug_bounds(part).is_some());
+    assert_eq!(drawn, [true; 3]);
   }
 
   #[gpui::test]

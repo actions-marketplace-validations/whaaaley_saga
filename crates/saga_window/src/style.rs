@@ -25,6 +25,8 @@ pub(crate) const BAND: u32 = mix(LINE, 50);
 
 pub(crate) const HOVERED: u32 = mix(LINE, 30);
 pub(crate) const LIT: u32 = 0x262a2f;
+pub(crate) const GRIP: u32 = 0x525c64;
+pub(crate) const GRIP_LIT: u32 = 0x727d86;
 pub(crate) const RULE: u32 = mix(MUTED, 45);
 
 pub(crate) const BLUE: u32 = 0x0ea5e9;
@@ -63,8 +65,8 @@ pub(crate) const VIEWER_SCRIM_ALPHA: f32 = 0.85;
 
 pub(crate) const LINE_RATIO: f32 = 24. / 14.;
 
-pub(crate) fn first_line_icon_top(size: f32, icon: IconSize) -> f32 {
-  let x_middle = size * LINE_RATIO / 2. + size * (0.363 - 0.546 / 2.);
+pub(crate) fn first_line_icon_top(size: f32, line: f32, icon: IconSize) -> f32 {
+  let x_middle = line / 2. + size * (0.363 - 0.546 / 2.);
   (x_middle - icon.pixels() / 2.).round()
 }
 
@@ -73,12 +75,6 @@ pub(crate) const ICON_BOX: f32 = 24.;
 pub(crate) const COLUMN_GAP: f32 = 12.;
 
 pub(crate) const SEGMENT_GAP: f32 = 6.;
-
-pub(crate) const TOP_BAR_HEIGHT: f32 = 48.;
-
-pub(crate) const EDGE: f32 = 12.;
-
-pub(crate) const FOOT_HEIGHT: f32 = 33.;
 
 pub(crate) const PANEL: u32 = 0x0c0f11;
 

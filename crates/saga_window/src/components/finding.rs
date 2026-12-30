@@ -15,8 +15,7 @@ pub struct Marks {
 fn numbered(line: &str) -> (&str, &str) {
   let start = match line.split_once(". ") {
     Some((number, _)) if number.parse::<usize>().is_ok() => number.len() + 2,
-    _ if line.starts_with("skipped: ") => "skipped: ".len(),
-    _ => 0,
+    _ => ["skipped: ", "kept: "].iter().find(|word| line.starts_with(*word)).map_or(0, |word| word.len()),
   };
   line.split_at(start)
 }

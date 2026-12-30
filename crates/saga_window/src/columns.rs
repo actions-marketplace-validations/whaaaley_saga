@@ -1,18 +1,17 @@
+use crate::icons::BIG_ICON;
 use crate::parse;
 use crate::parse::ChapterLine;
-use crate::style::{ICON_BOX, SANS_FAMILY};
+use crate::style::SANS_FAMILY;
 use gpui::{App, FontWeight, font, px};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Columns {
   pub(crate) list: f32,
   pub(crate) narrow: bool,
-  pub(crate) number: f32,
-  pub(crate) key: f32,
   pub(crate) mark: f32,
 }
 
-pub(crate) const MARK_GAP: f32 = 4.;
+pub(crate) const MARK_GAP: f32 = 8.;
 
 pub(crate) const NARROW_WINDOW: f32 = 720.;
 
@@ -28,9 +27,9 @@ pub(crate) fn widest(texts: impl IntoIterator<Item = String>, width: &dyn Fn(&st
 
 pub(crate) fn mark_column(word: f32) -> f32 {
   if word == 0. {
-    return ICON_BOX;
+    return BIG_ICON.pixels();
   }
-  ICON_BOX + MARK_GAP + word
+  BIG_ICON.pixels() + MARK_GAP + word
 }
 
 pub(crate) fn measure(cx: &App, text: &str, size: f32, weight: FontWeight) -> f32 {
@@ -58,13 +57,10 @@ impl Columns {
 }
 
 pub(crate) fn list_columns(cx: &App, chapters: &[ChapterLine], widths: Widths) -> Columns {
-  let numbers = chapters.iter().map(|chapter| chapter.number.to_string());
   let words = chapters.iter().filter_map(|chapter| chapter.mark).map(|mark| String::from(parse::mark_word(mark)));
   Columns {
     list: widths.list,
     narrow: narrow(widths.window, widths.list),
-    number: widest(numbers, &|text| measure(cx, text, 14., FontWeight::SEMIBOLD)),
-    key: 0.,
     mark: mark_column(widest(words, &|text| measure(cx, text, 12., FontWeight::NORMAL))),
   }
 }
@@ -87,12 +83,12 @@ mod tests {
 
   #[test]
   fn a_gate_column_holds_its_mark_the_gap_and_its_widest_word() {
-    assert_eq!(mark_column(90.), ICON_BOX + MARK_GAP + 90.);
+    assert_eq!(mark_column(90.), BIG_ICON.pixels() + MARK_GAP + 90.);
   }
 
   #[test]
   fn a_gate_column_with_no_word_holds_its_mark_alone() {
-    assert_eq!(mark_column(0.), ICON_BOX);
+    assert_eq!(mark_column(0.), BIG_ICON.pixels());
   }
 
   #[gpui::test]

@@ -95,6 +95,11 @@ fn working(state: State, counted: bool) -> State {
     driver: None,
     answer: None,
     judged: Judged::default(),
+    points: Vec::new(),
+    held: None,
+    unquoted: None,
+    asked_for_quotes: false,
+    wrote: false,
     counted,
   };
   machine::started(state, attempt)
@@ -131,6 +136,7 @@ fn reject(saga: &Saga, state: State) -> Applied {
     Event::Rejected {
       about: String::from("it"),
       reason: String::from("not yet"),
+      answers: 0,
     },
   )
 }
@@ -425,8 +431,6 @@ fn an_entry_whose_need_has_not_passed_stops_for_the_agent_and_starts_no_gate() {
   let block = shown.block(&Seen { decision, question: None }).unwrap();
   let lines = message::render(&Message::Block(Box::new(block)));
   assert_eq!(lines[..2], ["Machine: stopped at step 2 of 4, for the agent", "stop: entry b needs a, which has not passed"]);
-  assert!(lines.contains(&String::from("hint: saga checks the needs again when you go")), "{:?}", lines);
-  assert!(lines.contains(&String::from("next: fix what failed, then run saga go")), "{:?}", lines);
 }
 
 #[test]

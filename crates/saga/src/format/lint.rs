@@ -3,6 +3,7 @@ use crate::commands::status;
 use crate::format::include;
 use crate::format::saga::{Chapter, Check, Saga};
 use crate::output::print;
+use crate::output::wording::{Said, advised};
 use crate::progression::machine;
 use crate::state::store;
 
@@ -25,7 +26,7 @@ pub(crate) fn lint(name: &str) -> Outcome {
     1
   };
   warnings.extend(errors.into_iter().map(|error| format!("error: {}", error).replace('\n', " ")));
-  warnings.extend(print::hint_lines("saga lint names checks an empty or untouched file would pass; strengthen each in the saga file before starting it"));
+  warnings.extend(print::hint_lines(Said::Lint));
   print::print_lines(warnings);
   Ok(code)
 }
@@ -64,9 +65,8 @@ fn uncommitted(saga: &Saga, index: usize, passed: &[usize]) -> Option<String> {
     (question + 1..index).find(commits).filter(|_| !safe).map(|commit| (question + 1, commit + 1))
   })?;
   let step = index + 1;
-  Some(format!(
-    "warning: step {step}: it goes on while step {question} waits for the user, before the commit at step {commit}; commit the work before step {question}"
-  ))
+  let found = format!("warning: step {step}: it goes on while step {question} waits for the user, before the commit at step {commit}");
+  Some(advised(&found, "agent.lint.uncommitted", &[("question", &question.to_string())]))
 }
 
 /// Every entry the one at `at` needs, whether it names it or a need of its own does.
@@ -82,15 +82,15 @@ fn needed(saga: &Saga, at: usize) -> Vec<&str> {
 
 pub(crate) fn weakness(check: &Check) -> Option<String> {
   match check {
-    Check::Exists { path, .. } => Some(format!("an empty file at {} passes; check what it must hold, such as grep -q '<text>' {}", path, path)),
-    Check::Sections { path, .. } => Some(format!("headings alone in {} pass; review what each section says, such as an agent_review step after it", path)),
+    Check::Exists { path, .. } => Some(advised(&format!("an empty file at {} passes", path), "agent.lint.file_exists", &[("path", path)])),
+    Check::Sections { path, .. } => Some(advised(&format!("headings alone in {} pass", path), "agent.lint.file_sections", &[("path", path)])),
     Check::Command { run, output, .. } | Check::Build { run, output, .. } if !run.trim_start().starts_with('!') => {
       if let Some(path) = freshness_path(run) {
-        return Some(format!("touching {} passes; check what was written, such as grep -q '<text>' {} beside the -nt test", path, path));
+        return Some(advised(&format!("touching {} passes", path), "agent.lint.freshness", &[("path", &path)]));
       }
       let counts_anything = output.as_deref().is_none_or(|expected| expected == "0");
       if counts_anything && counts_lines(run) {
-        return Some(String::from("a count of lines passes on files with nothing in them; count what they must hold, such as grep -c '<text>'"));
+        return Some(advised("a count of lines passes on files with nothing in them", "agent.lint.line_count", &[]));
       }
       None
     }

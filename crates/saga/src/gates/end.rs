@@ -1,6 +1,7 @@
 use crate::format::include;
 use crate::gates::{check, outcome, review};
-use crate::output::{print, texts, warn};
+use crate::output::wording::Said;
+use crate::output::{print, warn};
 use crate::requests::pin;
 use crate::state::{history, runners, store};
 use crate::{Outcome, usage};
@@ -125,7 +126,7 @@ fn finish(name: &str, found: Discard, reason: String) -> Outcome {
   record.done = true;
   write_record(&op, &record)?;
   println!("ended {}", name);
-  print::print_lines(print::hint_lines(texts::ENDED_HINT));
+  print::print_lines(print::hint_lines(Said::Ended));
   Ok(0)
 }
 

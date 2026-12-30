@@ -45,7 +45,7 @@ In `[saga]`:
 
 | Key | Holds |
 | --- | --- |
-| `hooks.read`, `hooks.write`, `hooks.issues`, `hooks.remind` | the commands saga runs for you, as [Hooks](#hooks) states |
+| `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues`, `hooks.remind` | the commands saga runs for you, as [Hooks](#hooks) states |
 | `round_cap` | how many failures a step may have before it is stuck, as [The round cap](commands.md#the-round-cap) states |
 | `remind_after` | after how many minutes without movement [`saga remind`](commands.md#saga-remind) runs `hooks.remind`; `60` unless set |
 | `kinds` | the project's chapter kinds and their colors, as [Chapter kinds](#chapter-kinds) states |
@@ -96,7 +96,7 @@ Saga reads two files and no others:
 - Every started saga of a project reads the same merged settings.
 - A change to either file applies at the next command, needing no Accept. `saga status --inputs` lists both, each whether or not it exists, so the window watches each.
 - After its `state:` line, `saga start` prints one `config: <path>` line per config file it read, the global file first, and one `found: <path>` line per saga or chapter file read from the global folder, so the run shows where its settings came from.
-- Saga writes to a config file only in `saga init`, and only the reviewer you give it when none is set.
+- Saga writes to a config file only in `saga init`, and only the reviewer you give it when none is set. `saga init` also writes [`prompts.toml`](#prompts), once.
 - The window's saved tabs sit beside the global file in `tabs.toml`, as [What it remembers](window.md#what-it-remembers) states, so `config.toml` holds only settings.
 
 ### How the places combine
@@ -116,7 +116,7 @@ Each setting takes its whole value from the most specific place that sets it. Fr
 
 ### Where a command's script is looked for
 
-- A command, `hooks.read`, `hooks.write`, `hooks.issues` or `hooks.remind`, runs through `sh -c` in the project folder.
+- A command, `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues` or `hooks.remind`, runs through `sh -c` in the project folder.
 - A script it names by a relative path is run from the folder of the file that set the command: `$XDG_CONFIG_HOME/saga/` for the global file, top-level or a `[project]` table, and the project folder for `.saga/config.toml`.
 - So `sh scripts/issues.sh` set globally runs `~/.config/saga/scripts/issues.sh` in every project, with no copy in any tree.
 - A command named without a `/`, such as `via`, is looked up on `PATH`, as in any shell.
@@ -151,6 +151,8 @@ A hook is a named point at which saga runs one project command from the saga con
 [saga.hooks]
 read = "via claude --read-only"
 write = "via codex --write"
+after_read = "sh scripts/after-review.sh"
+after_write = "sh scripts/after-build.sh"
 issues = "sh scripts/issues.sh"
 remind = "sh scripts/remind.sh"
 ```
@@ -159,6 +161,8 @@ remind = "sh scripts/remind.sh"
 | --- | --- | --- | --- |
 | `read` | an agent review gate | the brief on standard input | [its verdict line](gates.md#the-answer) |
 | `write` | an agent builder gate | its brief on standard input | its edits to the working tree |
+| `after_read` | once a review has ended | [one JSON line](#after-an-agents-run) on standard input | nothing saga reads |
+| `after_write` | once a build and the check after it have ended | [one JSON line](#after-an-agents-run) on standard input | nothing saga reads |
 | `issues` | [`saga issues`](commands.md#saga-issues) | nothing | one issue per line |
 | `remind` | [`saga remind`](commands.md#saga-remind), once nothing has moved for `remind_after` minutes | the reminder on standard input | nothing saga reads |
 
@@ -175,8 +179,85 @@ remind = "sh scripts/remind.sh"
 - A hook set to anything else, a list included, exits 2 with `cannot read <path>: saga.hooks.<key> is not a command`.
 - Set in the global file, `issues` runs `~/.config/saga/scripts/issues.sh`, one script for every project.
 - A check's `run` is not a hook. Saga runs it as a step's check and judges it by its exit status and, when the step sets `output`, its standard output.
-- `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these four with `cannot read <path>: saga.hooks.<key> is not a hook`.
+- `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these six with `cannot read <path>: saga.hooks.<key> is not a hook`.
 - `agents`, `agent_review`, `agent_build` and `issues` directly in `[saga]` are no saga setting, refused as any unknown key is.
+
+### After an agent's run
+
+`after_read` runs after each review and `after_write` after each build, once the step has its answer. A script there can tidy up, such as shortening the agent's conversation before its next run.
+Each reads one JSON line:
+
+```json
+{"project":"/home/ada/work/shop","saga":"checkout","step":12,"hook":"read","passed":true}
+```
+
+`hook` is `read` after a review and `write` after a build, and `passed` says whether the step has passed now.
+
+- It runs once, however the run ended: approved, rejected, failed, timed out or interrupted. A run counts from the moment saga records it, so one interrupted before its command could begin is told too, as the log tells it. A review that saga sent back for a missing answer or quote is still one run.
+- `saga go` answers without waiting for it.
+- The next review or build in the project waits until it is over, in any saga there. Checks go on meanwhile, and so does a review or build that another saga has already begun: it runs beside the hook.
+- It is stopped after 10 minutes, and when its saga is ended or started again.
+- It changes no step. When it fails or runs out of time, the saga's log gets one line, such as `saga.hooks.after_read failed after step 12: exited 1: <the first line it printed on standard error>`.
+- Without it nothing changes.
+
+## Prompts
+
+Every word saga sends an agent stands in one file, `prompts.toml` beside the global `config.toml`. `saga init` writes it once, and from then on it is yours: saga adds nothing to it, never changes it and keeps no copy to fall back on.
+
+```toml
+[reviewer]
+brief = '''
+Review step {step} of the saga {saga} in {project}: {prompt}
+
+Settled decisions the work follows:
+{decisions}
+
+End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when nothing is wrong
+'''
+```
+
+- A name in braces is a place, which saga fills with a fact.
+- Blank lines divide a text into paragraphs. A paragraph with a place saga has nothing for is left out with the blank lines after it, such as the decisions of a project that has none.
+- A paragraph with `{id}` always stays, since saga could not read an answer without the id. A place with nothing to say is empty there.
+- Saga does nothing else to a text, so all other blank lines and spaces reach the agent. A fact goes in as it is, once, without the line end after it: braces and blank lines in a step's prompt stay what they are.
+- The texts of `agent.user_rejected.no_reason` and `agent.lint` end a line saga prints, so one over several lines is put on one.
+
+| Entry | Who reads it, and when | Its places |
+| --- | --- | --- |
+| `reviewer.brief` | the reviewer, as each review starts | `{step}`, `{saga}`, `{project}`, `{prompt}`, `{changes}`, `{for_the_user}`, `{points}`, `{decisions}`, `{id}` |
+| `reviewer.for_the_user` | goes into `{for_the_user}` on a `user_review` step, with `approve_for_me` set | none |
+| `reviewer.no_verdict` | the reviewer, when saga could not read its reply | `{brief}` |
+| `reviewer.quote_not_found` | the reviewer, when quoted lines are not in the file | `{findings}`, `{brief}` |
+| `reviewer.points_missing` | the reviewer, when it left points without an answer | `{missing}`, `{brief}` |
+| `builder.brief` | the builder, as each build starts | `{step}`, `{saga}`, `{prompt}`, `{chapter}`, `{check}`, `{failed}`, `{decisions}`, `{findings}` |
+| `agent.rule`, and `hint` and `next` in `agent.<stop>` | the working agent, under what a command prints, as [The hint block](commands.md#the-hint-block) states | `{go}`, `{name}` |
+| `agent.user_rejected.no_reason` | the working agent, after `the user gave no reason`, when the window's Reject was pressed | none |
+| `agent.lint.file_exists`, `agent.lint.file_sections` and `agent.lint.freshness` | whoever runs [`saga lint`](commands.md#saga-lint), after what the warning found | `{path}` |
+| `agent.lint.line_count` | the same | none |
+| `agent.lint.uncommitted` | the same | `{question}`, the step that asks the user |
+| `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
+
+`{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again.
+
+A step writes a brief of its own with `reviewer_brief` or `builder_brief`, as [A brief of its own](sagas.md#a-brief-of-its-own) states.
+
+[`saga status --brief`](commands.md#what-a-step-will-send) prints what the current step will send, before it is sent.
+
+### When the wording is missing
+
+A review or build whose text saga can't find or use never starts. The command exits 2, the step stays where it is, no failure is counted and nobody is asked. Once the file is right, `saga go` goes on.
+
+| What is wrong | It prints |
+| --- | --- |
+| there is no file | `no <path>: run saga init, which writes it` |
+| an entry is missing | `<path> has no <entry>` |
+| the file is not valid TOML | `cannot read <path>: <reason>` |
+| saga knows no such entry | `cannot read <path>: <entry> is not an entry saga knows` |
+| an entry is not a text | `cannot read <path>: <entry> is not a text` |
+| a text names a place its entry doesn't have | `cannot read <path>: <entry> uses {<name>}, and takes <names>` |
+| `reviewer.brief` has no `{id}` | `<path>: reviewer.brief has no {id}, so saga could not read the reviewer's answer` |
+
+The lines under a stop start nobody, so a command goes on without them and prints that reason as its `hint:` line.
 
 ## Chapter kinds
 

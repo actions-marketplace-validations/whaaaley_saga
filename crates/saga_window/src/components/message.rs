@@ -2,9 +2,10 @@ use crate::components::pill;
 use crate::components::pill::Clicked;
 use crate::components::sign_off;
 use crate::components::sign_off::SignOffButtons;
+use crate::grid::EDGE;
 use crate::icons;
 use crate::icons::{BIG_ICON, WARNING_PATH};
-use crate::style::{BLUE, EDGE, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, SURFACE};
+use crate::style::{BLUE, LINE, LINE_RATIO, MONO_FAMILY, MUTED, RED, SURFACE};
 use gpui::{AnyElement, FontFeatures, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, rgb};
 
 pub fn printed_lines(reason: &str) -> Vec<String> {
@@ -16,7 +17,10 @@ pub fn refused(reason: &str) -> AnyElement {
 }
 
 pub fn refused_under(icon: &'static str, reason: &str, wrapped: bool) -> AnyElement {
-  let line = |line: String| if wrapped { div().whitespace_normal().child(line) } else { div().whitespace_nowrap().child(line) };
+  let line = |line: String| {
+    let shown = div().debug_selector(|| line.clone());
+    if wrapped { shown.whitespace_normal().child(line) } else { shown.whitespace_nowrap().child(line) }
+  };
   let lines = printed_lines(reason).into_iter().map(line);
   let printed = div()
     .id("refusal")
@@ -64,6 +68,8 @@ fn icon_over(icon: AnyElement, message: String) -> AnyElement {
     .into_any_element()
 }
 
+const SETTLED: &str = "Once this is settled, the saga shows here by itself.";
+
 pub fn unreadable(reason: &str, close: Option<Clicked>) -> AnyElement {
   let said = div()
     .debug_selector(|| String::from("unreadable"))
@@ -71,8 +77,16 @@ pub fn unreadable(reason: &str, close: Option<Clicked>) -> AnyElement {
     .pb(px(72.))
     .text_center()
     .text_color(rgb(MUTED))
-    .child("Saga can't read this file. Once it is right, the tab shows the saga by itself.");
-  div().relative().flex_1().flex().flex_col().child(refused(reason)).child(said).children(close.map(pill::close_pill)).into_any_element()
+    .child(div().debug_selector(|| String::from(SETTLED)).child(SETTLED));
+  div()
+    .relative()
+    .flex_1()
+    .flex()
+    .flex_col()
+    .child(refused_under(WARNING_PATH, reason, true))
+    .child(said)
+    .children(close.map(pill::close_pill))
+    .into_any_element()
 }
 
 pub fn refused_with_buttons(reason: &str, buttons: &SignOffButtons, failure: Option<String>) -> AnyElement {
@@ -123,6 +137,26 @@ mod tests {
     let (wrapped, kept) = (card(true, cx), card(false, cx));
 
     assert!(wrapped.0 <= 400. && wrapped.1 > kept.1 * 1.5, "{:?} {:?}", wrapped, kept);
+  }
+
+  const EDITED: &str = "saga: plan.toml is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, run saga end --reason <text> plan, copy the file to .saga/sagas/plan.toml, then run saga start .saga/sagas/plan.toml";
+
+  struct Unreadable;
+
+  impl gpui::Render for Unreadable {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+      div().flex().flex_col().w(px(360.)).h(px(700.)).child(unreadable(EDITED, None))
+    }
+  }
+
+  #[gpui::test]
+  fn a_refusal_reads_whole_above_a_line_that_holds_for_every_reason(cx: &mut gpui::TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| Unreadable);
+    cx.run_until_parked();
+
+    let line = cx.debug_bounds("Once this is settled, the saga shows here by itself.").expect("the line");
+    let reason = cx.debug_bounds(EDITED).expect("the reason");
+    assert!(reason.bottom() <= line.top() && reason.right() <= px(360.) && reason.size.height > px(100.), "{:?} {:?}", reason, line);
   }
 
   #[gpui::test]

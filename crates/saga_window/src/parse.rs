@@ -94,6 +94,7 @@ pub(crate) struct Step {
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Status {
   pub(crate) name: String,
+  pub(crate) runs: Option<String>,
   pub(crate) chapters: Vec<ChapterLine>,
   pub(crate) milestones: Vec<usize>,
   pub(crate) kinds: Vec<(usize, (String, String))>,
@@ -292,6 +293,7 @@ pub(crate) fn parse_status(text: &str) -> Status {
   let mut began = None;
   let mut kinds = Vec::new();
   let mut pauses = None;
+  let mut runs = None;
   let mut milestone = None;
   for line in lines {
     if line.starts_with("milestone ") {
@@ -305,6 +307,8 @@ pub(crate) fn parse_status(text: &str) -> Status {
         kinds.push((label.0, kind));
       }
       group = Some(label);
+    } else if let Some(said) = line.strip_prefix("    runs ").filter(|_| chapters.is_empty() && group.is_none()) {
+      runs = Some(String::from(said));
     } else if let Some(at) = line.strip_prefix("    began ") {
       began = at.parse().ok();
     } else if let Some(named) = line.strip_prefix("    needs ") {
@@ -345,7 +349,14 @@ pub(crate) fn parse_status(text: &str) -> Status {
       group.2 = state;
     }
   }
-  Status { name, chapters, milestones, kinds, pauses }
+  Status {
+    name,
+    runs,
+    chapters,
+    milestones,
+    kinds,
+    pauses,
+  }
 }
 
 pub(crate) fn chapter_state(labels: impl Iterator<Item = Label> + Clone) -> Label {

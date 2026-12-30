@@ -1,63 +1,63 @@
 {
   "arch": "x86_64",
-  "load": "1.32",
+  "load": "1.54",
   "platform": "linux",
   "processors": 12,
   "rows": [
     {
       "tool": "saga",
-      "version": "0.3.0-17-gb9d8c86",
+      "version": "v0.30.0",
       "time": {
-        "min": 112.637,
-        "median": 118.804,
-        "max": 139.186
+        "min": 89.933,
+        "median": 95.255,
+        "max": 100.968
       },
       "memory": {
-        "min": 3.267,
-        "median": 3.273,
-        "max": 3.289
+        "min": 3.313,
+        "median": 3.516,
+        "max": 3.578
       }
     },
     {
       "tool": "conductor",
       "version": "v0.1.57",
       "time": {
-        "min": 4039.994,
-        "median": 4136.425,
-        "max": 4590.147
+        "min": 3751.223,
+        "median": 3820.544,
+        "max": 3926.876
       },
       "memory": {
-        "min": 242.06,
-        "median": 242.108,
-        "max": 242.174
+        "min": 227.836,
+        "median": 228.121,
+        "max": 228.598
       }
     },
     {
       "tool": "archon",
       "version": "v0.20.2",
       "time": {
-        "min": 2878.908,
-        "median": 2922.977,
-        "max": 3034.753
+        "min": 2827.621,
+        "median": 2868.604,
+        "max": 2904.673
       },
       "memory": {
-        "min": 356.033,
-        "median": 359.255,
-        "max": 367.936
+        "min": 311.918,
+        "median": 313.641,
+        "max": 320.012
       }
     },
     {
       "tool": "fabro",
       "version": "v0.254.0",
       "time": {
-        "min": 393.788,
-        "median": 405.886,
-        "max": 421.322
+        "min": 377.675,
+        "median": 390.264,
+        "max": 404.963
       },
       "memory": {
-        "min": 173.231,
-        "median": 180.323,
-        "max": 184.638
+        "min": 72.063,
+        "median": 73.73,
+        "max": 76.543
       }
     }
   ],

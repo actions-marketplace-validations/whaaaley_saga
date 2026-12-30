@@ -8,12 +8,13 @@ Your agents, your projects and `saga` itself stay inside WSL, where they work as
 You need Windows 10 or 11 on a 64-bit x86 PC with WSL 2, and a Linux distribution in it that runs `saga`, as [Install](../README.md#install) lists.
 
 1. Inside WSL, install `saga` as on any Linux. You don't need `saga-window` there.
-2. On Windows, download `saga-window-windows-x86_64.zip` from the same [release](https://github.com/whaaaley/saga/releases) and unpack `saga-window.exe` into a folder of yours.
-3. Double-click it.
+2. On Windows, download `saga-window-windows-x86_64.zip` from the same [release](https://github.com/whaaaley/saga/releases) and unpack it into a folder of yours.
+3. Double-click `saga-window.exe`.
+4. To find Saga in the Start menu, right-click `install-shortcut.ps1` in that folder and press "Run with PowerShell". It adds one shortcut for you alone and changes nothing else.
 
 The program isn't signed, so on its first start Windows says it protected your PC: press "More info", then "Run anyway".
 
-To update, close the window, replace the file and start it again. Keep `saga` and `saga-window.exe` on the same release.
+To update, close the window, replace the files and start it again. The shortcut stays right as long as the folder stays where it is: after moving it, run the script again. To take the shortcut away, right-click Saga in the Start menu, open its file location and delete it there. Keep `saga` and `saga-window.exe` on the same release.
 
 ## Use
 

@@ -80,8 +80,6 @@ pub(crate) enum Answer {
   Reject,
 }
 
-const REJECTED: &str = "ask the user in the chat what to change";
-
 impl Answer {
   pub(crate) fn pressed(accept: bool) -> Answer {
     if accept { Answer::Accept } else { Answer::Reject }
@@ -124,22 +122,28 @@ pub(crate) fn answer_command(id: &str, answer: &Answer) -> Vec<String> {
   let words = |verb: &str| vec![String::from(verb), String::from("--id"), String::from(id)];
   match answer {
     Answer::Accept => words("accept"),
-    Answer::Reject => words("reject").into_iter().chain([String::from(REJECTED)]).collect(),
+    Answer::Reject => words("reject").into_iter().chain([String::from("--no-reason")]).collect(),
   }
 }
 
+#[cfg(test)]
 pub(crate) fn sign_off(name: &str, view: &View, requests: &[Filed]) -> Option<SignOff> {
+  sign_offs(name, view, requests).into_iter().next()
+}
+
+/// Every question a saga asks: the one it stopped at, and the one it went on past.
+pub(crate) fn sign_offs(name: &str, view: &View, requests: &[Filed]) -> Vec<SignOff> {
   match view {
-    View::Saga { current: Some(current), .. } => match current.question.clone() {
-      Some(id) => Some(SignOff {
-        number: current.number?,
+    View::Saga { current: Some(current), .. } => {
+      let asked = current.question.clone().zip(current.number).map(|(id, number)| SignOff {
+        number,
         title: current.prompt.split_whitespace().collect::<Vec<&str>>().join(" "),
         id,
-      }),
-      None => current.meanwhile.as_deref().and_then(aside),
-    },
-    View::Refused(_) => requests.iter().filter(|filed| filed.tool == "saga" && filed.saga == name).find_map(filed_step),
-    _ => None,
+      });
+      asked.into_iter().chain(current.meanwhile.as_deref().and_then(aside)).collect()
+    }
+    View::Refused(_) => requests.iter().filter(|filed| filed.tool == "saga" && filed.saga == name).filter_map(filed_step).collect(),
+    _ => Vec::new(),
   }
 }
 
@@ -432,6 +436,7 @@ mod tests {
       title: String::from(title),
       detail: String::new(),
       saga: String::new(),
+      at: None,
     };
     let requests = HashMap::from([(PathBuf::from("/a"), vec![filed("other", "an other"), filed("another", "an another")]), (PathBuf::from("/b"), vec![filed("other", "b other")])]);
     let target = |project: &str, tool: &str| DialogTarget::Request {
@@ -597,10 +602,10 @@ mod tests {
   }
 
   #[test]
-  fn a_reject_press_tells_the_agent_to_ask_the_user_in_the_chat() {
+  fn a_reject_press_sends_no_words_of_its_own() {
     let (_, command) = press(&Busy::new(), &fixtures::pressed_tab(), 7, &fixtures::review_sign_off(), &Answer::Reject).expect("the reject press runs");
 
-    assert_eq!(command, fixtures::args(&["reject", "--id", "91b7", "ask the user in the chat what to change"]));
+    assert_eq!(command, fixtures::args(&["reject", "--id", "91b7", "--no-reason"]));
   }
 
   #[test]
@@ -749,6 +754,7 @@ mod tests {
       title: String::from(title),
       detail: String::new(),
       saga: String::from("demo"),
+      at: None,
     }
   }
 
@@ -762,7 +768,7 @@ mod tests {
   #[test]
   fn a_question_s_buttons_answer_the_id_the_read_printed() {
     assert_eq!(sign_off("plan", &asking("sign-off: Show it"), &[]), Some(fixtures::review_sign_off()));
-    assert_eq!(answer_command("91b7", &Answer::Reject), ["reject", "--id", "91b7", REJECTED]);
+    assert_eq!(answer_command("91b7", &Answer::Reject), ["reject", "--id", "91b7", "--no-reason"]);
   }
 
   #[test]

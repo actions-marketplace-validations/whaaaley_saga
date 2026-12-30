@@ -40,9 +40,19 @@ struct Entry {
   does: Option<&'static str>,
 }
 
+/// Where a key acts that a field for text would type or take for itself.
+const OUTSIDE_A_FIELD: &str = "!Field";
+
+/// The name the window gives itself among the key contexts, without which none is outside a field.
+pub(crate) const WINDOW: &str = "Saga";
+
+fn typed(keys: &str) -> bool {
+  ["up", "down", "k", "j", "left", "right", "space", "shift-space", "pagedown", "pageup"].contains(&keys)
+}
+
 fn entry<A: gpui::Action>(keys: &'static str, action: A, does: Option<&'static str>) -> Entry {
   Entry {
-    binding: KeyBinding::new(keys, action, None),
+    binding: KeyBinding::new(keys, action, typed(keys).then_some(OUTSIDE_A_FIELD)),
     keys,
     also: None,
     does,
@@ -76,7 +86,7 @@ fn table() -> Vec<Entry> {
     entry_or("down", "j", SwitcherDown, "Select the step below that ran"),
     entry("k", StepUp, None),
     entry("j", StepDown, None),
-    entry("ctrl-b", ToggleIssues, Some("Show or hide the issues")),
+    entry("ctrl-b", ToggleIssues, Some("Show or hide approvals and issues")),
     entry("ctrl-r", ToggleSidebar, Some("Show or hide the run log")),
     entry("ctrl-j", JumpToLatest, Some("Glide the run log to its newest line")),
     entry("left", PreviousScreen, Some("Show the previous screenshot")),
@@ -148,7 +158,7 @@ mod tests {
   #[test]
   fn ctrl_b_shows_or_hides_the_issues_sidebar() {
     assert!(binds("ctrl-b", &ToggleIssues));
-    assert_eq!(listed("Ctrl+B").as_deref(), Some("Show or hide the issues"));
+    assert_eq!(listed("Ctrl+B").as_deref(), Some("Show or hide approvals and issues"));
   }
 
   #[test]

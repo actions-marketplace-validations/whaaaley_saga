@@ -1,7 +1,7 @@
 use crate::format::saga::Saga;
 use crate::output::warn;
 use crate::progression::machine::{self, Decision, Progression, Stop};
-use crate::progression::types::State;
+use crate::progression::types::{Reply, State};
 use crate::requests::pin;
 use crate::requests::request::{self, RequestFile};
 use crate::state::store;
@@ -17,6 +17,7 @@ pub(crate) struct Question {
   pub(crate) title: String,
   pub(crate) detail: String,
   pub(crate) aside: bool,
+  pub(crate) answers: usize,
   filed: String,
 }
 
@@ -53,7 +54,8 @@ pub(crate) fn aside(name: &str, saga: &Saga, state: &State) -> Option<Question> 
 fn asked_at(name: &str, saga: &Saga, state: &State, aside: bool) -> Option<Question> {
   let index = state.at(saga);
   let title = saga.chapter.get(index).map(|chapter| chapter.prompt.split_whitespace().collect::<Vec<&str>>().join(" ")).unwrap_or_default();
-  let about = format!("{} {} {}", state.entry().unwrap_or_default(), state.inner().unwrap_or_default(), title);
+  let entry = state.active.as_ref().map(|active| active.asked_as.as_ref().unwrap_or(&active.entry).as_str()).unwrap_or_default();
+  let about = format!("{} {} {}", entry, state.inner().unwrap_or_default(), title);
   Some(Question {
     id: id_of(&state.run.to_string(), &about, state.answers),
     name: String::from(name),
@@ -61,8 +63,28 @@ fn asked_at(name: &str, saga: &Saga, state: &State, aside: bool) -> Option<Quest
     about,
     title,
     aside,
+    answers: state.answers,
     detail: state.left().map_or_else(String::new, |why| format!("left to the user: {}", why)),
   })
+}
+
+/// A rejection the agent has not answered yet: its step, and whether it still waits for the chapter that went on.
+pub(crate) struct Rejected {
+  pub(crate) step: usize,
+  pub(crate) kept: bool,
+}
+
+pub(crate) fn rejected(id: &str, saga: &Saga, state: &State) -> Option<Rejected> {
+  let is_asked = |about: &str, answers: usize| id_of(&state.run.to_string(), about, answers) == id;
+  if let Some(aside) = &state.aside
+    && let Some(Reply::Rejected { about, answers, .. }) = &aside.reply
+    && is_asked(about, *answers)
+  {
+    let step = machine::aside_step(saga, &aside.active);
+    return Some(Rejected { step, kept: true });
+  }
+  let refused = state.refused.as_ref().filter(|refused| is_asked(&refused.about, refused.answers));
+  refused.map(|_| Rejected { step: state.at(saga) + 1, kept: false })
 }
 
 pub(crate) fn started(name: &str) -> anyhow::Result<Vec<Question>> {

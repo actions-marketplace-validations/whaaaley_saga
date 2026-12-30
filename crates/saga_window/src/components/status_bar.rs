@@ -1,16 +1,17 @@
 use crate::components::fade;
 use crate::components::fade::Fill;
 use crate::components::tabs::SidebarToggle;
+use crate::grid::SLIM_BAR;
 use crate::icons;
-use crate::icons::{ISSUES_OPEN_PATH, ISSUES_PATH, SIDEBAR_OPEN_PATH, SIDEBAR_PATH, SMALL_ICON};
+use crate::icons::{BIG_ICON, ISSUES_OPEN_PATH, ISSUES_PATH, SIDEBAR_OPEN_PATH, SIDEBAR_PATH};
 use crate::parse;
-use crate::style::{FOOT_HEIGHT, HOVERED, LINE, LINE_RATIO, MUTED, SURFACE, TEXT, band_shade};
-use gpui::{AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px, rgb};
+use crate::style::{HOVERED, LINE, LINE_RATIO, MUTED, SURFACE, TEXT, band_shade};
+use gpui::{AnyElement, App, ClickEvent, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Window, div, px, rgb};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const BUTTON_WIDTH: f32 = 28.;
+const BUTTON_WIDTH: f32 = 32.;
 const BUTTON_HEIGHT: f32 = 24.;
-const SIDE: f32 = 6.;
+const SIDE: f32 = 4.;
 
 pub struct StatusBarInput<'a> {
   pub glance: Option<String>,
@@ -19,12 +20,14 @@ pub struct StatusBarInput<'a> {
   pub raw: bool,
   pub issues: Option<SidebarToggle>,
   pub run_log: Option<SidebarToggle>,
+  /// Its two corners, where they are the window's own.
+  pub round: [Pixels; 2],
 }
 
 fn sidebar_button(id: &'static str, paths: (&'static str, &'static str), toggle: SidebarToggle) -> AnyElement {
   let (path, color) = if toggle.open { (paths.0, TEXT) } else { (paths.1, MUTED) };
   let on_toggle = toggle.on_toggle;
-  let icon = icons::icon(path, SMALL_ICON).text_color(rgb(color));
+  let icon = div().debug_selector(move || format!("{id}-icon")).child(icons::icon(path, BIG_ICON).text_color(rgb(color)));
   let button = div()
     .id(id)
     .debug_selector(|| String::from(id))
@@ -45,7 +48,15 @@ fn told(event: &str) -> String {
 }
 
 pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
-  let StatusBarInput { glance, event, note, raw, issues, run_log } = input;
+  let StatusBarInput {
+    glance,
+    event,
+    note,
+    raw,
+    issues,
+    run_log,
+    round,
+  } = input;
   let issues = issues.map(|toggle| sidebar_button("issues-toggle", (ISSUES_OPEN_PATH, ISSUES_PATH), toggle));
   let run_log = run_log.map(|toggle| sidebar_button("sidebar-toggle", (SIDEBAR_OPEN_PATH, SIDEBAR_PATH), toggle));
   let bar = div()
@@ -54,11 +65,13 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     .flex_none()
     .items_center()
     .gap_2()
-    .h(px(FOOT_HEIGHT))
+    .h(px(SLIM_BAR))
     .px(px(SIDE))
     .text_size(px(11.))
     .line_height(px(11. * LINE_RATIO))
     .bg(band_shade())
+    .rounded_bl(round[0])
+    .rounded_br(round[1])
     .border_t_1()
     .border_color(rgb(LINE))
     .children(issues);
@@ -66,7 +79,7 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     let drawn = format!("status-glance {text}");
     div().debug_selector(move || drawn).flex_none().pr_2().text_color(rgb(MUTED)).child(text)
   });
-  let said = div().flex_1().min_w_0().flex().items_center().gap_2().children(glance);
+  let said = div().debug_selector(|| String::from("status-words")).flex_1().min_w_0().overflow_hidden().flex().items_center().gap_2().children(glance);
   let said = if let Some(note) = note {
     let shown = fade::trailing(String::from(note), Fill { background: band_shade(), hovered: None }).text_color(rgb(MUTED));
     said.child(shown.debug_selector(|| String::from("status-note")))
@@ -74,7 +87,7 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or_default();
     let event = fade::trailing(told(event), Fill { background: band_shade(), hovered: None });
     let ago = div().flex_none().text_color(rgb(MUTED)).child(parse::ago(now.saturating_sub(*at) / 1000));
-    said.child(event).child(ago.debug_selector(|| String::from("status-ago")))
+    said.child(event).child(fade::whole(ago.debug_selector(|| String::from("status-ago"))))
   } else {
     said.child(div().text_color(rgb(MUTED)).child("No events yet"))
   };
@@ -100,10 +113,13 @@ mod tests {
 
   struct Bar(Option<&'static str>);
 
+  struct Narrow(f32);
+
   impl gpui::Render for Bar {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
       let event = (0, String::from("Step 3 passed"));
       let input = StatusBarInput {
+        round: [px(0.); 2],
         glance: Some(String::from("Quiet for 3h")),
         event: Some(&event),
         note: self.0,
@@ -112,6 +128,29 @@ mod tests {
         run_log: None,
       };
       div().w(px(720.)).child(status_bar(input, |_, _, _| {}))
+    }
+  }
+
+  impl gpui::Render for Narrow {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+      let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+      let event = (now, String::from("Step 3 passed: Write the header row first"));
+      let toggle = || {
+        Some(SidebarToggle {
+          open: false,
+          on_toggle: std::rc::Rc::new(|_, _| {}),
+        })
+      };
+      let input = StatusBarInput {
+        round: [px(0.); 2],
+        glance: Some(String::from("Its agent works, 12m ago")),
+        event: Some(&event),
+        note: None,
+        raw: false,
+        issues: toggle(),
+        run_log: toggle(),
+      };
+      div().w(px(self.0)).child(status_bar(input, |_, _, _| {}))
     }
   }
 
@@ -151,5 +190,26 @@ mod tests {
       "Check not met yet on step 3: one test fails (exit status: 1, expected 0)"
     );
     assert_eq!(told("Step 3 passed: Check failed on step 2"), "Step 3 passed: Check failed on step 2");
+  }
+
+  #[gpui::test]
+  fn the_age_keeps_its_space_before_raw_and_is_left_out_where_it_doesn_t_fit(cx: &mut gpui::TestAppContext) {
+    let mut shown = Vec::new();
+    for width in (240..=420).step_by(10) {
+      let (_, cx) = cx.add_window_view(move |_, _| Narrow(width as f32));
+      cx.run_until_parked();
+      let [glance, raw] = ["status-glance Its agent works, 12m ago", "raw-toggle"].map(|part| cx.debug_bounds(part).unwrap());
+      let ago = cx.debug_bounds("status-ago");
+      let told = "just now".len() as f32;
+
+      if let Some(ago) = ago {
+        assert!(ago.right() + px(8.) <= raw.left() && ago.size.width > px(5. * told), "{width}: {ago:?} {raw:?}");
+      } else {
+        assert!(raw.left() - glance.right() < px(8. * 3. + 7. * told), "{width}: left out with room between {glance:?} and {raw:?}");
+      }
+      shown.push(ago.is_some());
+    }
+
+    assert_eq!((shown.first(), shown.last()), (Some(&false), Some(&true)), "{shown:?}");
   }
 }

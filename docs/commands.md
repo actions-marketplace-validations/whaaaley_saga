@@ -95,11 +95,13 @@ A saga file can word the line itself:
 - A step's own key wins over its saga file's top-level default of the same name. An included step takes only its own file's defaults.
 - `next` on an `agent_review` step, `next_dirty` on any other, and a text holding a newline exit 2 at any command.
 
-Whenever more than one saga is started, each `saga go` in a `next:` or `hint:` line reads `saga go --saga <name>`, so the command it gives never refuses. A `saga go` in a text the saga file wrote itself is left as written when `--saga ` already follows it.
+Whenever more than one saga is started, `{go}` in a `next:` or `hint:` text stands for `saga go --saga <name>`, so the command it gives never refuses, and else for `saga go`. A `next` in a saga file takes `{go}` and `{name}` too, and is otherwise printed as written.
 
 ### The hint block
 
-Output ends with a hint block for the agent reading it, after one blank line: one `hint: <text>` line saying what to know or read for the step ahead, then `rule: never loosen a check, and leave saga accept and saga reject to the user`, then the `next:` line where there is one. An agent reading from the bottom meets the next step first. The block names no file to read, so an agent that has only the command knows what to do.
+Output ends with a hint block for the agent reading it, after one blank line: one `hint: <text>` line saying what to know or read for the step ahead, then a `rule: <text>` line, then the `next:` line. An agent reading from the bottom meets the next step first.
+
+Its words come from `[agent]` in [`prompts.toml`](config.md#prompts), a `hint` and a `next` for each stop. An empty text leaves its line out. The lines here and in the tables below are the ones `saga init` writes there.
 
 - Every command prints it but `window`, `--version`, and `status` with any flag but `--saga` and `--session`, whose output the window, hooks and scripts read. Output that is only `<Name>: complete` has none either.
 - Output holding several sagas' blocks gives each its own hint block, directly above its `next:` line.
@@ -127,7 +129,8 @@ The hint follows the state the output leaves, refusals and failures included:
 
 ### One renderer
 
-- Every line saga prints for an agent, and every brief it hands a reviewer or builder, is rendered by one renderer from one message per block. Each block therefore reads the same wherever it prints, byte for byte as [agent-interface.md](agent-interface.md) shows.
+- What an agent is told to do comes from [`prompts.toml`](config.md#prompts) or the saga file alone. In the code one type stands for such a text. It can only be made from a toml, and only it reaches a hook's standard input.
+- Every line saga prints for an agent is rendered by one renderer from one message per block. Each block therefore reads the same wherever it prints, byte for byte as [agent-interface.md](agent-interface.md) shows.
 
 ## Stops
 
@@ -151,7 +154,7 @@ Only a `user_review` step stops for the user, and with `approve_for_me` set only
 
 ### Stuck steps
 
-A step is stuck when its reviewer escalates or gives no answer, or when it reaches [the round cap](#the-round-cap). It stops for the agent with `stop: stuck: <why>`, and the agent tells the user in the chat.
+A step is stuck when its reviewer escalates, gives no answer or keeps leaving out [points it must answer](gates.md#points-a-review-must-answer), or when it reaches [the round cap](#the-round-cap). It stops for the agent with `stop: stuck: <why>`, and the agent tells the user in the chat.
 
 - `saga go` tries the step again, with its count of failures started over. It never passes a check that fails, so a gate still opens only when its condition holds.
 - A stop hook's `saga go --session` reports a stuck step once and never tries it again by itself, so an agent does not loop on it.
@@ -214,6 +217,7 @@ The next command that takes saga's lock after that run has gone takes the review
 - While a reviewer still runs it leaves the review in flight, so a run meeting it waits on it as on any running gate.
 - Once the reviewer has exited it reads the verdict line from the output file and applies it as if the reviewer had answered the run that started it.
 - A rejection applied this way has been shown to nobody, so the next `saga go` shows its findings and stops, whichever command applied it. The `saga go` after that answers it. A round rejected with `review interrupted` has no findings to show, so it is reviewed again at once.
+- A review that must [answer points](gates.md#points-a-review-must-answer) has nobody left to ask for the missing ones. The answers of all its replies count together. A rejection counts with every finding heard so far, also when its reviewer ran out of time or still owed saga a quote. A reply to a request for quotes takes the place of the one before it, as in a review that is watched, and a rejection none of whose quotes saga found reads as `review timed out` when none comes. An approval without all its answers reads as `review interrupted`.
 - A reviewer gone with no verdict line, and no answer recorded before, has the round rejected with `review interrupted`, counting one failure.
 - It never stops a process group it found in saga's state. It reads only leases and files.
 
@@ -248,7 +252,7 @@ A run is known to be alive the same way while it runs a check, a build or a [`wh
 ### Findings the agent will not fix
 
 - An agent that will not fix a finding, because a settled decision or a later step already answers it, writes why into `.saga/decisions.md`.
-- Every review brief carries each line of that file, when it exists, under `Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:`. PLAN.md is where a project may keep what its user decided, at its root; saga neither writes it nor needs it. The lines are the working agent's claims for the reviewer to check, never rulings.
+- Every review brief carries that file, when it exists, in the place `{decisions}`. The lines are the working agent's claims for the reviewer to check, never rulings.
 - A `.saga/decisions.md` that exists but cannot be read stops the run with `cannot read .saga/decisions.md: <reason>` before any id is issued, counting nothing, so no reviewer runs without the decisions it was promised.
 
 ### Skipped findings
@@ -358,6 +362,7 @@ stop hook: saga go --session <id>
 
 It sets up nothing else:
 
+- When there is no [`prompts.toml`](config.md#prompts) beside the global config, it writes one and prints `wrote <path>`. It never changes one that is there.
 - `saga init` writes no chapters, sagas, scores or scripts, and `saga` embeds none. The ones to start from are in this repository's `library/`, as [The starter set](sagas.md#the-starter-set) states.
 - `scripts/check` goes into each project and is filled in there, since chapters run `scripts/check lint`, `test` and `cov` from the project folder.
 - The targets in `library/via.toml` go into `~/.config/via/via.toml`, where via finds them from every project.
@@ -398,7 +403,7 @@ A project has one saga, so `start` begins no second one:
 When a saga of that name is already started, alone or beside others:
 
 - Without `--force` it exits 2 while that saga is not complete, one reopened by an appended step included.
-- It also exits 2 when that saga, complete or not, was started from another path, so `sagas/plan.toml` and `other/plan.toml` never share a state by accident.
+- It also exits 2 when that saga, complete or not, was started from another path, so `sagas/plan.toml` and `other/plan.toml` never share a state by accident. For the project's own copy of the shared saga that runs, it says `<name> is not complete: run saga go --saga <name> to go on from <path>, or start with --force`.
 - It exits 2 on a complete saga too, and keeps its progress: `<name> is complete: add the next chapter at its end and run saga go, or for a reset run saga end --reason <text> <name> first`.
 - With `--force` it replaces that name's state in every case, running or complete, same path or another, and touches no other saga's state. The new run begins at its first step like any other.
 - A `start` that would replace a state that does not parse exits 2, with `--force` or without, with `<name> cannot be read: end it with saga end --reason <text> <name> first`. After that, `start` begins anew.
@@ -641,6 +646,15 @@ The numbers come from the system as the command ends, so measuring slows nothing
 - The CPU time covers the command and every process it started and waited for. One it left behind, or that was still at work when the check timed out, is not in it.
 - The memory is the most that any single one of those processes held, not all of them together.
 
+#### What a step will send
+
+`saga status --brief` prints the text the current step sends its reviewer or builder, before it is sent, and exits 0. `--saga <name>` picks the saga when several are started.
+
+- It is made by the same code that hands the text over, from the same [`prompts.toml`](config.md#prompts), so the two can't differ. Only the unlock id reads `<id>`, since each review gets a new one.
+- After a stop it is the text the next `saga go` sends, but for facts that change until then, such as a finding a new check brings.
+- For a step that starts no agent it prints `step <n> of <saga> sends nothing: <its check>`.
+- When the wording is missing it exits 2 with what the review itself would print.
+
 #### `--list`
 
 - `saga status --list` prints one line per started saga, sorted by name, `<name> <state> run <id>`. `<state>` is one of the five states above, and `<id>` the number `start` gives each run, new at every start.
@@ -676,6 +690,7 @@ The numbers come from the system as the command ends, so measuring slows nothing
 | `    asks     <kind> <id>` | under a step that waits for the user |
 | `  waiting <n>. <title>` | a step whose question the run [went on past](sagas.md#going-on-past-a-question), until the user answers it |
 | `chapter <k>: <label>` | heads each labeled chapter, `<k>` its chapter number |
+| `    runs <words>` | right after the saga's name, how often it runs in the words of its [`runs`](sagas.md#runs) |
 | `    began <epoch ms>` | right after the `chapter` line, when the chapter's first step became active, kept by the chapter's entry id so an edit elsewhere never moves it |
 | `    needs <m>, <j>` | after a `chapter` line, when its entry writes a nonempty `needs` |
 | `    pauses` | after a `chapter` line and its `needs` line, when the [pause point](#a-pause-point-saga-stop---after-chapter) stands behind that chapter |
@@ -719,7 +734,7 @@ When the user's Accept passes a step, saga keeps copies of its pictures:
 
 ### `saga issues`
 
-`saga issues` prints your tracker's backlog for the window's issues sidebar. Saga names no tracker and reads no tracker's files: you name a command that prints the backlog.
+`saga issues` prints your tracker's backlog for the issues in the window's left pane. Saga names no tracker and reads no tracker's files: you name a command that prints the backlog.
 
 ```toml
 [saga.hooks]
@@ -860,7 +875,12 @@ What comes back:
 - Without `--id` they answer the one question waiting in the project. With several they exit 2 with `several sagas wait for the user: name one with --id`, then one line for each, `<id> <name>: sign-off: <title>`.
 - Each takes saga's lock, does what [Stops](#stops) states in one state write, removes the request file and exits 0. It never runs a gate itself, so a press returns at once. After an Accept the window [carries on](#after-an-accept-saga-go---saga-name---carry-on).
 - The reason is one line. A missing or blank one exits 2 with `a reject needs its reason`, and one holding a newline or other control character with `a reject reason must be one line with no control characters`.
+- `saga reject --id <id> --no-reason` is the window's Reject. It records `the user gave no reason; <text>` as the reason, `<text>` being `agent.user_rejected.no_reason` in [prompts.toml](config.md#prompts). An empty text leaves `the user gave no reason`. A missing entry or file is named in its place, and the rejection counts all the same.
 - An answer to a question the run [went on past](sagas.md#going-on-past-a-question) is kept: it prints `accepted step <n>, taken up once this chapter ends`, or `rejected step <n>: <reason>, taken up once this chapter ends`, and the next answer to it is refused.
+- When the run stopped at a second question, the answer to that one takes the kept one up at once. Both are printed, `passed step <m>` and then `passed step <n>` or `rejected step <n>: <reason>`, and the first `saga go` after a rejection shows it before it asks again.
+- `saga reject --id <id> --note <reason>` gives a rejection its reason afterwards, as the window's field does. It takes the place of the reason recorded with the rejection of question `<id>`, answers nothing and starts nothing. The agent reads it as the step's open finding, and a session that already heard of the rejection hears it once more, with this reason, at its next stop. It prints `noted on step <n>: <reason>`, then the saga's block.
+- `--note` or `--id` without its value, and `--no-reason` without `--id`, exits 2 with the usage and answers nothing.
+- A `--note` for a question that wasn't rejected, or whose saga has asked again since, changes nothing and exits 2 with `rejection <id> is no longer open: tell the agent in the chat`.
 - With nothing waiting both exit 2 with `nothing waits for the user`, and with an id whose question has gone, with `request <id> is stale: the window shows the current one`.
 
 Each prints one of these lines, then the saga's block:
@@ -896,7 +916,7 @@ Weak checks:
 | a freshness test: a `run` whose words are exactly `test <path> -nt <other>` or `[ <path> -nt <other> ]` | `touching <path> passes; check what was written, such as grep -q '<text>' <path> beside the -nt test` |
 | a line count: a `run` that holds `wc -l`, on a check with no `output` or `output = "0"` | `a count of lines passes on files with nothing in them; count what they must hold, such as grep -c '<text>'` |
 
-- Each warning is one line on standard output, `warning: step <n>: <reason>; <suggestion>`, numbered as `saga status` numbers steps. A fix is written `step <n> fix <k>`. They come in step order with a step's fixes right after it, any newline in a path written as a space.
+- Each warning is one line on standard output, `warning: step <n>: <reason>; <suggestion>`. The reason is saga's, and the suggestion is the warning's entry of `agent.lint` in [prompts.toml](config.md#prompts), shown above as `saga init` writes it. An empty entry leaves the reason alone, and a missing one is named in the suggestion's place. Steps are numbered as `saga status` numbers them. A fix is written `step <n> fix <k>`. They come in step order with a step's fixes right after it, any newline in a path written as a space.
 - When a saga of that name was started from the same file, lint leaves out each step its run has passed, since a passed step can no longer be edited.
 - The `run` of a `command_succeed` or `agent_build` check is read as text split on whitespace into words, each word's surrounding single or double quotes removed and a trailing `;` dropped from the last.
 - An entry that would [go on past a question](sagas.md#going-on-past-a-question) before the commit that follows the question gets `it goes on while step <k> waits for the user, before the commit at step <m>; commit the work before step <k>`. A step whose `run` holds `git status --porcelain` counts as a commit.

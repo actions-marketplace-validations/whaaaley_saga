@@ -31,7 +31,9 @@ On Wayland, the window opens once the desktop has said which keyboard layout is 
 
 Along the top, across the whole window, are `Log` and a **tab** for each started saga. Under its name a tab says [who works on it](#who-works-on-a-saga), such as `Working on step 12, 2m ago`.
 
-A saga that runs by itself, round after round, is a **loop**. Loops have a quieter bar of their own under the tabs, as `Decisions Waits since 15:09`. A failed one is red there. Click a loop to see its last runs instead of its steps.
+A saga that runs by itself, round after round, is a **loop**. Loops have a quieter bar of their own under the tabs, as `Decisions Waits since 15:09`. A failed one is red there. Click a loop to see the round it works on, step by step, and the runs before it.
+
+On Windows, and on a Linux desktop that leaves the frame to its programs, the same row ends in the buttons that minimize, maximize and close the window. Drag the six dots beside them to move it. Closing the window stops no saga.
 
 The window opens on **the log**: what happened in every saga it reads, newest first. Click a line to go to that step, or a tab to see its saga. `Log` brings the log back.
 
@@ -41,7 +43,7 @@ A saga's tab shows:
 - **The step list**, each step under its chapter with an icon for how it stands and the gate it waits behind.
 - **A band** under the list, with the active step's check and what comes next.
 - **The run log** at the right: what the reviewer, the builder and each check print, as they print it.
-- **Issues** at the left: your tracker's backlog, when the project's config sets [`saga.hooks.issues`](config.md#hooks).
+- **Approvals and issues** at the left: on top every question that waits for you, from all your sagas, with Accept and Reject in place. Under it your tracker's backlog, when the project's config sets [`saga.hooks.issues`](config.md#hooks).
 - **A status bar** at the bottom, with who works on the saga and the last thing that happened. The button at its left end hides or shows the issues, and the one at its right end the run log.
 
 Click an earlier step to read what its checks and reviews printed. Click the active step to go back to the live log.
@@ -52,7 +54,9 @@ When a saga needs you, the log shows an amber line for it and its tab pulses. Cl
 
 1. Look at the work. Pictures the step made are shown in the dialog, and a click opens one larger.
 2. Press Accept to go on, or Reject to hand the step back to the agent.
-3. After a Reject, tell your agent in the chat what to change. The window has no text field.
+3. After a Reject, tell your agent in the chat what to change.
+
+The pane at the left lists every question that waits, from all your sagas, the oldest first. Click one to open it, and answer it there without leaving the saga you look at. After a Reject you can add a reason in the same place.
 
 Esc closes the dialog without answering. The question keeps its buttons in the step's row, and Ctrl+Enter opens the dialog again.
 
@@ -232,6 +236,7 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Step <n> is stuck: <why>` | a review that escalates or gives no answer, or the round cap |
 | `Review rejected on step <n>: <findings>` | an agent review gate's `reject` |
 | `Rejected by the user on step <n>: <reason>` | the user's reject |
+| `Reason added by the user on step <n>: <reason>` | the reason that followed a reject |
 | `Check failed on step <n>: <reason>` | each failed check a run starts, a fix's and a `when` that fails included, `<reason>` as its stop gives it. For a command that exits with a failure it is the last line the command printed, or the command itself when it printed nothing, then the exit status, as `` `test -s notes.md` (exit status: 1, expected 0) ``. For a check that printed other output it is both outputs, as `expected output hello, got helo` |
 | `Run ended on step <n>: <agent> <outcome> <duration ms> <lines> <new> <cached> <output> <calls> <cpu ms> <memory KiB>` | each builder, reviewer or check run as it ends, with the [tokens](gates.md#token-counts) it reported and [what its check used](commands.md#what-a-check-used), each 0 when there is none |
 | `Chapter <k> passed: <label>` | the command that leaves every step of labeled chapter `<k>` passed or skipped, at least one of them passed |
@@ -314,7 +319,7 @@ A click on a line:
 - It shows that saga's tab, opening it again when it was closed, with the line's step in view. A chapter's or milestone's line goes to its last step, and `Saga complete` to the saga's last step.
 - A hovered line lights its surface from the window's left edge to its right edge, at every size, to show it takes the click. The whole lit strip takes it. A line of a saga that is no longer started does neither.
 
-In a window under 720 pixels wide each entry takes two lines, with the time, mark and saga's name on the first and the text at full width on the second. The side margins shrink too.
+In a window under 720 pixels wide each entry takes two lines, with the time, mark and saga's name on the first and the text at full width on the second. It stands on the lines of [the grid](#the-grid), as every view does.
 
 #### Now
 
@@ -329,7 +334,7 @@ A group `Now` stands above the newest hour, with a line for each saga at work an
 - It began with the saga's newest event, whether the log has a line for that or not, so a review begins where the check before it ended. A question began when saga asked it, and shows no time while the window has read no event for it. Where its chapter began after that event, or the saga has none yet, it is when the chapter began. A line that knows neither shows no time.
 - Under a minute the words end in `just now`.
 - What waits for you comes first. Within both parts the one that began first is on top.
-- A saga that is paused, stopped, quiet, complete, stuck in its agent's hands or held by a [`when`](sagas.md#when) has no line. A loop follows the same rules, so one that waits for its next round has none.
+- A saga that is paused, stopped, quiet, complete, stuck in its agent's hands or held by a [`when`](sagas.md#when) has no line. A loop follows the same rules, so one that waits for its next round has none. Neither has one that failed, as the bar of the loops says.
 - A saga that asks something while it goes on has one line, for its question.
 - A click goes to that step on the saga's tab, as a click on a line of the log does.
 - A step that ends leaves the group and gets its line in the log. The log's line for a question that stands under `Now` is gray, and turns amber again once the group no longer shows it.
@@ -372,7 +377,7 @@ The saga's tab under its name and the status bar at the left both say the same w
 - Another tab shown during a slide starts the next one from where the bar is. A press on a moving bar stops it, so a press lands on what stood under the pointer. A press with the pointer where it was as the slide began does nothing until the slide ends, since what slid under it isn't what you pressed.
 - After a click on a tab the X of another one can come to rest under the pointer. Until the mouse moves, a press there shows that tab instead of closing it, so clicks at one place go from tab to tab. Presses on an X close one tab after another as before.
 - The wheel moves the bar, up and down as well as sideways, and ends a slide. A bar you moved stays until another tab is shown, or the shown one or the bar changes its size.
-- The bar keeps 8px on every side of its 32px tabs. In a tab and in `Log`, 6px stand before the icon, as above and below it, and 12px between it and the words.
+- The bar keeps 8px on every side of its 32px tabs. In a tab and in `Log`, 8px stand before the icon, as above and below it, and 16px between it and the words.
 
 A tab's background tells you about a saga you are not looking at:
 
@@ -387,13 +392,57 @@ A tab's background tells you about a saga you are not looking at:
 - A bell shows on a run a poll reads as complete after the window remembered it as not complete. A tab shown when that poll lands never gains one.
 - A tab becomes shown by a click, a keyboard shortcut, the switcher, a click on a line of the log, or the window choosing it, as when the shown tab closes. None is shown while the log is.
 
+### The title bar
+
+Saga draws the window's frame itself where nobody else does:
+
+| System | Who draws the frame |
+| --- | --- |
+| Windows | saga, with its buttons in the row of the tabs |
+| Linux | the desktop, as sway, KDE and every X11 desktop do, or saga where the desktop leaves it to the program, as GNOME does |
+| macOS | macOS, above the row of the tabs |
+
+The window tells the desktop its title, for a title bar the desktop draws and for its list of windows: `<saga> - Saga`, by the name on the shown tab or loop, and `Saga` on the log.
+
+In a frame that saga draws:
+
+- The row of the tabs holds the window's buttons at its edge, each 46 pixels wide and as high as the row, 48. So a click at the very edge of a screen still hits one. Their marks are small icons, in the middle of the button and of the row.
+- On Windows they are Minimize, Maximize and Close, at the right. On Linux their order and their side are the desktop's own setting, and a button the desktop can't do is left out. A button at the left stands before `Log`.
+- Maximize turns into Restore while the window is maximized.
+- A button has the window's background and a mark in the text's color. Pointed at it takes the shade `LIT`, and pressed the shade `LINE` with a muted mark. Close looks like the other two, with no red.
+- Close closes the window and nothing else: every saga goes on. A tab's own X closes that tab.
+- The grip is the empty part of the row between the last tab and the buttons, at least 64 pixels wide, marked by six dots of 3 pixels in two columns, 6 pixels from middle to middle. The dots are brighter while the pointer is on the grip, and brightest while it is dragged. With every button at the left, the grip stands beside them, 64 pixels wide, and the empty part behind the last tab drags the window too.
+- Dragging the grip moves the window, and a double click on it maximizes or restores the window. On Windows the grip and Maximize are the system's own, so dragging to an edge, the snap menu over Maximize and Win+Z work as everywhere.
+- The tabs take the room their names need and scroll once the grip is down to 64 pixels.
+- While another window has the focus, the marks, `Log` and the tabs' names are muted. The state icons keep their color.
+- On Linux the window has round corners of 10 pixels, a thin line around it and a shadow, in a margin of 16 pixels that also resizes it. An edge that touches a screen's edge or another window has none of them, and a maximized window has none at all.
+
+A narrow window leaves something out of the row, by the room `Log` and the tabs have beside the grip and the buttons:
+
+| Room | With three buttons, a window | The row |
+| --- | --- | --- |
+| below 254 | below 456 pixels | `Log` is its icon alone |
+| below 197 | below 399 | a tab's name may shrink to 36 pixels |
+| below 158 | below 360 | a button `Tabs` takes the place of the tabs, and opens the switcher |
+
+The window gets no narrower than 320 pixels there.
+
+### The app icon
+
+- On Linux and Windows the window has the logo as its icon, in the app launcher, the taskbar and the window switcher. On a Mac nothing changes.
+- The icon has two forms. Below 32 pixels it is the bare logo in a deeper green, `#14934E`, with a thicker line. From 32 pixels up it is the logo on a dark square with a rim. The square is the window's own dark, `#0C0F11`, and the rim its dimmest line, `#22272B`.
+- Each size is a picture of its own: 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 pixels. The desktop picks the nearest, so on a display that scales up it can take the square where you would expect the bare logo.
+- On Linux the window calls itself `saga-window`, the name of its launcher entry `saga-window.desktop`, which is how the desktop finds the icon. The entry starts the `saga-window` in `~/.local/bin`, where README.md installs it, and opens every saga you have started, as `saga window --all` does. X11 also gets the 256-pixel picture from the window itself.
+- On Windows the pictures are inside `saga-window.exe`.
+- A test draws every picture again from `assets/saga-logo.svg` and the window's colors, and fails when one differs. `SAGA_DRAW_ICONS=1 cargo test -p saga_window --bin saga-window app_icon` writes them anew.
+
 ### Loops
 
 A saga is a loop when its owner is a chosen name and not a session's id, as after `saga go --session decisions-loop`. Saga keeps the owner in `<state folder>/saga/<project>/owners/<saga>`, and the window reads it each time it reads the project. A session's id is a UUID, as every harness gives one.
 
 - A loop has no tab. It stands in a second bar under the tabs, in every view, and the keys for tabs pass it by. With no loop there is no second bar.
-- The bar is 37 pixels tall with the line under it. An opened loop is filled as the shown tab is, 26 pixels tall with 5 above and 5 below, and its icon and words are centered in that.
-- It reads `Loops`, then each loop by its saga's name, in the order of those names. Each has a small icon, its name and where it stands. Nothing in this bar blinks or pulses.
+- The bar is 36 pixels tall with the line under it. An opened loop is filled as the shown tab is, 28 pixels tall and in the middle of the bar, and its icon and words are centered in that.
+- It reads `Loops`, then each loop by its saga's name, in the order of those names. Each has an icon, its name and where it stands. Nothing in this bar blinks or pulses.
 - Once the loops are wider than the window, the bar scrolls sideways, fades at its edges and slides to a shown loop's neighbors, as the tab bar does.
 - In a window under 720 pixels wide it holds only the icons and names, with no `Loops` before them, and the name of a failed loop is red.
 
@@ -415,8 +464,24 @@ A run is a chapter of the loop's saga in which a step has passed or been tried. 
 
 A click on a loop, on its line in the log or on its row in the switcher shows its page. Nothing opens over the window:
 
-- At the top stand the words of its bar in small capitals, its name, and a button at the right. Under them, `Last good run` and when that ended, or `none yet`.
-- `LAST RUNS` lists its runs, the newest first and 50 at most: an icon, the time, the chapter's label, and how long it took. A run under way shows a spinner, when it began and how long it has gone. The one a failed loop stands at is red and says why it failed.
+- At the top stand the words of its bar in small capitals, its name, and a button at the right. Once its round has begun, the words also say how many of its steps have passed, over a bar like a saga's.
+- Under them stand the facts. `Runs` says how often, in the words of the saga's [`runs`](sagas.md#runs), and is left out without them. `Next run` says when the next round begins, and is left out where nothing runs the loop:
+
+  | Words | When |
+  | --- | --- |
+  | `09:00` | the next round has a [`not_before`](sagas.md#not_before). On another day it reads `Dec 28, 09:00` |
+  | `when its wait is over` | a [`when`](sagas.md#when) decides |
+  | `set when this one ends` | a round is under way, and the saga holds none after it |
+  | `after this one` | a round is under way, and the next one already stands in the saga |
+
+  `Last good run` says when that ended, or `none yet`.
+- While a round is under way, a line says who works on it: `Command` with the command that runs, or `Reviewer` or `Builder` with its model, and since when. What the agent hasn't told yet is left out. So is what the run, the round or the step before told. A failed loop's line reads `Failed`, in red, with the reason.
+- The round itself follows as on a saga's page: its steps, each with [its gate](#step-list), and under a review its rounds, who reviewed and what they found. A loop that rests shows its next round there, with no step lit. A chapter of the kind `wait` never stands there if a round follows it.
+- `LAST RUNS` lists the runs before that round, the newest first and 50 at most, and a wait only when it failed: the time, an icon, the chapter's label with what the run did, and how long it worked. The time is `21:12` today, `Sat 21:12` in the six days before, and else the date, `Dec 14`. An edit that gives its steps other numbers changes neither its time nor how long it worked. Click a run to open its steps and findings under it, and again to fold them.
+- What a run did is the line its last step's command printed, as in `Round 3: Decisions added: 12, overruled: 1`. A command that printed more than one line says nothing there. In a window under 720 pixels wide it stands on lines of its own under the label, whole. After it stands how often a review sent the run back: `sent back once`, `sent back 2 times`.
+- How long a run worked is the time its commands, builders and reviewers ran, added up. Hours in which it stood still, as after a used-up limit, count for nothing. A run whose history doesn't hold those times shows the time from its beginning to its end.
+- Rounds one after another whose steps were all skipped stand in one line with the arrow for skipped, `2 rounds skipped, not due`, and a wait between them is left out. A click opens their steps.
+- A click on a step shows what ran there in the run log, as on a saga's tab.
 - The button of a failed loop and of one that isn't running is `Run again`. It runs [`saga go --saga <name> --run <id>`](commands.md#from-run-again-saga-go---saga-name---run-id) in the background, which runs the failed check anew and then goes on with the rounds. Where saga refuses, a toast says why. Any other loop has [the button a saga has](#header-and-progress-bar), and one that waits for you has Accept and Reject there.
 - The sidebars, the status bar, `RAW` and the dialogs are as on a saga's tab. The keys that select a step do nothing, and those that scroll the list scroll the page.
 - `Log` and back shows the same loop again. Ctrl+H and Ctrl+L go to the left and right of the tab shown last, and Ctrl+W closes nothing.
@@ -433,6 +498,8 @@ The header shows the saga's name, `<passed> OF <total> PASSED`, a bar, and the s
 | `PAUSED`, in the muted color | `paused` |
 | `STOPPED BY YOU`, in the muted color | `held` |
 | `COMPLETE`, in green | `complete` |
+
+The name takes the width it needs. In a narrow window the state and its buttons stand under each other beside it, and under the name where even the widest of them has no room there.
 
 Beside the state stands a button which stops the saga or lets it go on:
 
@@ -478,7 +545,7 @@ Each step's row shows its number, icon and title:
 
 - Passed steps are marked done. One waiting on the user has an amber circle. The active one has its number highlighted and its title bold, and locked ones are dimmed.
 - A skipped step is muted, with a skip icon and its reason under the title, never the green check.
-- The steps sit one indent in from their chapter's header. A step's rounds and findings start under its title.
+- A step's number begins where its chapter's title does, however long it is, and its icon and title stand on lines of [the grid](#the-grid). Its rounds and findings start under its title.
 - A step shows no round beside its title, since the `round <k>` labels under the title name each round.
 - While a fix runs, the fixes sit as a small cycle under the active row, the running fix highlighted.
 - The rows sit with no gap between them, each holding its own space above and below as inner padding.
@@ -566,14 +633,33 @@ A chapter that needs others shows them in its heading line, after the rule and b
 
 ### Icons
 
-Every icon and spinner has one of two sizes, `BIG_ICON` and `SMALL_ICON` in `crates/saga_window/src/icons.rs`:
+Every icon and spinner has one of two sizes, `BIG_ICON` and `SMALL_ICON` in `crates/saga_window/src/icons.rs`. The size is how wide the icon is as you see it: each file in `assets/icons` ends where its drawing does, with no empty edge of its own.
 
 | Size | Pixels | Where |
 | --- | --- | --- |
-| big | 20 | what shows how something stands: a tab, the switcher, a step, the band, an issue, a notice, the picture viewer's arrows, and a message in place of a list |
-| small | 16 | what goes with a line of text: a gate's mark in the step list, a finding, a line of the log, an X, the status bar and the pill over a list |
+| big | 16 | every icon that says how something stands or what kind it is, wherever it is |
+| small | 12 | an X, an arrow that folds, scrolls or turns a page, and the marks of the window's own buttons |
 
-A state looks the same size everywhere it is big, so a tab's spinner is as large as its step's.
+So a state looks the same everywhere, and icons under each other have their middles under each other too.
+
+### The grid
+
+Every view stands on the same lines, so what is under each other lines up, in one view and from one view to the next. Their numbers are in `crates/saga_window/src/grid.rs`, counted in pixels from the left edge of the view, or of the sidebar it is in:
+
+| Line | What begins on it |
+| --- | --- |
+| 12 | a title, a heading, a step's number, a time, and an icon with nothing before it |
+| 44 | the text behind such an icon |
+| 56 | a step's icon |
+| 88 | a step's title, and the icon of what stands under a step or behind a time |
+| 120 | the text of what stands under a step, and a name behind a time and an icon |
+| 232 | the text behind such a name, and the text of the band, whose icon is 32 before it |
+
+- Everything ends 12 before the right edge.
+- Text begins on its line, and so does an icon: what is seen of its left edge stands on the line, never its middle.
+- Every distance and height is a multiple of 4. A bar is 48 tall, or 36 for the loops and the status bar, with its line. A row is 32 tall, or 28 in the log and under a step.
+- A narrow window has the same lines without the last one. Text that has no room beside its name goes under it.
+- In the [window preview](#window-preview), G lays the lines over every state, and G again takes them away. The window itself never shows them.
 
 ### A long step
 
@@ -597,7 +683,7 @@ The band under the list shows the active step's gate and check, a rejected revie
 | the saga is complete | `complete: all <total> steps passed`, `complete: 1 step passed` in a saga of one step, or `complete: <n> steps passed, <k> skipped` |
 | the step is stuck | a `stuck` row with the reason, and a `next` row saying the agent is to tell you and then try again |
 
-The gate row takes the step's gate kind as its key, `command gate`, `agent review gate`, `agent builder gate` or `user gate`. The key column is wide enough for the longest. The gate's mark sits beside it at the big [icon size](#icons), where the list's marks are small. Its text says only where the gate stands:
+The gate row takes the step's gate kind as its key, `command gate`, `agent review gate`, `agent builder gate` or `user gate`. The key column is wide enough for the longest. The gate's mark sits beside it. Its text says only where the gate stands:
 
 | Gate | Its text |
 | --- | --- |
@@ -618,7 +704,7 @@ The run log is the sidebar at the window's right. It shows the shown saga's agen
 Where it sits:
 
 - Between the tab bar and the status bar, the left column holds the header with its progress bar, the step list, the requests strip, the band and the toasts. The run log runs beside it from one bar to the other, on the panel color `#0C0F11` with a 1px left border in the border color.
-- It takes `AGENT_SIDEBAR_WIDTH` of the window's width, in `crates/saga_window/src/components/agent_output.rs`, and the left column takes the rest.
+- It takes `AGENT_SIDEBAR_WIDTH` of the window's width, in `crates/saga_window/src/components/agent_output.rs`, down to a multiple of 4 pixels, and the left column takes the rest.
 - Below `AGENT_SIDEBAR_MIN_WINDOW` wide, in the same file, the window shows no run log, so a narrow window keeps the list readable.
 - A window too narrow for both sidebars closes the issues first. It keeps the run log while the window is at least `AGENT_SIDEBAR_MIN_WINDOW` wide.
 - Its button is at the [status bar's](#status-bar) right end. A click on it or Ctrl+R hides or shows the run log for every tab. It starts shown each time the window opens.
@@ -633,8 +719,9 @@ What it shows:
 - A review's JSON answer is never shown as printed. A reject lists the findings the reviewer gave, the worst harm first and numbered in that order: the place, the problem, then its marks.
 - A finding's marks are one small line under its words: `<harm> harm`, red for high, amber for medium and muted for low, then the level, such as `certain`, in the muted color. They have no outline or background, and wrap in a small window.
 - The step list, the band and a skipped finding in the log draw the same line, from the `<harm> harm, <level>: ` that opens a finding there. The rest of the finding shows as printed, its rule in parentheses, and so does a finding that opens with no such words, as one stored before saga wrote them, or any other row, such as a fix.
+- A review that had to [answer points](gates.md#points-a-review-must-answer) shows each answer under its result: the point in the text color on its own line, and what was checked and found muted below it, wrapped to the log's width. A finding kept from an earlier reply draws there as a skipped one does.
 - The newest line stays in view as lines arrive. Scrolling up holds the user's place, and scrolling back to the bottom follows the newest line again.
-- Once the run ends its lines stay until the next builder or reviewer run of that saga replaces them. A footer reads `Run ended: <outcome>. Kept until the next agent run.`, or `Run ended. Kept until the next agent run.` when the output names no outcome. It sits above the status bar and is as tall, both `FOOT_HEIGHT` in `crates/saga_window/src/style.rs`.
+- Once the run ends its lines stay until the next builder or reviewer run of that saga replaces them. A footer reads `Run ended: <outcome>. Kept until the next agent run.`, or `Run ended. Kept until the next agent run.` when the output names no outcome. It sits above the status bar and is as tall, both `SLIM_BAR` in `crates/saga_window/src/grid.rs`.
 - The footer's right end reads `Reviewer <model>`, as `.saga/design/reviewer-model.png` draws. It is the model of the newest review in the log, as that review [named it](gates.md#the-model), or `unknown` once it has ended and named none. The runs of the chapter's earlier steps count too, so the name stays while a check runs, or the next review until that names its own. With no review in the log the footer holds only its text.
   - A builder's model is never shown there.
   - The name takes at most two thirds of the footer. The text at its left gives way first, and each fades out where it is cut.
@@ -730,17 +817,44 @@ Where the colors come from:
 - Every other line is highlighted from the hunk's own lines on its side: a removed line, a line the file no longer holds as printed, and every line of a file it cannot read.
 - A path with no extension the window knows, or none, leaves the lines' code in their plain colors.
 
-### Issues sidebar
+### Approvals and issues
 
-The issues sidebar at the window's left shows the shown project's backlog, as `.saga/design/issues-sidebar.png` draws the whole window.
+The pane at the window's left holds two parts in one column: **approvals**, the questions of every watched saga that wait for you, and under them the shown project's issues.
+
+#### Approvals
+
+- They stand there only while a question waits or a rejection can still take a reason. Without either, the issues have the whole pane.
+- Each question a saga asks the user is one row: of every project the window watches, whether its tab is open, closed or in the bar of the loops. A saga that went on past a question and stopped at another one has two rows. Requests of other tools stay in [their strip](#requests-from-other-tools).
+- The one that waits longest stands first, by the time its request was filed. A question without a request file stands last.
+- The bar on top, as tall as the tab bar, reads `APPROVALS` and `<n> waiting`.
+- A row holds the amber clock, the step's title on as many lines as it needs, and in muted text `<folder> / <saga> / Step <n> / <state>`. The state is `Waiting`, or what the saga does meanwhile in the words of its tab, such as `Checking step 14`. A saga named as its folder is named once.
+- The part is as tall as its rows, and at most half the pane. Past that its rows scroll by themselves, and the issues keep the other half.
+- A click on a row opens it in place on the active step's background, and closes it again. One row is open at a time. Esc closes it too.
+- An open row adds the step's whole prompt when its title isn't all of it, the request's detail, what the project's uncommitted change and the chapter's reviews amount to, `Accept goes on with: <the next step>`, the step's pictures, and Accept and Reject.
+- At a saga's last step the line reads `Accept completes the saga`. For a question the saga went on past, either one ends in `, once the work under way has ended`.
+- Both buttons run at the press, as [What a press does](#what-a-press-does) states, bound to the project, saga, run and question the row shows. A press on a question that has changed since does nothing. A row whose command runs shows its buttons busy, and a failed press leaves the row and its buttons.
+- No dialog opens by itself while an open row is in view or a reason is being written. It opens at the window's next read after that ends, or after the pane is hidden.
+- A hidden pane holds neither the keyboard nor the focus ring, so no key answers a question that isn't in view. What was open or typed in it is there again when it comes back.
+
+After a Reject in the pane:
+
+- Its row gives way to one that reads `<saga> sent back for changes` over `<folder> / Step <n> / Rejected`, with a field for a reason that takes the keyboard, `Add note` and `Dismiss`. It stands above the questions until one of the two is pressed or another question is rejected.
+- `Add note` or Enter runs `saga reject --id <id> --note <reason>`. That never votes again: the reason takes the place of `the user gave no reason` and the words after it, and the agent sees it when it next reads the step. A blank reason runs nothing.
+- A note that fails shows its failed toast, keeps the row and its text, and leaves the rejection as it is.
+- While the field has the keyboard, every key without Ctrl or Alt types into it, Esc gives the keyboard back to the window, and Tab goes on to the buttons.
+
+#### Issues
+
+The part under the approvals shows the shown project's backlog, as `.saga/design/issues-sidebar.png` draws the whole window.
 
 - Opened, it stays open on every tab. For a project whose saga config sets no `saga.hooks.issues` it lists no issue, so switching tabs never moves the list.
-- Its button is at the [status bar's](#status-bar) left end. A click on it or Ctrl+B hides or shows the sidebar for every tab. It starts shown each time the window opens.
-- It runs from the tab bar to the status bar on the panel color with a 1px right border in the border color. Its top bar, as tall as the tab bar, reads `ISSUES` in small capitals and `<n> open` at its right, `<n>` counting the issues not closed.
+- The pane's button is at the [status bar's](#status-bar) left end. A click on it or Ctrl+B hides or shows the pane for every tab. It starts shown each time the window opens.
+- A window with no room for the pane beside the list and the run log hides it. There the button and Ctrl+B open it over the left edge, 80 pixels narrower than the window at most, and nothing under it moves. Esc, Ctrl+B or a click beside it closes it.
+- The pane runs from the tab bar to the status bar on the panel color with a 1px right border in the border color. The issues' bar, as tall as the tab bar, reads `ISSUES` in small capitals and `<n> open` at its right, `<n>` counting the issues not closed.
 - It reads `saga issues` in the shown tab's project when the window reads that project, at most once per `ISSUES_INTERVAL`, in `crates/saga_window/src/tabs.rs`, so a tracker queried over the network runs no more often than that. The read runs beside every other read, so a slow tracker never holds up a press or a change to a saga.
 - A read inside the interval keeps the backlog last read. The interval passing reads nothing by itself; the next read of the project reads the backlog again.
 - It lists in-progress issues under `ACTIVE` and open ones under `NEXT`, and leaves closed ones out, as `.saga/design/issues-states.png` draws. Each group is sorted by priority, an issue with none after those with one, then by id. A group with no issue is left out.
-- Each issue shows its state icon at the step icons' size: a blue spinner for `in_progress`, a muted open circle for `open`, or a muted lock for an open issue any of whose `deps` is not closed.
+- Each issue shows its state icon: a blue spinner for `in_progress`, a muted open circle for `open`, or a muted lock for an open issue any of whose `deps` is not closed.
 - Its title follows, in the text color or muted when locked. Under it come its id, `P<n>` when it has a priority, and its labels joined by `, ` when it has any, muted and joined by a muted ` / `.
 - A click on an issue with a `link` opens it with `xdg-open`, on a Mac with `open`, its arguments passed directly, never through a shell.
 - When `saga issues` prints `issues off`, the sidebar lists no issue for that project, its button and Ctrl+B working as on any project.
@@ -748,7 +862,7 @@ The issues sidebar at the window's left shows the shown project's backlog, as `.
 
 An issue's dependencies, as `.saga/design/issues-deps-nested.png` draws three:
 
-- Each dependency an issue's `deps` names draws under it as one muted line: its state icon at the small [icon size](#icons), a green check once closed, then its id and title.
+- Each dependency an issue's `deps` names draws under it as one muted line: its state icon, a green check once closed, then its id and title.
 - Its own `deps` draw under it one indent further, every level shown.
 - A dependency the backlog does not list draws as its id alone after a muted open circle.
 - An issue already shown in the same row, above it in its chain or under another dependency, is drawn again without its own dependencies, so a cycle or a shared dependency ends.
@@ -810,13 +924,13 @@ Each runs `saga accept --id <id>` or `saga reject --id <id> <reason>` in the sag
 | is complete | `COMPLETE` in the header and no button, since it waits for its next chapter |
 
 - A complete saga keeps its place and its tab. A step added at its end carries on in the same run, and only `saga end` takes it away.
-- A saga whose file `saga status` refuses, its read exiting 2, keeps its tab, shows only the refusal, a line saying that the tab shows the saga once its file is right, and a `Close the tab` button when the window has another tab. It draws no steps.
+- A saga whose file `saga status` refuses, its read exiting 2, keeps its tab, shows only the refusal, whole and over as many lines as it needs, a line saying that the saga shows there by itself once this is settled, and a `Close the tab` button when the window has another tab. It draws no steps.
 
 ### What a press does
 
 - Accept runs its command at the click, with no dialog, since the click is the sign-off. That holds wherever it sits: a stopped step's row or the requests strip.
 - Once an Accept has passed its step, the window runs `saga go --saga <name> --carry-on` in the background, so the saga goes on at once, whether or not an agent is there. It keeps no output of that run and shows how it goes as it shows any other.
-- Reject runs its command at one press too, sending the reason `ask the user in the chat what to change`. The window holds buttons only and no text field, so the user tells the agent the rest in the chat.
+- Reject runs its command at one press too, `saga reject --id <id> --no-reason`, and sends no words of its own. What the agent reads then is [the text of prompts.toml](commands.md#saga-accept-and-saga-reject). From a step's row or a dialog the user tells the agent the rest in the chat, and in the pane a reason can [follow](#approvals).
 - The window runs each command directly, in the saga's project folder. The saga's name, its run id, the request's id and the reason are each passed as one argument, never through a shell.
 - A step the user rejected is the agent's again. It draws as any active step does, with the reason as its open finding.
 - While a button's command runs, every sign-off button of that saga shows busy and takes no clicks: on the stopped step's row and in the sign-off dialog. Enter does nothing for that saga, and Ctrl+Enter passes it over.
@@ -898,9 +1012,9 @@ The switcher, opened by Ctrl+P:
 - Ctrl+H and Ctrl+L show the tab to the left and right, and with Shift move the shown tab, each wrapping from one end of the bar to the other as tmux does. A move across the end swaps the shown tab with the one there.
 - Ctrl+PageUp and Ctrl+PageDown do the same as Ctrl+H and Ctrl+L, with Shift too, and Ctrl+1 and Ctrl+9 show the first and last tab, all as Chrome's tab keys do. Ctrl+W closes the shown tab as its X does.
 - Space and Shift+Space, or PageDown and PageUp, glide the list down and up by the part of the view below its top gradient, its height less the gradient's, stopping at either end.
-- With no dialog open, Tab and Shift+Tab move a focus ring through every button in the window, top to bottom, wrapping at either end: the stopped row's pair, then the requests strip's pairs. The tab bar takes no focus, and the list glides so the ringed button stays in view.
-- The ring is two pixels wide and three out from its button, in the color of the primary button of its pair: amber beside an amber Accept and blue beside a blue one, on both buttons of that pair. The dialog's ring follows the same rule.
-- Enter runs the ringed button exactly as its click does.
+- With no dialog open, Tab and Shift+Tab move a focus ring through every button in the window, top to bottom, wrapping at either end: the stopped row's pair, then the requests strip's pairs, then the approvals, each row and the buttons of an open one, and last the window's own buttons where saga draws them. Enter opens or closes the ringed row. The tabs take no focus, and the list glides so the ringed button stays in view.
+- The ring is two pixels wide and three out from its button, in the color of the primary button of its pair: amber beside an amber Accept and blue beside a blue one, on both buttons of that pair. The dialog's ring follows the same rule. On one of the window's own buttons it is blue and stands inside the button.
+- Enter runs the ringed button exactly as its click does, and on one of the window's own buttons Space does too.
 - A click anywhere, a read that removes the ringed button, a tab switch, a new run or a new decision at the ringed place clears the ring until the next Tab. Enter therefore never presses a sign-off the ring was not placed on.
 
 ### Raw mode
@@ -920,11 +1034,11 @@ A `RAW` toggle at the status bar's right swaps the step list and band for the pl
 
 ### Status bar
 
-- It is `FOOT_HEIGHT` tall along the foot of the whole window, on the band's darker shade, as `.saga/design/tab-bar-2.png` draws.
+- It is `SLIM_BAR` tall along the foot of the whole window, on the band's darker shade, as `.saga/design/tab-bar-2.png` draws.
 - The issues button is at its left end, and the run log button at its right end, after `RAW`. Each is a Phosphor sidebar icon. It is filled and lit while its sidebar shows, and outlined and muted in the same place while it does not.
 - In a window too narrow for a sidebar its button is muted too. A press on it, or its key, then opens the sidebar once the window is wide enough.
 - A project with its run log off, and a preview, show no run log button.
-- It shows the last line of the shown saga's history, so it shows events from while the window was closed. After it comes `just now`, `<n>m ago`, `<n>h ago` or `<n>d ago` from its time. In a narrow window the line fades out where it is cut, and the time and the buttons stay whole. A saga with no history shows `No events yet`.
+- It shows the last line of the shown saga's history, so it shows events from while the window was closed. After it comes `just now`, `<n>m ago`, `<n>h ago` or `<n>d ago` from its time. In a narrow window the line fades out where it is cut, and the time and the buttons stay whole. A time that has no room left is not shown. A saga with no history shows `No events yet`.
 - The last event stays while a project shows stderr or `Saga not found`.
 
 ### When something is missing

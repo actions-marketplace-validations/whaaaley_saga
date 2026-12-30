@@ -1,8 +1,9 @@
 use crate::commands::{accept, costs, go, init, issues, registry, remind, scores, start, status, stop, watch, window, worked};
 use crate::format::lint;
 use crate::gates::{end, restore};
-use crate::output::texts::{IN_CHECK, REFUSED_HINT};
+use crate::output::texts::IN_CHECK;
 use crate::output::warn::WARNINGS;
+use crate::output::wording::Said;
 use crate::output::{print, warn};
 use crate::requests::question;
 use crate::state::store;
@@ -57,6 +58,7 @@ mod requests {
   pub(crate) mod request;
 }
 mod gates {
+  pub(crate) mod after;
   pub(crate) mod attempt;
   pub(crate) mod build;
   pub(crate) mod changes;
@@ -67,6 +69,7 @@ mod gates {
   pub(crate) mod keys;
   pub(crate) mod outcome;
   pub(crate) mod placeholders;
+  pub(crate) mod points;
   pub(crate) mod restore;
   pub(crate) mod review;
   pub(crate) mod router;
@@ -78,11 +81,13 @@ mod output {
   pub(crate) mod print;
   pub(crate) mod texts;
   pub(crate) mod warn;
+  pub(crate) mod wording;
 }
 mod progression {
   mod answers;
   mod editing;
   pub(crate) mod machine;
+  mod moving;
   mod next;
   mod passing;
   pub(crate) mod point;
@@ -100,7 +105,7 @@ mod state {
   pub(crate) mod store;
 }
 
-const FORMS: [&str; 26] = [
+const FORMS: [&str; 27] = [
   "--version",
   "init",
   "lint <saga>",
@@ -119,6 +124,7 @@ const FORMS: [&str; 26] = [
   "status [--saga <name>] --marks",
   "status --saga <name> --screens <n>",
   "status --saga <name> --tokens",
+  "status [--saga <name>] --brief",
   "status [--saga <name>] --costs",
   "status --scores",
   "status --preview [--marks | --inputs] <saga>",
@@ -154,6 +160,7 @@ fn main() {
   let outcome = match words.as_slice() {
     ["window", ..] => window::window(args[1..].to_vec()),
     ["watch", ..] => watch::watch(&args[1..]),
+    ["after-run", name, step, key, command, line, limit] => gates::after::run(name, step, key, command, line, limit),
     ["review-timer", output, deadline, group, start] => gates::review::timer(output, deadline, group, start),
     ["init"] if std::env::var_os("SAGA_CHECK").is_some() => Err(anyhow::Error::msg(IN_CHECK)),
     ["init"] => init::init(),
@@ -171,7 +178,7 @@ fn main() {
     Err(error) => {
       eprintln!("saga: {:#}", error);
       if !is_read {
-        for line in print::hint_lines(REFUSED_HINT) {
+        for line in print::hint_lines(Said::Refused) {
           eprintln!("{}", line);
         }
       }
@@ -186,6 +193,11 @@ fn main() {
     eprintln!("warning: {}", problem.replace('\n', " "));
   }
   exit(code);
+}
+
+/// A flag of `saga reject`, which is no reason.
+fn is_flag(word: &str) -> bool {
+  ["--id", "--note", "--no-reason"].contains(&word)
 }
 
 fn run(words: Vec<&str>) -> Outcome {
@@ -229,8 +241,10 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["accept", "--id", id] if bare => accept::accept(Some(id)),
     ["reject"] if bare => accept::reject(None, ""),
     ["reject", "--id", id] if bare => accept::reject(Some(id), ""),
-    ["reject", "--id", id, reason] if bare => accept::reject(Some(id), reason),
-    ["reject", reason] if bare => accept::reject(None, reason),
+    ["reject", "--id", id, "--no-reason"] if bare && !is_flag(id) => accept::reject_without_reason(id),
+    ["reject", "--id", id, "--note", reason] if bare => accept::note(id, reason),
+    ["reject", "--id", id, reason] if bare && !is_flag(reason) => accept::reject(Some(id), reason),
+    ["reject", reason] if bare && !is_flag(reason) => accept::reject(None, reason),
     ["status"] => status::status(chosen, status::View::Blocks),
     ["status", "--session", session] if bare => status::session(state::owners::checked(session)?),
     ["status", "--list"] if bare => status::list(),
@@ -240,6 +254,7 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["status", "--costs"] => chosen.map_or_else(costs::everything, |name| costs::saga(&name)),
     ["status", "--scores"] if bare => scores::scores(),
     ["status", "--tokens"] if !bare => status::status(chosen, status::View::Tokens),
+    ["status", "--brief"] => status::brief(chosen),
     ["status", "--events-after", cursor] => status::events(chosen, cursor),
     ["status", "--inputs"] => status::inputs(chosen),
     ["status", "--features"] if bare => features::list(),

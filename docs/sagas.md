@@ -30,6 +30,19 @@ A step has three keys:
 - A prompt is written in the step and nowhere else. Saga has no key for a prompt file or a skill, so one file holds the whole piece of work.
 - A longer prompt goes between `"""` lines, one instruction a line. Keep it to one precise thing, since the check says whether it was done.
 
+### `runs`
+
+A saga that goes on round after round can say how often it does, in its own words, beside `name`:
+
+```toml
+name = "Decisions"
+runs = "every 6 hours"
+```
+
+- The [window](window.md#loops) shows the words after `Runs` on the loop's page, and `saga status --steps` prints them under the saga's name.
+- Saga does nothing else with them. When a round begins is set by its [`not_before`](#not_before) and [`when`](#when).
+- The words are one line and never empty. Those of an included saga are left out, as its `name` is.
+
 ## What saga is
 
 Saga is a software factory for coding agents.
@@ -112,7 +125,7 @@ mkdir -p "$config"
 cp -rn library/. "$config/"
 ```
 
-Saga never reads `library/` itself and `saga init` copies none of it, so a copy is yours to change.
+Saga never reads `library/` itself, and `saga init` copies only `prompts.toml` from it, so a copy is yours to change.
 
 | Chapter | Holds |
 | --- | --- |
@@ -129,8 +142,9 @@ Saga never reads `library/` itself and `saga init` copies none of it, so a copy 
 - A gate waiting for a failing test stays shut when the test command itself cannot run, its exit status 126 or 127.
 - `commit` opens once nothing in the tree is left uncommitted, new files included. It stays shut while unfinished files of other work sit in the same tree, so work one saga in a tree at a time, or give each its own git worktree.
 
-Its other two files, and how to use them:
+Its other files, and how to use them:
 
+- `library/prompts.toml` holds every word saga sends an agent, as [Prompts](config.md#prompts) states.
 - `library/via.toml` holds the targets [Gates](gates.md#reviewers-that-work) describes.
 - `library/scripts/check` is a template a project copies to its own `scripts/check`. It holds `lint`, `test` and `cov`, each one line reading `unfilled` until the project puts its own command there. A project without a linter or a coverage tool puts `true` in `lint` or `cov`.
 - `test` needs a real command, since `tdd`, `bugfix` and `prove` wait for a test that fails. It must exit 0 when it finds no test to run, which some runners do not, pytest exiting 5.
@@ -162,7 +176,7 @@ Each step's `check` names one of seven gates in `gate`. [Gates](gates.md) says h
 | `file_exists` | a regular file exists at `path`, never a folder | `path`, and optionally `cwd` |
 | `file_updated` | `path` was written since the step's work began, and is not empty | `path`, and optionally `cwd` |
 | `file_sections` | the file at `path` holds each heading `sections` lists | `path` and `sections`, and optionally `cwd` |
-| `agent_review` | your reviewer approves | none |
+| `agent_review` | your reviewer approves, and has answered each point `answers` lists | optionally `answers` |
 | `agent_build` | `run` exits 0 after your builder has worked the step | `run`, and optionally `output` and `cwd` |
 | `user_review` | you press Accept, or your reviewer approves for you, as [Approve for me](gates.md#approve-for-me) states | optionally `user_only` |
 
@@ -173,6 +187,16 @@ Paths and commands resolve from the directory saga runs in, never from the saga 
 
 - A step that wants a failure, such as tests that fail first, writes `!` in `run`, as `! cargo test`.
 - A step that needs one exit code says so in `run`, as `grep -q TODO src; test $? -eq 1`.
+
+### `answers`
+
+```toml
+check = { gate = "agent_review", answers = ["Correctness", "Security"] }
+```
+
+- Each point is one line of text the review must answer with what the reviewer checked and what it found. [Points a review must answer](gates.md#points-a-review-must-answer) states what a complete answer is and when saga asks again.
+- Say in `prompt` what each point means. The list holds their names.
+- An empty list exits 2 with `answers in <path> must name at least one point`, a blank point or one of several lines with `answers in <path> must hold points of one line each`, and a point named twice with `answers in <path> names <point> twice`.
 
 ### `output`
 
@@ -217,6 +241,27 @@ check = { gate = "command_succeed", run = "cargo test", cwd = "../components" }
 - That file is the saga's current work checkpoint, under `.saga/checkpoints/`. Saga selects a fresh one whenever the work changes: a new active step, fix, review round, start or restart. It never does for a check's own attempt. The one it replaces is removed, and the last one goes when the run ends. A restored run gets a fresh one. In a `when` it is an earlier date, as [`when`](#when) states.
 - An edit to the saga selects a new checkpoint only when it removes the active entry, so a file written before any other edit still counts.
 - It stays an absolute path in every folder. A `file_updated` check with `cwd` compares against the project's own checkpoint, so a file in that folder written before the step began fails and one written during it passes.
+
+## A brief of its own
+
+What a reviewer or builder is sent comes from [`prompts.toml`](config.md#prompts). A step can bring a text of its own, which replaces that brief whole:
+
+```toml
+[[step]]
+prompt = "Review the change"
+reviewer_brief = '''
+{prompt}. The changes are in {changes}.
+
+End your reply with one JSON line: {"verdict": "approve", "id": "{id}"}, or {"verdict": "escalate", "id": "{id}", "reason": "what is wrong"}
+'''
+check = { gate = "agent_review" }
+```
+
+- `reviewer_brief` goes on an `agent_review` or a `user_review` step, and takes the places of `reviewer.brief`. It needs `{id}`.
+- `builder_brief` goes on an `agent_build` step, and takes the places of `builder.brief`.
+- At the top of a file either one counts for each of its steps that has none. An included chapter takes only its own file's, never those of the saga that includes it.
+- One on another gate, without `{id}` where it is needed, or with a place its entry doesn't have exits 2 at any command and names the step or the file.
+- The follow-ups of a review stay those of `prompts.toml`, with this brief in them.
 
 ## `when`
 
@@ -445,7 +490,7 @@ needs = []
 
 - While a `user_review` step waits, the run goes on with the first later entry that writes a `needs` of its own whose entries have all passed. One that writes none waits, so a saga without `needs` runs as it always did.
 - The question stays open for the user the whole time, and the agent still has one step at a time. Its block names the question in a `meanwhile:` line.
-- An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
+- An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. A rejection taken up so is shown to the agent before the question is asked again. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
 - Only one question is passed at a time. A second one, a failed check, a rejected review, `saga stop` and the user's own stop all stop the run as ever.
 - Files may change while the user looks at them, so commit the work before the step that asks. `saga lint` warns when an entry would go on past a question before the commit that follows it.
 - `SAGA_STATE` goes by the entries' order in the file and by their needs, whichever ran first.
@@ -508,12 +553,14 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 - `saga start` writes `id = "c<n>"`, `<n>` the first free number from 1, into each top-level entry of the started file that has none, a milestone entry aside. It uses toml_edit, which keeps the file's comments, spacing and order.
 - `saga start` and the command that keeps an edit do the same for entries added since, so an entry inserted above worked steps never moves what passed onto other work.
 - No other command writes a saga file, and an included file is never written. Until then `status` shows a new entry without an id, and the agent leaves `id` out of one it adds.
-- A saga started from the global folder is never written, since every project reads it, so its run takes no edit to that file. Every command that reads the saga exits 2 with `<path> is shared by every project: copy it into this project to edit it`, until the edit is put back or the run is ended. An edit to a shared chapter that a project's saga includes is taken like any other.
+- A saga started from the global folder is never written, since every project reads it, so its run takes no edit to that file. Every command that reads the saga exits 2 with `<path> is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, copy the file to .saga/sagas/<name>.toml and run saga go --saga <name>`. An edit to a shared chapter that a project's saga includes is taken like any other.
+- Once the project has a saga of that name itself, in `sagas/` or `.saga/sagas/`, the next `saga go` or Accept goes on from it, whether or not the shared file was edited. What passed stays passed, and rounds, findings, an open question and the pause point stay too. The shared file and the runs of other projects stay as they are. The copy takes edits like any saga of the project from then on.
+- An entry without an `id` in the shared saga is known to the run only by its place. So once it has begun it must stand in the copy at the same place, under the same title. Otherwise `saga go` exits 2 with `<path> has <title> as entry <n>, where <title> has begun: keep what has begun in its place, and put new work after it`, and changes nothing. An entry with an `id` must keep it in the copy, or `saga go` exits 2 with `<path> has no entry with the id <id>, under which <title> has begun: keep that id`.
 
 ### Noticing an edit
 
 - `saga start` records one SHA-256 of the saga as it runs, with every include spliced in: every step's prompt, check and `when`, and every entry's id, label, kind, milestone and `needs`. Each field goes in after its length.
-- A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check, such as `run`, `path`, `sections` and `cwd`. A `next` text is left out, so a change to guidance alone is no edit.
+- A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check, such as `run`, `path`, `sections` and `cwd`. A `next` text and a brief of a step's own are left out, so a change to guidance alone is no edit.
 - Every command that reads the saga compares the hash. When it differs, saga works from the edited saga at once: `status` shows its steps and numbers without writing anything, and the next command that writes the run keeps the edit.
 - Keeping an edit records the new hash and leaves every entry the edit kept as it was: passed steps stay passed, the active step stays active, and round counts and findings stay.
 - An edit put back before any such command leaves nothing behind.

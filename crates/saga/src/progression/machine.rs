@@ -3,14 +3,15 @@ use crate::gates::check::{EXPECTED, OTHER_OUTPUT};
 use crate::gates::findings;
 use crate::gates::outcome::Answer;
 use crate::progression::answers;
-pub(crate) use crate::progression::answers::{asking_again, uncapped};
+pub(crate) use crate::progression::answers::{asking_again, noted, noted_aside, uncapped};
 pub(crate) use crate::progression::editing::{shared_edit, take, taken};
+pub(crate) use crate::progression::moving::onto_copy;
 use crate::progression::next::{self, Count, Settled, Verdict};
 pub(crate) use crate::progression::next::{Decision, Ready, Stop};
 use crate::progression::passing;
 use crate::progression::point;
 use crate::progression::progress;
-pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, why_skipped, with_attempt, with_phase, without_attempt};
+pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, stands_in, why_skipped, with_attempt, with_phase, without_attempt};
 use crate::progression::types::{Active, Aside, Attempt, Reply, State, Stopped};
 use crate::requests::question;
 
@@ -20,14 +21,14 @@ pub(crate) enum Event {
   Checked { answer: Answer, cap: usize },
   Reviewed { answer: Answer, cap: usize },
   Accepted,
-  Rejected { about: String, reason: String },
+  Rejected { about: String, reason: String, answers: usize },
 }
 
 impl From<Reply> for Event {
   fn from(reply: Reply) -> Event {
     match reply {
       Reply::Accepted => Event::Accepted,
-      Reply::Rejected { about, reason } => Event::Rejected { about, reason },
+      Reply::Rejected { about, reason, answers } => Event::Rejected { about, reason, answers },
     }
   }
 }
@@ -64,7 +65,7 @@ impl<'a> Progression<'a> {
       Event::Checked { answer, cap } => checked(saga, State { refused: None, ..state }, answer, cap),
       Event::Reviewed { answer, cap } => reviewed(saga, State { refused: None, ..state }, answer, cap),
       Event::Accepted => Ok(moved(saga, passing::pass_answered(saga, answers::answered(state)))),
-      Event::Rejected { about, reason } => Ok(user_rejected(saga, state, &about, &reason)),
+      Event::Rejected { about, reason, answers } => Ok(user_rejected(saga, state, (&about, answers), &reason)),
     }
   }
 }
@@ -86,16 +87,16 @@ fn moved(saga: &Saga, passed: Applied) -> Applied {
     return Applied { state, events, ..passed };
   }
   let (state, asks) = asked(saga, state);
-  events.extend(asks);
+  events.extend(asks.into_iter().filter(|_| state.reply.is_none()));
   Applied { state, events, ..passed }
 }
 
-fn user_rejected(saga: &Saga, state: State, about: &str, reason: &str) -> Applied {
+fn user_rejected(saga: &Saga, state: State, question: (&str, usize), reason: &str) -> Applied {
   let number = state.at(saga) + 1;
   Applied {
     line: format!("rejected step {}: {}", number, reason),
     events: vec![format!("Rejected by the user on step {}: {}", number, reason)],
-    state: answers::rejected(saga, state, about, reason),
+    state: answers::rejected(saga, state, question, reason),
   }
 }
 
@@ -197,11 +198,17 @@ pub(crate) fn asked(saga: &Saga, state: State) -> (State, Vec<String>) {
   (stopped(state, failures, Stopped::SignOff), vec![event])
 }
 
+/// Takes up the reply the user gave while the saga went on. A rejection counts as findings nobody has read, so the next run shows it before it asks again.
+pub(crate) fn taken_up(saga: &Saga, state: &State) -> anyhow::Result<Option<Applied>> {
+  let Some(reply) = state.reply.clone() else { return Ok(None) };
+  let unshown = matches!(reply, Reply::Rejected { .. });
+  let state = State { reply: None, unshown, ..state.clone() };
+  Progression::new(saga, state).apply(Event::from(reply)).map(Some)
+}
+
 /// Past a question of the user: takes up the reply they gave while the saga went on, or else goes on with a chapter that needs nothing from it.
 pub(crate) fn past_question(saga: &Saga, state: &State) -> anyhow::Result<Option<Applied>> {
-  if let Some(reply) = state.reply.clone() {
-    let state = State { reply: None, ..state.clone() };
-    let mut applied = Progression::new(saga, state).apply(Event::from(reply))?;
+  if let Some(mut applied) = taken_up(saga, state)? {
     applied.events.extend(pause_event(saga, &applied.state));
     return Ok(Some(applied));
   }

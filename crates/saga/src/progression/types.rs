@@ -129,6 +129,9 @@ impl State {
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default)]
 pub(crate) struct Active {
   pub(crate) entry: String,
+  /// The id its question was asked under before the run moved to the project's copy, so the question keeps its own.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) asked_as: Option<String>,
   pub(crate) inner: usize,
   /// The place of what a step asks before it begins, and nothing once it has begun.
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -177,7 +180,13 @@ pub(crate) struct Aside {
 #[serde(rename_all = "kebab-case", tag = "reply")]
 pub(crate) enum Reply {
   Accepted,
-  Rejected { about: String, reason: String },
+  Rejected {
+    about: String,
+    reason: String,
+    /// The answers given before the question was asked, a part of its id.
+    #[serde(default)]
+    answers: usize,
+  },
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default, Debug)]
@@ -216,7 +225,13 @@ pub(crate) enum Stopped {
 pub(crate) struct Refused {
   #[serde(default, skip_serializing_if = "String::is_empty")]
   pub(crate) about: String,
+  /// The answers given before the question was asked, a part of its id.
+  #[serde(default)]
+  pub(crate) answers: usize,
   pub(crate) reason: String,
+  /// The user has given a reason since, which an agent told of the rejection hears too.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) noted: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone)]
@@ -243,6 +258,21 @@ pub(crate) struct Attempt {
   pub(crate) judged: Judged,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub(crate) counted: bool,
+  /// The points its reviewer still has to answer.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) points: Vec<String>,
+  /// What a reviewer sent back for its points said before.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) held: Option<Vote>,
+  /// A rejection sent back for a quote, which counts only until its reviewer replies.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) unquoted: Option<Vote>,
+  /// Its reviewer was asked for quotes once, so a finding whose quote saga still can't find is skipped.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) asked_for_quotes: bool,
+  /// Its builder's run began, which holds on once the attempt has become the check of that build.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) wrote: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Debug)]

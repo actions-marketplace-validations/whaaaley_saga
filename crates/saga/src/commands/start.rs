@@ -38,6 +38,8 @@ pub(crate) fn start(argument: &str, force: bool, session: Option<&str>) -> Outco
     && replacing
     && let Ok(old) = store::read_state(&name)
   {
+    let to_copy = old.shared.is_some() && include::own_saga(&name)?.is_some_and(|own| fs::canonicalize(own).ok() == fs::canonicalize(&path).ok());
+    anyhow::ensure!(!to_copy, "{} is not complete: run saga go --saga {} to go on from {}, or start with --force", name, name, path);
     anyhow::ensure!(old.saga == path, "{} was started from {}; end it or start with --force", name, old.saga);
     let complete = store::load(&name).map_or(old.complete(), |(_, loaded)| loaded.complete());
     let refusal = match complete {

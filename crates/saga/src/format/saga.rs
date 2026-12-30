@@ -1,3 +1,4 @@
+use crate::output::wording::Wording;
 use serde::Deserialize;
 
 pub(crate) const INCLUDE_DEPTH: usize = 64;
@@ -7,6 +8,7 @@ pub(crate) const INCLUDE_DEPTH: usize = 64;
 pub(crate) struct SagaFile {
   pub(crate) version: Option<i64>,
   pub(crate) name: String,
+  pub(crate) runs: Option<String>,
   #[serde(flatten)]
   pub(crate) texts: Texts,
   #[serde(rename = "step")]
@@ -16,8 +18,10 @@ pub(crate) struct SagaFile {
 #[derive(Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Texts {
-  pub(crate) next: Option<String>,
-  pub(crate) next_dirty: Option<String>,
+  pub(crate) next: Option<Wording>,
+  pub(crate) next_dirty: Option<Wording>,
+  pub(crate) reviewer_brief: Option<Wording>,
+  pub(crate) builder_brief: Option<Wording>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +44,8 @@ pub(crate) struct ChapterEntry {
 
 pub(crate) struct Saga {
   pub(crate) name: String,
+  /// How often it runs, in its writer's own words. Saga only passes them on.
+  pub(crate) runs: Option<String>,
   pub(crate) chapter: Vec<Chapter>,
   pub(crate) entries: Vec<Entry>,
 }
@@ -111,7 +117,7 @@ pub(crate) enum WrittenCheck {
   FileExists { path: String, cwd: Option<String> },
   FileUpdated { path: String, cwd: Option<String> },
   FileSections { path: String, sections: Vec<String>, cwd: Option<String> },
-  AgentReview {},
+  AgentReview { answers: Option<Vec<String>> },
   AgentBuild { run: String, output: Option<String>, cwd: Option<String> },
   UserReview { user_only: Option<bool> },
 }
@@ -123,7 +129,7 @@ pub(crate) enum Check {
   Updated { path: String, cwd: Option<String> },
   Sections { path: String, sections: Vec<String>, cwd: Option<String> },
   Build { run: String, output: Option<String>, cwd: Option<String> },
-  Verdict {},
+  Verdict { answers: Vec<String> },
 }
 
 pub(crate) fn milestone_of(saga: &Saga, place: usize) -> Option<(usize, &str, std::ops::Range<usize>)> {

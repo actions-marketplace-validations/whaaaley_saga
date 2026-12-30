@@ -1,16 +1,18 @@
-use crate::format::saga::{Chapter, Saga};
+use crate::commands::stop;
+use crate::format::saga::{Chapter, Check, Saga};
 use crate::format::{include, lint, version};
-use crate::gates::{outcome, router};
-use crate::output::message::{self, Message};
+use crate::gates::{build, outcome, review, router};
+use crate::output::message::{self, Guide, Message};
 use crate::output::print::{self, Seen, Shown};
 use crate::output::texts::NO_SAGA;
+use crate::output::wording::Said;
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::point;
 use crate::progression::types::{Finding, Judged, State};
 use crate::requests::question;
 use crate::state::agents::Spent;
 use crate::state::{agents, history, owners, signed, store};
-use crate::{Outcome, usage};
+use crate::{Outcome, features, usage};
 use anyhow::Context;
 use std::fs;
 
@@ -149,8 +151,28 @@ fn session_here(session: &str, names: Vec<String>) -> anyhow::Result<Vec<&'stati
     println!("owned by {}: {}", owner, name);
   }
   let name = if let [(name, _)] = owned.as_slice() { name.as_str() } else { "<name>" };
-  println!("\nnext: saga go --saga {} --session {} to take it", name, session);
+  print::print_lines(message::render(&Message::Hint(Guide::next_alone(Said::OwnedElsewhere, &[("name", name), ("session", session)]))));
   Ok(words)
+}
+
+/// The text the step under way sends, made as the gate itself makes it, so the user reads it before an agent does.
+pub(crate) fn brief(chosen: Option<String>) -> Outcome {
+  let name = stop::named(chosen)?;
+  let (saga, state) = store::load(&name)?;
+  let state = outcome::as_it_stands(&name, state);
+  anyhow::ensure!(!state.complete(), "{} is complete", name);
+  let chapter = &saga.chapter[state.at(&saga)];
+  let working = state.fixing().map_or(chapter, |index| &chapter.steps[index]);
+  let sent = match &working.check {
+    Check::Verdict { .. } if !working.by_user || machine::stands_in(&saga, &state) => Some(review::preview(&name, &saga, &state)?),
+    Check::Build { .. } if features::enabled(features::BUILDER)? => Some(build::brief(&saga, &state)?),
+    _ => None,
+  };
+  match sent {
+    Some(sent) => print!("{}", sent.ended()),
+    None => println!("step {} of {} sends nothing: {}", state.at(&saga) + 1, name, router::describe(&working.check, working.by_user)),
+  }
+  Ok(0)
 }
 
 pub(crate) fn listed() -> anyhow::Result<Vec<String>> {
@@ -183,7 +205,7 @@ pub(crate) fn preview(view: Option<&str>, saga: &str) -> Outcome {
   println!("{}", read.name);
   print_listing(&read, &machine::fresh(), &[]);
   let mut lines = lint::warnings(&read, &[]);
-  lines.extend(print::hint_lines("saga start <name> begins it"));
+  lines.extend(print::hint_lines(Said::NotStarted));
   print::print_lines(lines);
   Ok(0)
 }
@@ -294,6 +316,9 @@ fn print_steps(shown: &Shown, seen: &Seen) -> anyhow::Result<()> {
 }
 
 pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
+  if let Some(runs) = &saga.runs {
+    println!("    runs {}", runs);
+  }
   let passed = passed_places(saga, state);
   let mut labeled = 0;
   let mut milestones = 0;

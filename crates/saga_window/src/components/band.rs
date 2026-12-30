@@ -1,4 +1,3 @@
-use crate::columns;
 use crate::columns::Columns;
 use crate::components::chapter_row;
 use crate::components::finding;
@@ -7,16 +6,18 @@ use crate::components::long_text::TextAt;
 use crate::components::scroll::Scroll;
 use crate::components::tabs;
 use crate::components::tabs::TabState;
+use crate::grid::{EDGE, STEP};
 use crate::icons;
 use crate::icons::{BIG_ICON, UNCHECKED_PATH};
 use crate::parse;
 use crate::parse::{ChapterLine, Current, Mark};
 use crate::sign_off;
 use crate::style;
-use crate::style::{BLUE, COLUMN_GAP, EDGE, GREEN, ICON_BOX, LINE, MUTED, RED, TEXT};
+use crate::style::{BLUE, GREEN, ICON_BOX, LINE, MUTED, RED, TEXT};
 use gpui::{AnyElement, FontWeight, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px, relative, rgb};
 
 const BAND_TEXT: f32 = 14.;
+const LINE_WIDTH: f32 = 1.;
 
 fn shown_label(label: &str) -> &str {
   match label {
@@ -28,12 +29,11 @@ fn shown_label(label: &str) -> &str {
 }
 
 fn band_icon(label: &str, marked: Option<Mark>, going: TabState) -> AnyElement {
-  let shown = match label {
+  match label {
     "step" => tabs::state_icon(&going, BIG_ICON),
     "next" => icons::icon(UNCHECKED_PATH, BIG_ICON).text_color(rgb(MUTED)).into_any_element(),
-    _ => return chapter_row::mark_glyph(marked, BIG_ICON),
-  };
-  div().flex_none().size(px(ICON_BOX)).flex().items_center().justify_center().child(shown).into_any_element()
+    _ => chapter_row::mark_glyph(marked).into_any_element(),
+  }
 }
 
 pub struct BandInput<'a> {
@@ -47,7 +47,7 @@ pub struct BandInput<'a> {
   pub open: long_text::Open,
 }
 
-pub fn band_view(input: BandInput, scroll: &Scroll, columns: Columns, key: &dyn Fn(&str) -> f32) -> impl IntoElement {
+pub fn band_view(input: BandInput, scroll: &Scroll, columns: Columns) -> impl IntoElement {
   let BandInput {
     current,
     chapters,
@@ -66,10 +66,6 @@ pub fn band_view(input: BandInput, scroll: &Scroll, columns: Columns, key: &dyn 
     listed.push((String::from("dirty"), failure));
   }
   let first = listed.first().filter(|(label, _)| label == "step").map(|_| active);
-  let columns = Columns {
-    key: columns::widest(listed.iter().map(|(label, _)| String::from(shown_label(label))), key),
-    ..columns
-  };
   let rows = sign_off::band_rows(listed, first).into_iter().map(|(label, shown_number, value)| {
     let marked = mark.filter(|mark| label == parse::mark_word(*mark));
     let step: Option<usize> = shown_number.parse().ok().filter(|_| label == "step");
@@ -88,7 +84,7 @@ pub fn band_view(input: BandInput, scroll: &Scroll, columns: Columns, key: &dyn 
     };
     if columns.narrow {
       let caption = Caption {
-        text: shown_label(&label),
+        label: &label,
         color: label_color,
         icon: (marked.is_some() || matches!(label.as_str(), "step" | "next")).then(|| band_icon(&label, marked, going)),
         number: shown_number,
@@ -105,17 +101,15 @@ pub fn band_view(input: BandInput, scroll: &Scroll, columns: Columns, key: &dyn 
       let Some(number) = step else { return row.into_any_element() };
       return opening(row.into_any_element(), &title, number, columns, &open);
     }
-    let behind = style::band_shade();
     div()
       .w_full()
       .flex()
       .line_height(px(ICON_BOX))
-      .gap(px(COLUMN_GAP))
       .px(px(EDGE))
       .py_1()
-      .child(div().flex_none().w(px(columns.key)).text_color(label_color).child(chapter_row::clipped(String::from(shown_label(&label)), behind)))
-      .child(div().flex_none().w(px(columns.number)).flex().justify_end().font_weight(FontWeight::SEMIBOLD).text_color(rgb(BLUE)).child(shown_number))
-      .child(band_icon(&label, marked, going))
+      .child(chapter_row::key_column(shown_label(&label), label_color, format!("band-key-{label}")))
+      .child(chapter_row::number_column(shown_number, rgb(BLUE).into(), format!("band-number-{label}")))
+      .child(chapter_row::icon_column(band_icon(&label, marked, going), format!("band-icon-{label}")))
       .child(
         div()
           .debug_selector(|| format!("band-{}", label))
@@ -129,8 +123,16 @@ pub fn band_view(input: BandInput, scroll: &Scroll, columns: Columns, key: &dyn 
       .into_any_element()
   });
   let rows = div().flex_1().min_w(px(0.)).flex().flex_col().children(rows);
-  let content = div().w_full().flex().py_2().max_h_full().child(rows);
-  scroll.area("band", content).flex().flex_none().max_h(relative(0.45)).bg(style::band_shade()).border_t_1().border_color(rgb(LINE))
+  let content = div().w_full().flex().pt(px(EDGE - STEP - LINE_WIDTH)).pb_2().max_h_full().child(rows);
+  scroll
+    .area("band", content)
+    .debug_selector(|| String::from("band"))
+    .flex()
+    .flex_none()
+    .max_h(relative(0.45))
+    .bg(style::band_shade())
+    .border_t_1()
+    .border_color(rgb(LINE))
 }
 
 fn shown_value(label: &str, value: String) -> gpui::Div {
@@ -149,16 +151,18 @@ fn opening(row: AnyElement, title: &str, number: usize, columns: Columns, open: 
 }
 
 struct Caption<'a> {
-  text: &'a str,
+  label: &'a str,
   color: gpui::Rgba,
   icon: Option<AnyElement>,
   number: String,
 }
 
 fn captioned(caption: Caption, text: gpui::Div) -> gpui::Div {
-  let words = div().text_color(caption.color).child(String::from(caption.text));
-  let number = div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(BLUE)).child(caption.number);
-  let head = div().flex().items_center().gap_2().children(caption.icon).child(words).child(number);
+  let label = caption.label;
+  let words = div().debug_selector(|| format!("band-key-{label}")).text_color(caption.color).child(String::from(shown_label(label)));
+  let number = div().pl_2().font_weight(FontWeight::SEMIBOLD).text_color(rgb(BLUE)).child(caption.number);
+  let icon = caption.icon.map(|icon| chapter_row::icon_column(icon, format!("band-icon-{label}")));
+  let head = div().flex().items_center().children(icon).child(words).child(number);
   div().w_full().flex().flex_col().line_height(px(ICON_BOX)).px(px(EDGE)).py_1().child(head).child(text.w_full())
 }
 
@@ -211,7 +215,7 @@ mod tests {
         opened: false,
         open: Rc::new(|_: TextAt, _: &mut Window, _: &mut gpui::App| {}),
       };
-      let band = band_view(input, &self.scroll, columns::list_columns(cx, &[], columns::Widths { window: 720., list: 720. }), &|_| 80.);
+      let band = band_view(input, &self.scroll, crate::columns::list_columns(cx, &[], crate::columns::Widths { window: 720., list: 720. }));
       let list = div().debug_selector(|| String::from("list")).flex_1().min_h_0();
       div().w(px(720.)).h(px(480.)).flex().flex_col().child(list).child(band)
     }

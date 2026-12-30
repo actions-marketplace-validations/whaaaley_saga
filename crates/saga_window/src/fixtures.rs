@@ -216,6 +216,7 @@ pub(crate) fn chapter(label: Label, steps: usize) -> ChapterLine {
 pub(crate) fn asked_view(chapters: Vec<ChapterLine>) -> View {
   let status = std::sync::Arc::new(Status {
     name: "release".into(),
+    runs: None,
     chapters,
     milestones: Vec::new(),
     kinds: Vec::new(),

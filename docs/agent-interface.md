@@ -22,7 +22,7 @@ rule: never loosen a check, and leave saga accept and saga reject to the user
 next: <the one action to take>
 ```
 
-When more than one saga is started, every `saga go` that a `hint:` or `next:` line names carries `--saga <name>`.
+The words after each label come from `[agent]` in [`prompts.toml`](config.md#prompts), and those in this document are the ones `saga init` writes there. When more than one saga is started, `{go}` in them carries `--saga <name>`.
 
 | State | `hint:` | `next:` |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ id: 91b7c2d0e8a4f635
   left to the user: only the user can say whether the page may go public
 ```
 
-Only a `user_review` step asks the user. A step that is stuck stops for the agent instead, who asks in the chat. A step is stuck when its reviewer escalates or gives no answer, or when it has failed as often as the round cap allows:
+Only a `user_review` step asks the user. A step that is stuck stops for the agent instead, who asks in the chat. A step is stuck when its reviewer escalates, gives no answer or keeps leaving out [points it must answer](gates.md#points-a-review-must-answer), or when it has failed as often as the round cap allows:
 
 ```text
 Search: stopped at step 6 of 12, for the agent
@@ -213,6 +213,8 @@ took the edited saga
   removes Search filters: in progress
   shortens Export: 4 steps, was 6
 ```
+
+A run of a shared saga that moves to the project's own copy says so first, as `  goes on from .saga/sagas/<name>.toml`.
 
 An edit saga cannot take is a refusal (scenario 10), as `step 7 is being worked: put back the steps before it in Export`, until the file is fixed.
 
@@ -310,7 +312,7 @@ The [Claude Code hooks](harness.md#claude-code-hooks) are the harness points:
 
 ### `saga init`
 
-Asks for the agent review command when none is set, writes it to the global config, and shows the stop hook to set. Exit 0, or 2 on any argument or an unwritable path.
+Asks for the agent review command when none is set, writes it to the global config, writes `prompts.toml` when there is none, and shows the stop hook to set. Exit 0, or 2 on any argument or an unwritable path.
 
 ```text
 kept the saga config
@@ -626,16 +628,18 @@ Opens the window, which is the user's, not the agent's. Prints nothing for the a
 
 ## The reviewer
 
-**Brief, on stdin:**
+**Brief, on stdin:** `reviewer.brief` of [`prompts.toml`](config.md#prompts) with its places filled in. With the text `saga init` writes:
 ```text
 Review step 6 of the saga Search in /home/you/work/demo: Review the tests
-Find what this step changed in the working tree yourself, read it and run what you need, proving each finding against the code.
-Each finding holds six parts: rule, what the lines break, a rule of the project, what the step asks for, or what the code must do; at, the path:line; lines, the lines it rests on, copied from that file as they stand; problem, what is wrong with them; level; and harm.
-The level says how sure you are, not how much it matters: certain when the quoted lines alone show it, likely when it follows from them and something else you read or worked out, doubtful when you could not confirm it. A finding about something missing quotes the lines where it belongs and is likely at most.
-The harm says what happens if you are right, not how sure you are: high when work or data is lost, a result is wrong, it crashes or it is open to attack, medium when some case misbehaves or misleads or a promised test or document is missing, low when nobody using it would notice.
-Decisions the working agent copied from PLAN.md, which you check against PLAN.md before relying on them:
-<each line of .saga/decisions.md>
-End your reply with one JSON line and nothing after it: {"verdict": "approve", "id": "<id>"} when nothing is wrong, {"verdict": "reject", "id": "<id>", "findings": [{"rule": "...", "at": "path:line", "lines": "...", "problem": "...", "level": "certain, likely or doubtful", "harm": "high, medium or low"}]} with one object for each finding, or {"verdict": "escalate", "id": "<id>", "reason": "..."} with the reason only the user can decide.
+
+Read what changed in .saga/review/search/1-demo.diff: edits and new files not committed, then commits not pushed. Judge only this step's, read what else you need, and prove each finding against the code.
+
+<what a finding holds, its levels and its harms>
+
+Settled decisions the work follows:
+<.saga/decisions.md>
+
+End your reply with one JSON line and nothing after it, <the three lines it can be>
 unlock id: <id>
 ```
 **Its answer:** the last line, one of
@@ -644,38 +648,33 @@ unlock id: <id>
 {"verdict": "reject", "id": "<id>", "findings": [{"rule": "A second start never loses a project", "at": "src/a.rs:3", "lines": "let _ = sent;", "problem": "a failed send is dropped", "level": "certain", "harm": "high"}]}
 {"verdict": "escalate", "id": "<id>", "reason": "..."}
 ```
-On a `user_review` step, which the reviewer sees with `approve_for_me` set, this line comes after the first:
-
-```text
-The user signs off this step and is away, so you answer for them: approve only what they would plainly accept, reject what is wrong, and escalate when it is a matter of taste, cannot be undone or you are unsure, which leaves it to them.
-```
+On a `user_review` step, which the reviewer sees with `approve_for_me` set, `reviewer.for_the_user` stands after the first paragraph.
 
 Optionally one `{"tokens": {"new": 1200, "cached": 48000}}` line, which may hold `output` and `calls` too, as [Token counts](gates.md#token-counts) says.
 Optionally one `{"model": "claude-fable-5-2"}` line, before the answer, as [The model](gates.md#the-model) says.
-**Follow-up when the last line is no answer:**
-```text
-Your reply did not end with a JSON line saga could read, so resend your review.
-<the expected JSON line with the same id>
-unlock id: <id>
-```
-**Follow-up when quoted lines are not in the file named:**
-```text
-Your reply did not quote lines saga could find, so resend your whole review with these copied exactly as they stand in the file, or without a finding that was wrong.
-not found: high harm, certain: src/a.rs:3: a failed send is dropped (rule: A second start never loses a project)
-<the expected JSON line with the same id>
-unlock id: <id>
-```
+**Follow-ups, on stdin:** each is an entry of `prompts.toml`, with the whole brief in it.
+
+| Why the review goes back | Entry |
+| --- | --- |
+| the last line is no answer | `reviewer.no_verdict` |
+| quoted lines are not in the file named | `reviewer.quote_not_found` |
+| points have no answer | `reviewer.points_missing` |
 
 ## The builder
 
-**Brief, on stdin:**
+**Brief, on stdin:** `builder.brief` of [`prompts.toml`](config.md#prompts) with its places filled in. With the text `saga init` writes:
 ```text
 Build step 8 of the saga Search: Implement saga search
+
 Its chapter: <label>
+
 It passes once this check holds: command `scripts/check lint && scripts/check test` must pass
+
 Its last build failed: <the reason, with the lines the check printed>
+
 Settled decisions the work follows:
-<each line of .saga/decisions.md>
+<.saga/decisions.md>
+
 Findings to fix:
 1. <finding>
 ```

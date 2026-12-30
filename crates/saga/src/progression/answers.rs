@@ -1,6 +1,6 @@
 use crate::format::saga::Saga;
 use crate::progression::progress;
-use crate::progression::types::{Finding, Refused, State, Stopped};
+use crate::progression::types::{Finding, Refused, Reply, State, Stopped};
 
 pub(crate) fn answered(mut state: State) -> State {
   state.answers += 1;
@@ -31,7 +31,7 @@ pub(crate) fn uncapped(state: State) -> State {
   state
 }
 
-pub(crate) fn rejected(saga: &Saga, state: State, about: &str, reason: &str) -> State {
+pub(crate) fn rejected(saga: &Saga, state: State, (about, answers): (&str, usize), reason: &str) -> State {
   let mut state = progress::keep_findings(answered(state));
   for active in state.active.iter_mut() {
     active.rejected += 1;
@@ -41,9 +41,31 @@ pub(crate) fn rejected(saga: &Saga, state: State, about: &str, reason: &str) -> 
   }
   state.refused = Some(Refused {
     about: String::from(about),
+    answers,
     reason: String::from(reason),
+    noted: false,
   });
   enter_fixes(saga, &mut state);
+  state
+}
+
+/// Puts the reason the user gave afterwards in the place of the one their rejection was recorded with.
+pub(crate) fn noted(mut state: State, reason: &str) -> State {
+  let Some(refused) = state.refused.as_mut() else { return state };
+  let findings = state.active.iter_mut().flat_map(|active| active.findings.iter_mut());
+  for finding in findings.filter(|finding| finding.text == refused.reason) {
+    finding.text = String::from(reason);
+  }
+  refused.reason = String::from(reason);
+  refused.noted = true;
+  state
+}
+
+/// The same for a rejection that still waits for the chapter the saga went on with.
+pub(crate) fn noted_aside(mut state: State, reason: &str) -> State {
+  let reply = state.aside.as_mut().and_then(|aside| aside.reply.as_mut());
+  let Some(Reply::Rejected { reason: kept, .. }) = reply else { return state };
+  *kept = String::from(reason);
   state
 }
 

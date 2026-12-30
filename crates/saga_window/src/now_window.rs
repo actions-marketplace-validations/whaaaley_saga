@@ -261,7 +261,7 @@ fn the_log_s_line_for_a_question_under_now_is_gray_until_the_question_is_gone(cx
 fn a_line_of_the_log_no_longer_ends_in_what_its_saga_does(cx: &mut TestAppContext) {
   let (_, cx) = window_of(vec![running("pdf", "PDF", "check", &[(ago(2), PASSED)])], cx);
   let (line, text) = (drawn(cx, "log 1: Step PDF | Review it"), drawn(cx, "log-text-1"));
-  assert_eq!(text.right(), line.right() - px(48.));
+  assert_eq!(text.right(), line.right() - px(12.));
 }
 
 #[gpui::test]
@@ -327,7 +327,7 @@ fn a_log_at_its_top_shows_now_as_soon_as_something_runs(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_line_under_now_has_the_log_s_columns_and_takes_two_lines_in_a_small_window(cx: &mut TestAppContext) {
-  for (width, margin) in [(420., 12.), (719., 12.), (720., 48.), (1600., 48.)] {
+  for width in [420., 719., 720., 1600.] {
     let (window, cx) = opened(width, SETTLED, cx);
     let at = ago(2);
     poll(&window, vec![running("pdf", "PDF", "check", &[(at, PASSED)])], cx);
@@ -338,11 +338,11 @@ fn a_line_under_now_has_the_log_s_columns_and_takes_two_lines_in_a_small_window(
 
     assert_eq!((line.left(), line.right()), (px(0.), px(width)), "{width}");
     assert_eq!([time, icon, name, text].map(|part| part.left()), below.map(|part| part.left()), "{width}");
-    assert_eq!((time.left(), doing.right()), (px(margin), px(width - margin)), "{width}");
+    assert_eq!((time.left(), doing.right()), (px(12.), px(width - 12.)), "{width}");
     assert_eq!(doing.center().y, name.center().y, "{width}");
     assert_eq!(text.top() > name.bottom(), width < 720., "{width}");
     if width < 720. {
-      assert_eq!((text.left(), text.right()), (px(margin), px(width - margin)), "{width}");
+      assert_eq!((text.left(), text.right()), (px(12.), px(width - 12.)), "{width}");
     } else {
       assert!(text.right() <= doing.left(), "{width}");
     }
@@ -360,4 +360,15 @@ fn a_loop_stands_under_now_while_its_round_runs_and_not_while_it_waits(cx: &mut 
   settle(cx);
   drawn(cx, "now 0: Decisions | Collect it | Checking step 4, 4m");
   drawn(cx, "now: 1 at work");
+}
+
+#[gpui::test]
+fn a_failed_loop_is_not_at_work_though_its_agent_was_a_moment_ago(cx: &mut TestAppContext) {
+  let (window, cx) = opened(1000., SETTLED, cx);
+  loop_window::land(&window, std::path::Path::new("/p"), vec![loop_window::failed("decisions", "Decisions", ago(60), ago(4))], cx);
+
+  work(&window, "decisions", (1, 13), cx);
+  redraw(&window, cx);
+
+  assert!(no_now(cx));
 }
