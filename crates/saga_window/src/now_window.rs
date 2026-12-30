@@ -2,9 +2,9 @@ use crate::components::moving;
 use crate::components::tabs::TabState;
 use crate::log_window::{MORNING, Read, SETTLED, asking, click, drawn, draws, in_view, now, opened, poll, read, settle, shown_saga, stopped, window_of, work};
 use crate::sign_off::DialogTarget;
-use crate::style::{AMBER, MUTED, TEXT};
+use crate::style::{AMBER, LINE, MUTED, TEXT};
 use crate::{SagaWindow, fixtures, loop_window};
-use gpui::{Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
+use gpui::{Bounds, Entity, Pixels, Quad, Rgba, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, linear_color_stop, linear_gradient, point, px, rgb};
 use lib::local_time::Moment;
 
 const MINUTE: u64 = 60_000;
@@ -80,6 +80,31 @@ fn the_heading_leaves_out_what_is_none_and_the_group_is_gone_with_nothing_to_sho
   poll(&window, vec![read("csv", &[(MORNING, PASSED)])], cx);
   assert!(no_now(cx));
   assert!(draws(cx, "log-text-1"));
+}
+
+#[gpui::test]
+fn the_hours_and_now_have_the_heading_of_every_view(cx: &mut TestAppContext) {
+  let when = Moment::at(MORNING);
+  let hour = format!("{}, {:02}:00", when.day.short(), when.hour).to_uppercase();
+  let morning = (read("csv", &[(MORNING, PASSED)]), "hour 0: 0 chapters, 1 step", hour);
+  for (shown, row, name) in [morning, (running("pdf", "PDF", "check", &[]), "now: 1 at work", String::from("NOW"))] {
+    let (_, cx) = window_of(vec![shown], cx);
+    let [row, name, line, left, right] = [row, &format!("heading-name {name}"), "heading-line", "heading-fade-left", "heading-fade-right"].map(|part| drawn(cx, part));
+
+    assert!(row.contains(&name.center()) && row.contains(&line.center()) && name.right() < line.left(), "{name:?} {line:?} in {row:?}");
+    assert_eq!((left.left(), right.right()), (line.left(), line.right()));
+    assert!(left.size.width > px(0.) && left.right() < line.center().x && right.left() > line.center().x, "{left:?} {right:?}");
+
+    let (scale, quads) = cx.update(|window, _| (window.scale_factor(), window.painted_quads()));
+    let painted = |end: Bounds<Pixels>| {
+      let middle = |quad: &Quad| (px(quad.bounds.center().x.0 / scale), px(quad.bounds.center().y.0 / scale));
+      let on = |(x, y): (Pixels, Pixels)| end.left() < x && x < end.right() && (y - end.center().y).abs() <= px(1.);
+      quads.iter().filter(|quad| on(middle(quad))).map(|quad| quad.background).collect::<Vec<_>>()
+    };
+    let (clear, whole) = (linear_color_stop(Rgba { a: 0., ..rgb(LINE) }, 0.), linear_color_stop(rgb(LINE), 1.));
+    let fades = [90., 270.].map(|angle| vec![linear_gradient(angle, clear, whole)]);
+    assert_eq!([left, right].map(painted), fades, "each end fades out from the line to nothing");
+  }
 }
 
 #[gpui::test]

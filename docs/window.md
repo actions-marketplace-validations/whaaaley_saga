@@ -310,7 +310,7 @@ How a line reads:
 
 - It holds the time as `10:34:25`, the mark, the saga's name up to its first `: `, and the text.
 - The text ends at its first sentence. What is still too long for the window fades out.
-- Each hour's lines stand under a heading, `10:00`, with `<n> chapters, <m> steps` at its right for what passed in that hour. On an earlier day the heading reads `Dec 23, 10:00`.
+- Each hour's lines stand under a heading, `10:00`, with `<n> chapters, <m> steps` at its right for what passed in that hour. On an earlier day the heading reads `DEC 23, 10:00`. It is the heading of every view, with the line that fades at both ends.
 - The top reads `Log`, and at its right `today: <n> chapters, <m> steps done`. Milestones are not counted. One is written `1 chapter` or `1 step`.
 - New lines come in on top. A log scrolled down keeps the lines it shows where they are.
 
@@ -323,7 +323,7 @@ In a window under 720 pixels wide each entry takes two lines, with the time, mar
 
 #### Now
 
-A group `Now` stands above the newest hour, with a line for each saga at work and each that waits for you. Its heading counts them at its right, as `6 at work, 3 wait for you`, and leaves out a part that is 0. With no such saga the group is gone.
+A group `NOW` stands above the newest hour, under the same heading, with a line for each saga at work and each that waits for you. Its heading counts them at its right, as `6 at work, 3 wait for you`, and leaves out a part that is 0. With no such saga the group is gone.
 
 | Line | When | Its words at the right |
 | --- | --- | --- |

@@ -28,7 +28,9 @@ fn heading_line() -> Div {
 }
 
 pub fn section_heading(title: &str, aside: Option<Aside>, after_rule: Option<AnyElement>, began: Option<u64>, color: Rgba, time_color: Rgba) -> Div {
-  let label = div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(color).child(title.to_uppercase());
+  let name = title.to_uppercase();
+  let named = format!("heading-name {name}");
+  let label = div().debug_selector(move || named).flex_none().font_weight(FontWeight::SEMIBOLD).text_color(color).child(name);
   let kind = aside.map(|aside| {
     let slash = div().px_2().text_color(rgb(MUTED)).child("/");
     let named = match aside {
