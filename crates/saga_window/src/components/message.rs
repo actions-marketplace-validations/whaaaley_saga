@@ -17,7 +17,10 @@ pub fn refused(reason: &str) -> AnyElement {
 }
 
 pub fn refused_under(icon: &'static str, reason: &str, wrapped: bool) -> AnyElement {
-  let line = |line: String| if wrapped { div().whitespace_normal().child(line) } else { div().whitespace_nowrap().child(line) };
+  let line = |line: String| {
+    let shown = div().debug_selector(|| line.clone());
+    if wrapped { shown.whitespace_normal().child(line) } else { shown.whitespace_nowrap().child(line) }
+  };
   let lines = printed_lines(reason).into_iter().map(line);
   let printed = div()
     .id("refusal")
@@ -65,6 +68,8 @@ fn icon_over(icon: AnyElement, message: String) -> AnyElement {
     .into_any_element()
 }
 
+const SETTLED: &str = "Once this is settled, the saga shows here by itself.";
+
 pub fn unreadable(reason: &str, close: Option<Clicked>) -> AnyElement {
   let said = div()
     .debug_selector(|| String::from("unreadable"))
@@ -72,7 +77,7 @@ pub fn unreadable(reason: &str, close: Option<Clicked>) -> AnyElement {
     .pb(px(72.))
     .text_center()
     .text_color(rgb(MUTED))
-    .child("Saga can't read this file. Once it is right, the tab shows the saga by itself.");
+    .child(div().debug_selector(|| String::from(SETTLED)).child(SETTLED));
   div().relative().flex_1().flex().flex_col().child(refused(reason)).child(said).children(close.map(pill::close_pill)).into_any_element()
 }
 
@@ -124,6 +129,24 @@ mod tests {
     let (wrapped, kept) = (card(true, cx), card(false, cx));
 
     assert!(wrapped.0 <= 400. && wrapped.1 > kept.1 * 1.5, "{:?} {:?}", wrapped, kept);
+  }
+
+  struct Unreadable;
+
+  impl gpui::Render for Unreadable {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+      unreadable("saga: plan.toml is shared by every project", None)
+    }
+  }
+
+  #[gpui::test]
+  fn the_line_under_a_refusal_holds_for_every_reason(cx: &mut gpui::TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| Unreadable);
+    cx.run_until_parked();
+
+    let line = cx.debug_bounds("Once this is settled, the saga shows here by itself.").expect("the line");
+    let reason = cx.debug_bounds("saga: plan.toml is shared by every project").expect("the reason");
+    assert!(reason.bottom() <= line.top());
   }
 
   #[gpui::test]

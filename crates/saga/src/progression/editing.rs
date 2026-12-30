@@ -69,7 +69,12 @@ pub(crate) fn disturbed(saga: &Saga, stored: &State) -> Vec<String> {
 
 pub(crate) fn shared_edit(stored: &State) -> anyhow::Result<Option<String>> {
   let edited = stored.shared.is_some() && ids::shared_text(&stored.saga)? != stored.shared;
-  Ok(edited.then(|| format!("{} is shared by every project: copy it into this project to edit it", stored.saga)))
+  let (path, name) = (&stored.saga, include::stem(&stored.saga));
+  Ok(edited.then(|| {
+    format!(
+      "{path} is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, run saga end --reason <text> {name}, copy the file to .saga/sagas/{name}.toml, then run saga start .saga/sagas/{name}.toml"
+    )
+  }))
 }
 
 fn trimmed(saga: &Saga, stored: State) -> State {

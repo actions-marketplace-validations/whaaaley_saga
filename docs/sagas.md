@@ -553,7 +553,7 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 - `saga start` writes `id = "c<n>"`, `<n>` the first free number from 1, into each top-level entry of the started file that has none, a milestone entry aside. It uses toml_edit, which keeps the file's comments, spacing and order.
 - `saga start` and the command that keeps an edit do the same for entries added since, so an entry inserted above worked steps never moves what passed onto other work.
 - No other command writes a saga file, and an included file is never written. Until then `status` shows a new entry without an id, and the agent leaves `id` out of one it adds.
-- A saga started from the global folder is never written, since every project reads it, so its run takes no edit to that file. Every command that reads the saga exits 2 with `<path> is shared by every project: copy it into this project to edit it`, until the edit is put back or the run is ended. An edit to a shared chapter that a project's saga includes is taken like any other.
+- A saga started from the global folder is never written, since every project reads it, so its run takes no edit to that file. Every command that reads the saga exits 2 with `<path> is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, run saga end --reason <text> <name>, copy the file to .saga/sagas/<name>.toml, then run saga start .saga/sagas/<name>.toml`. The copy starts at its first step. An edit to a shared chapter that a project's saga includes is taken like any other.
 
 ### Noticing an edit
 

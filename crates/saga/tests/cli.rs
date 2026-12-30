@@ -15980,10 +15980,34 @@ mod editing {
         let args = if command == "lint" { vec!["lint", "plan"] } else { vec![command] };
         let run = project.saga(&args);
         assert_eq!(run.code, 2, "{command}: {}", run.text);
-        assert!(run.text.contains("plan.toml is shared by every project: copy it into this project to edit it"), "{command}: {}", run.text);
+        let said = " by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, run saga end --reason <text> plan, copy the file to .saga/sagas/plan.toml, then run saga start .saga/sagas/plan.toml";
+        let refusals: Vec<&str> = run.text.lines().filter_map(|line| line.split_once("plan.toml is shared")).map(|(_, rest)| rest).collect();
+        assert_eq!(refusals, [said], "{command}: {}", run.text);
       }
       project.write(path, &text);
       assert_eq!(project.saga(&["status"]).code, 1);
+    }
+
+    #[test]
+    fn an_edited_shared_saga_goes_on_as_the_projects_own_the_way_the_refusal_says() {
+      let project = Project::new();
+      let text = format!("{HEAD}{}", entry("First", "a"));
+      let path = "config-home/saga/sagas/plan.toml";
+      project.write(path, &text);
+      project.saga(&["start", "plan"]);
+      let edited = format!("{text}{}", entry("Second", "b"));
+      project.write(path, &edited);
+      project.write("sagas/plan.toml", &text);
+
+      let ended = project.saga(&["end", "--reason", "moved into the project", "plan"]);
+      project.write(".saga/sagas/plan.toml", &edited);
+      let started = project.saga(&["start", ".saga/sagas/plan.toml"]);
+      project.write(".saga/sagas/plan.toml", &format!("{}{}", project.read(".saga/sagas/plan.toml"), entry("Third", "c")));
+      let steps = project.saga(&["status", "--steps"]);
+
+      assert_eq!([ended.code, started.code], [0; 2], "{}{}", ended.text, started.text);
+      assert!(steps.text.contains("3. Write c"), "{}", steps.text);
+      assert_eq!(project.read(path), edited);
     }
 
     #[test]
