@@ -24,15 +24,15 @@ It holds no code for any one agent harness. It keeps its own state, runs each ch
 
 ### Size
 
-<img src="../results-size.svg" width="100%" alt="Lines of code of saga, Conductor, Archon and Fabro">
+<img src="../assets/results-size.svg" width="100%" alt="Lines of code of saga, Conductor, Archon and Fabro">
 
-`scripts/loc.sh` counts the lines of code in each program and writes the chart. It counts tests, but not blanks, comments or generated code.
+`scripts/loc.sh` counts the lines of code in each program and writes the chart. It leaves out tests, blanks, comments and generated code.
 
 - `saga` is `crates/saga` with `crates/saga_format` and `crates/lib`, which both programs use.
 - `saga-window` is `crates/saga_window`.
 - The other bars are the tools [the comparison](#the-comparison) names, each at its release's tag.
 
-`scripts/check lint` fails when `results-size.svg` shows different line counts from the tracked files. Run `scripts/loc.sh` to draw it again.
+`scripts/check lint` fails when `assets/results-size.svg` shows different line counts from the tracked files. Run `scripts/loc.sh` to draw it again.
 
 ### The comparison
 

@@ -2,7 +2,7 @@
 //!
 //! usage: cargo bench -p saga --bench compare -- get|run|table <folder>
 //!   get    puts saga's release build and the pinned release of each other tool into the folder; it needs gh, uv, git and cargo
-//!   run    has hyperfine time twenty steps in each, measures their memory, and writes results.json, results-time.svg and results-memory.svg
+//!   run    has hyperfine time twenty steps in each, measures their memory, and writes results.json, assets/results-time.svg and assets/results-memory.svg
 //!   table  tries what the README says of each tool and prints the runners' table, then what goose and saga each did with a failed check
 //!
 //! Every tool runs with its own home folder inside <folder>, no model key and its usage reports turned off.
@@ -403,14 +403,14 @@ fn run(folder: &Path) {
   };
   fs::write(root().join("results.json"), serde_json::to_string_pretty(&results).unwrap() + "\n").unwrap();
   chart(
-    "results-time.svg",
+    "assets/results-time.svg",
     &format!("Time to run {STEPS} command steps, median"),
     &rows,
     |row| row.time.median,
     |value| format!("{} ms", grouped(value, 0)),
   );
   chart(
-    "results-memory.svg",
+    "assets/results-memory.svg",
     &format!("Peak memory taken in {STEPS} command steps, without program files, median"),
     &rows,
     |row| row.memory.median,
