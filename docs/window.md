@@ -924,7 +924,7 @@ Each runs `saga accept --id <id>` or `saga reject --id <id> <reason>` in the sag
 | is complete | `COMPLETE` in the header and no button, since it waits for its next chapter |
 
 - A complete saga keeps its place and its tab. A step added at its end carries on in the same run, and only `saga end` takes it away.
-- A saga whose file `saga status` refuses, its read exiting 2, keeps its tab, shows only the refusal, a line saying that the tab shows the saga once its file is right, and a `Close the tab` button when the window has another tab. It draws no steps.
+- A saga whose file `saga status` refuses, its read exiting 2, keeps its tab, shows only the refusal, whole and over as many lines as it needs, a line saying that the saga shows there by itself once this is settled, and a `Close the tab` button when the window has another tab. It draws no steps.
 
 ### What a press does
 

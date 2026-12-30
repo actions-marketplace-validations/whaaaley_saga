@@ -78,7 +78,15 @@ pub fn unreadable(reason: &str, close: Option<Clicked>) -> AnyElement {
     .text_center()
     .text_color(rgb(MUTED))
     .child(div().debug_selector(|| String::from(SETTLED)).child(SETTLED));
-  div().relative().flex_1().flex().flex_col().child(refused(reason)).child(said).children(close.map(pill::close_pill)).into_any_element()
+  div()
+    .relative()
+    .flex_1()
+    .flex()
+    .flex_col()
+    .child(refused_under(WARNING_PATH, reason, true))
+    .child(said)
+    .children(close.map(pill::close_pill))
+    .into_any_element()
 }
 
 pub fn refused_with_buttons(reason: &str, buttons: &SignOffButtons, failure: Option<String>) -> AnyElement {
@@ -131,22 +139,24 @@ mod tests {
     assert!(wrapped.0 <= 400. && wrapped.1 > kept.1 * 1.5, "{:?} {:?}", wrapped, kept);
   }
 
+  const EDITED: &str = "saga: plan.toml is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, run saga end --reason <text> plan, copy the file to .saga/sagas/plan.toml, then run saga start .saga/sagas/plan.toml";
+
   struct Unreadable;
 
   impl gpui::Render for Unreadable {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-      unreadable("saga: plan.toml is shared by every project", None)
+      div().flex().flex_col().w(px(360.)).h(px(700.)).child(unreadable(EDITED, None))
     }
   }
 
   #[gpui::test]
-  fn the_line_under_a_refusal_holds_for_every_reason(cx: &mut gpui::TestAppContext) {
+  fn a_refusal_reads_whole_above_a_line_that_holds_for_every_reason(cx: &mut gpui::TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, _| Unreadable);
     cx.run_until_parked();
 
     let line = cx.debug_bounds("Once this is settled, the saga shows here by itself.").expect("the line");
-    let reason = cx.debug_bounds("saga: plan.toml is shared by every project").expect("the reason");
-    assert!(reason.bottom() <= line.top());
+    let reason = cx.debug_bounds(EDITED).expect("the reason");
+    assert!(reason.bottom() <= line.top() && reason.right() <= px(360.) && reason.size.height > px(100.), "{:?} {:?}", reason, line);
   }
 
   #[gpui::test]
