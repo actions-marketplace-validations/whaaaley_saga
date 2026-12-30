@@ -31,9 +31,12 @@ fn are_an_icon_wide(cx: &mut VisualTestContext, icons: &[&str]) {
 }
 
 fn reviewing() -> View {
+  marked("Process 1 command_succeed\nProcess 2 agent_review\nProcess 1000 command_succeed\n")
+}
+
+fn marked(marks: &str) -> View {
   let steps = "Process\nchapter 1: Publish\n  passed  1. Write it\n  active  2. Review it (round 1)\n    round 1\n      open     1. src/a.rs:3: wrong\n  locked  1000. Ship it\n";
   let current = "Process: running step 2 of 1000\nprompt: Review it\ncheck: the reviewer approves\nnext: stop\n";
-  let marks = "Process 1 command_succeed\nProcess 2 agent_review\nProcess 1000 command_succeed\n";
   let exited = |printed: &str| fixtures::exited(3, printed);
   parse::view(exited(steps), exited(current), exited(marks))
 }
@@ -84,6 +87,35 @@ fn a_step_and_what_stands_under_it_stand_on_the_grid_at_every_width(cx: &mut Tes
     stand_at(cx, px(0.), &[("chapter-heading", 12.), ("round-label", 88.), ("finding-icon", 88.), ("finding-text", 120.)]);
     are_an_icon_wide(cx, &["finding-icon"]);
     are_high(cx, &[("finding-row", 28.), ("round-row", 28.)]);
+  }
+}
+
+#[gpui::test]
+fn the_gate_icons_in_the_lines_are_small_ones(cx: &mut TestAppContext) {
+  for width in [NARROW, WIDE] {
+    for (gate, glyph) in [("command_succeed", "gate"), ("agent_review", "robot"), ("user_review", "person")] {
+      let (_, cx) = small_window::opened(marked(&format!("Process 1 {gate}\n")), width, cx);
+      let [glyph, slot] = [format!("gate-glyph {glyph}.svg 12"), String::from("step-mark-1")].map(|part| drawn(cx, &part));
+
+      assert_eq!(glyph.size.map(f32::from), gpui::size(12., 12.), "{gate} at {width}");
+      assert_eq!((glyph.center(), f32::from(slot.size.width)), (slot.center(), 16.), "{gate} at {width}");
+    }
+  }
+}
+
+#[gpui::test]
+fn the_gate_icons_beside_the_active_step_and_in_the_shortcuts_stay_big(cx: &mut TestAppContext) {
+  let (window, cx) = small_window::opened(marked("Process 2 agent_review\n"), WIDE, cx);
+  let big = |cx: &mut VisualTestContext, glyph: &str| drawn(cx, &format!("gate-glyph {glyph}.svg 16")).size.map(f32::from);
+  assert_eq!(big(cx, "robot"), gpui::size(16., 16.));
+
+  window.update(cx, |window, cx| {
+    window.showing_shortcuts = true;
+    cx.notify();
+  });
+  settle(cx);
+  for glyph in ["gate", "robot", "person"] {
+    assert_eq!(big(cx, glyph), gpui::size(16., 16.), "{glyph}");
   }
 }
 

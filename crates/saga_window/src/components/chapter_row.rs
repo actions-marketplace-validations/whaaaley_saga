@@ -14,7 +14,7 @@ use crate::components::tabs::TabState;
 use crate::grid;
 use crate::grid::{BAND_NUMBER, EDGE, ICON_COLUMN, ROW_TEXT, SLIM_ROW, STEP, STEP_ICON, STEP_TEXT, UNDER_TEXT};
 use crate::icons;
-use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, PAUSE_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
+use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, PAUSE_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
 use crate::list_rows::{Header, ListRow, Need, NeedState, Skips};
 use crate::parse;
 use crate::parse::{ChapterLine, Label, Mark, Ran, Step, StepLabel};
@@ -126,7 +126,7 @@ fn narrow_line(chapter: &ChapterLine, pulsing: bool, columns: Columns, opened: b
     .child(number_column(chapter.number.to_string(), number, named("number")))
     .child(icon_column(icon(chapter, going), named("icon")))
     .child(text.debug_selector(|| named("text")))
-    .child(mark_glyph(chapter.mark).ml(px(COLUMN_GAP)).debug_selector(|| named("mark")))
+    .child(mark_glyph(chapter.mark, SMALL_ICON).ml(px(COLUMN_GAP)).debug_selector(|| named("mark")))
     .into_any_element()
 }
 
@@ -183,15 +183,15 @@ fn step_line(chapter: &ChapterLine, band_label: Option<&str>, pulsing: bool, col
   line.into_any_element()
 }
 
-pub fn mark_glyph(mark: Option<Mark>) -> Div {
-  let place = div().flex_none().w(px(BIG_ICON.pixels())).h(px(ICON_BOX)).flex().items_center();
+pub fn mark_glyph(mark: Option<Mark>, size: IconSize) -> Div {
+  let place = div().flex_none().w(px(BIG_ICON.pixels())).h(px(ICON_BOX)).flex().items_center().justify_center();
   let Some(mark) = mark else { return place };
   let path = match mark {
     Mark::Check | Mark::File => GATE_PATH,
     Mark::Review | Mark::Build => ROBOT_PATH,
     Mark::User => PERSON_PATH,
   };
-  place.child(icons::icon(path, BIG_ICON).text_color(rgb(MUTED)))
+  place.child(icons::icon(path, size).text_color(rgb(MUTED)).debug_selector(move || format!("gate-glyph {path} {}", size.pixels())))
 }
 
 const SMALL_TEXT: f32 = 12.;
@@ -211,7 +211,7 @@ fn mark_column(mark: Option<Mark>, running: bool, width: f32, named: String) -> 
     .justify_end()
     .gap(px(MARK_GAP))
     .child(label)
-    .child(mark_glyph(mark).debug_selector(move || named))
+    .child(mark_glyph(mark, SMALL_ICON).debug_selector(move || named))
 }
 
 pub fn mark_meaning(mark: Mark) -> &'static str {

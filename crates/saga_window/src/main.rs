@@ -2519,6 +2519,7 @@ impl Render for SagaWindow {
         note = Some(chapter.step);
         facts = fact_rows(chapter.changed, chapter.reviews, chapter.screenshot, chapter.design, chapter.on_accept);
       }
+      let width = self.content_width(window);
       let window = cx.entity();
       let on_press: Pressed = Rc::new(move |accept, _, cx| window.update(cx, |this, cx| this.press_dialog(accept, cx)));
       let buttons = SignOffButtons {
@@ -2540,7 +2541,7 @@ impl Render for SagaWindow {
         screens: self.dialog_screens(&target, cx),
         focus,
         buttons,
-        hint: sign_off::dialog_hint(labels, focus),
+        hint: sign_off::dialog_hint(labels, focus, width),
       };
       shown = shown.child(components::sign_off::sign_off_dialog(dialog, opacity, on_close));
     }

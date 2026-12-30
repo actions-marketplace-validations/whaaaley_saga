@@ -111,16 +111,24 @@ fn ended_events(saga: &Saga, index: usize, after: &State) -> Vec<String> {
   let mut events = Vec::new();
   let place = saga.entries.iter().position(|entry| index >= entry.first && index < entry.first + entry.count);
   if let Some(place) = place.filter(|place| machine::is_worked_past(after, &saga.entries[*place].id)) {
-    let entry = &saga.entries[place];
-    let number = saga.entries[..=place].iter().filter(|found| found.group.is_some()).count();
-    let word = if machine::is_skipped(after, entry) { "skipped" } else { "passed" };
-    events.extend(entry.group.iter().map(|label| format!("Chapter {} {}: {}", number, word, label)));
+    events.extend(chapter_ended(saga, place, after));
     events.extend(milestone_passed(saga, place, after));
   }
   if after.complete() {
     events.push(String::from(SAGA_COMPLETE));
   }
   events
+}
+
+/// The line of the labeled chapter that holds this entry, once no entry up to the next label is open.
+fn chapter_ended(saga: &Saga, place: usize, after: &State) -> Option<String> {
+  let first = saga.entries[..=place].iter().rposition(|entry| entry.group.is_some())?;
+  let label = saga.entries[first].group.as_ref()?;
+  let next = saga.entries[first + 1..].iter().position(|entry| entry.group.is_some());
+  let held = &saga.entries[first..next.map_or(saga.entries.len(), |after| first + 1 + after)];
+  let number = saga.entries[..=first].iter().filter(|entry| entry.group.is_some()).count();
+  let word = if held.iter().all(|entry| machine::is_skipped(after, entry)) { "skipped" } else { "passed" };
+  held.iter().all(|entry| machine::is_worked_past(after, &entry.id)).then(|| format!("Chapter {} {}: {}", number, word, label))
 }
 
 fn milestone_passed(saga: &Saga, place: usize, after: &State) -> Option<String> {

@@ -70,7 +70,7 @@ fn ended_at(own: &[&Heard]) -> Option<u64> {
 
 /// The step a line of the log speaks of, by the number it had then.
 fn numbered(text: &str) -> Option<usize> {
-  let rest = ["Step ", "Run ended on step ", "Review rejected on step "].iter().find_map(|start| text.strip_prefix(start))?;
+  let rest = ["Step ", "Run ended on step ", "Check failed on step ", "Review rejected on step "].iter().find_map(|start| text.strip_prefix(start))?;
   rest.split([' ', ':']).next()?.parse().ok()
 }
 
@@ -81,15 +81,16 @@ fn opens(events: &[Heard], began: u64) -> usize {
   first + events[first..].iter().take_while(ends).count()
 }
 
-fn failure(events: &[Heard], step: usize) -> Option<(u64, String)> {
-  let of_step = |event: &Heard| {
-    if let Some(why) = event.text.strip_prefix(&format!("Check failed on step {step}: ")) {
+/// Why a loop stands failed: the last failure among the lines of its own round, whatever number its step had then.
+fn failure(own: &[&Heard]) -> Option<(u64, String)> {
+  let why = |event: &Heard| {
+    if let Some((_, why)) = event.text.strip_prefix("Check failed on step ").and_then(|rest| rest.split_once(": ")) {
       return Some((event.at, String::from(why)));
     }
-    let rejected = event.text.starts_with(&format!("Review rejected on step {step}: "));
+    let rejected = event.text.starts_with("Review rejected on step ");
     log::said(&event.text).filter(|_| rejected).map(|said| (event.at, said.text))
   };
-  events.iter().rev().find_map(of_step)
+  own.iter().rev().find_map(|event| why(event))
 }
 
 /// How long the commands, builders and reviewers of these steps ran together, so a time in which nothing worked counts for none.
@@ -187,7 +188,7 @@ impl<'a> Loop<'a> {
     self.ran(steps).filter(|run| run.outcome == Outcome::Failed || !self.waits(steps))
   }
 
-  /// The lines of the log that speak of these steps. An edit may give a step another number, so the lines before the last one are told by when the chapters began.
+  /// The lines of the log that speak of these steps. An edit may give a step another number, so the lines before the last one are told by when the chapters began. A round under way goes on past an end it had before it got a new step.
   fn own(&self, steps: &[ChapterLine]) -> Vec<&'a Heard> {
     let numbers = steps[0].number..=steps[steps.len() - 1].number;
     let edited = self.events.iter().rposition(|event| event.text.starts_with(EDITED)).unwrap_or(0);
@@ -199,7 +200,8 @@ impl<'a> Loop<'a> {
     let (old, new) = self.events.split_at(edited);
     let end = next.map_or(old.len(), |at| opens(old, at));
     let old = &old[opens(old, began).min(end)..end];
-    let old = &old[..old.iter().position(ends).unwrap_or(old.len())];
+    let open = steps.iter().any(|step| matches!(step.label, Label::Active | Label::Waiting));
+    let old = &old[..old.iter().position(|event| !open && ends(event)).unwrap_or(old.len())];
     let new = new.iter().filter(|event| numbered(&event.text).is_some_and(|number| numbers.contains(&number)));
     old.iter().filter(|event| numbered(&event.text).is_some()).chain(new).collect()
   }
@@ -224,12 +226,12 @@ impl<'a> Loop<'a> {
     let since = |at: u64| Some(at.saturating_sub(began));
     let took = |at: u64| worked(&own).or_else(|| since(at));
     let passed = steps.iter().any(|step| step.label == Label::Passed);
-    let Some(active) = steps.iter().find(|step| matches!(step.label, Label::Active | Label::Waiting)) else {
+    if !steps.iter().any(|step| matches!(step.label, Label::Active | Label::Waiting)) {
       let ended = ended_at(&own);
       return if passed { run(Outcome::Passed, ended.unwrap_or(began), named, ended.and_then(took)) } else { None };
-    };
+    }
     if self.failed() {
-      let (at, why) = failure(self.events, active.number).unwrap_or((began, named));
+      let (at, why) = failure(&own).unwrap_or((began, named));
       return run(Outcome::Failed, at, why, took(at));
     }
     if self.state == Lifecycle::Running && under_way(steps, self.current) {

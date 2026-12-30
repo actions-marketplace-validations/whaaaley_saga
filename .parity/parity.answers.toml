@@ -390,22 +390,32 @@ verdict = "project"
 behavior = "aligning would add a backlog script saga's config already names"
 [files."scripts/loc.sh"]
 
-[[files."scripts/loc.sh".09ef236fd18c]]
+[[files."scripts/loc.sh".04935a1a63ca]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
+verdict = "project"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
+
+[[files."scripts/loc.sh".3e8a7031f78e]]
 why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
 
-[[files."scripts/loc.sh".4b26172292f7]]
+[[files."scripts/loc.sh".5e5d6028d359]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
+verdict = "project"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
+
+[[files."scripts/loc.sh".61fc1246f622]]
 why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
 
-[[files."scripts/loc.sh".61a3c463c371]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
+[[files."scripts/loc.sh".6c78a7225a8d]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
 verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
 
-[[files."scripts/loc.sh".6768cec80ffe]]
+[[files."scripts/loc.sh".7a591ce01ed3]]
 why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
@@ -415,17 +425,22 @@ why = "saga is two programs, so its chart counts and draws a bar for each, where
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
 
-[[files."scripts/loc.sh".9701893ed895]]
+[[files."scripts/loc.sh".9c4120e0bb4a]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
+verdict = "project"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
+
+[[files."scripts/loc.sh".a51572b7fb1d]]
 why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
 
-[[files."scripts/loc.sh".9bdbb6182744]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
+[[files."scripts/loc.sh".bb221843173c]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
 verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
 
-[[files."scripts/loc.sh".a0546ae403bd]]
+[[files."scripts/loc.sh".c30e899f2008]]
 why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
@@ -434,6 +449,21 @@ behavior = "aligning would show one count for the CLI and the window together"
 why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
 verdict = "project"
 behavior = "aligning would show one count for the CLI and the window together"
+
+[[files."scripts/loc.sh".dccabcbd1046]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
+verdict = "project"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
+
+[[files."scripts/loc.sh".edafc0f2abea]]
+why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
+verdict = "project"
+behavior = "aligning would show one count for the CLI and the window together"
+
+[[files."scripts/loc.sh".f2f6f25dcd77]]
+why = "the siblings show program and tests as two parts of a bar since today, and saga takes that over together with its move of the charts to assets/"
+verdict = "project"
+behavior = "aligning this piece alone would leave a chart that counts one way and draws another"
 [files."scripts/screens"]
 
 [[files."scripts/screens".file]]

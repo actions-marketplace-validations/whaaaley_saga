@@ -117,7 +117,13 @@ pub fn sign_off_dialog(shown: SignOffDialog, opacity: f32, on_close: Close) -> A
   let facts = (!shown.facts.is_empty()).then(|| facts_table(shown.facts));
   let pair = [true, false].map(|accept| ringed(shown.focus == Focus::on(accept), shown.buttons.accent, button(accept, true, &shown.buttons)));
   let row = div().flex().gap_2().children(pair);
-  let hint = div().flex().justify_center().text_size(px(12.)).text_color(rgb(MUTED)).child(shown.hint);
+  let said = shown.hint.clone();
+  let hint = div()
+    .flex()
+    .justify_center()
+    .text_size(px(12.))
+    .text_color(rgb(MUTED))
+    .child(div().debug_selector(move || format!("dialog-hint {}", said)).child(shown.hint));
   let mut content = vec![waiting.into_any_element()];
   content.extend(facts);
   content.extend([row.into_any_element(), hint.into_any_element()]);

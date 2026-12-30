@@ -345,12 +345,22 @@ pub(crate) fn dialog_opens(found: bool, busy: bool) -> bool {
 
 pub(crate) const OPENING_FOCUS: Focus = Focus::Accept;
 
-pub(crate) fn dialog_hint(labels: (&str, &str), focus: Focus) -> String {
+/// What a window is wider than the text of its dialog: the margins, the borders and the padding.
+const HINT_MARGIN: f32 = 82.;
+
+/// The room one letter of the hint takes.
+const HINT_LETTER: f32 = 7.25;
+
+/// The longest wording that stays on one line inside the dialog.
+pub(crate) fn dialog_hint(labels: (&str, &str), focus: Focus, width: f32) -> String {
   let focused = match focus {
     Focus::Accept => labels.1,
     Focus::Reject => labels.0,
   };
-  format!("Tab and Shift+Tab choose, Enter presses {}, Esc closes", focused)
+  let short = format!("Enter presses {}, Esc closes", focused);
+  let whole = format!("Tab and Shift+Tab choose, {}", short);
+  let fits = |hint: &String| hint.len() as f32 * HINT_LETTER <= width - HINT_MARGIN;
+  [whole, short].into_iter().find(fits).unwrap_or_else(|| format!("Enter: {}, Esc: close", focused))
 }
 
 pub(crate) fn request_title(tool: &str) -> String {
@@ -825,7 +835,7 @@ mod tests {
 
   #[test]
   fn the_hint_names_what_enter_presses() {
-    let hints = [Focus::Accept, Focus::Reject].map(|focus| dialog_hint(LABELS, focus));
+    let hints = [Focus::Accept, Focus::Reject].map(|focus| dialog_hint(LABELS, focus, 520.));
 
     assert_eq!(hints, ["Accept", "Reject"].map(|label| format!("Tab and Shift+Tab choose, Enter presses {}, Esc closes", label)));
   }

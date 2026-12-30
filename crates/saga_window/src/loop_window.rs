@@ -2,7 +2,8 @@ use crate::list_rows::ListRow;
 use crate::log_window::{MORNING, SETTLED, click, drawn, draws, find, now, opened, settle, shown_saga};
 use crate::notices::{HeardPoll, Polled, RunKey, events_read};
 use crate::parse::{Label, Mark, View};
-use crate::sign_off::SignOffs;
+use crate::sign_off::{DialogTarget, OPENING_FOCUS, SignOffs};
+use crate::socket::Filed;
 use crate::tabs::{Lifecycle, Listed, SagaTab};
 use crate::{SagaWindow, fixtures, parse};
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px};
@@ -286,6 +287,59 @@ fn a_press_on_a_loop_shows_its_round_on_top_and_the_runs_before_it_below(cx: &mu
   let words = format!("status-glance Failed at {}", clock(at));
   assert!(draws(cx, &words));
   assert!(window.read_with(cx, |window, _| window.signing.is_none()));
+}
+
+#[gpui::test]
+fn a_failed_loop_says_why_and_when_once_an_edit_gave_its_step_another_number(cx: &mut TestAppContext) {
+  let at = now();
+  let steps = format!(
+    "Decisions\n{}chapter 2 / round muted: Round 2\n    began {}\n  passed  3. Collect it\n  active  4. Commit it\n    stop     check failed: exit status: 1, expected 0\n",
+    round_one(at - 60 * MINUTE),
+    at - 30 * MINUTE
+  );
+  let current = "Decisions: stopped at step 4 of 4, for the agent\nstop: check failed: exit status: 1, expected 0\nprompt: Commit\ncheck: command `true` must pass\nnext: fix what failed\n";
+  let reviewed = "Review rejected on step 5: 1. src/export.rs:12: The comma is lost. So is the quote.";
+  for (failure, why) in [(FAILURE, "the list is empty (exit status: 1, expected 0)"), (reviewed, "Review found something: src/export.rs:12: The comma is lost")] {
+    let mut events = events_of_one(at - 60 * MINUTE);
+    events.extend([
+      (at - 25 * MINUTE, "Check failed on step 4: no network"),
+      (at - 20 * MINUTE, "Step 4 passed: Collect it"),
+      (at - 5 * MINUTE, failure),
+      (at, "Took the edited saga"),
+    ]);
+    let (_, cx) = window_of(1000., vec![tabbed("csv"), looped("decisions", view(&steps, current), &events)], cx);
+
+    click(cx, "loop-field-0");
+
+    drawn(cx, &format!("loop-at-work Failed: {why}"));
+    drawn(cx, &standing_words(&format!("Failed at {} / 1 of 2 passed", clock(at - 5 * MINUTE))));
+  }
+}
+
+#[gpui::test]
+fn a_round_opened_again_by_a_new_step_says_why_that_step_failed_after_an_edit_renumbered_it(cx: &mut TestAppContext) {
+  let at = now();
+  let steps = format!(
+    "Decisions\n{}chapter 2 / round muted: Round 2\n    began {}\n  passed  3. Collect it\n  passed  4. Commit it\n  active  5. Send it\n    stop     check failed: exit status: 1, expected 0\n",
+    round_one(at - 60 * MINUTE),
+    at - 30 * MINUTE
+  );
+  let current = "Decisions: stopped at step 5 of 5, for the agent\nstop: check failed: exit status: 1, expected 0\nprompt: Send\ncheck: command `true` must pass\nnext: fix what failed\n";
+  let mut events = events_of_one(at - 60 * MINUTE);
+  events.extend([
+    (at - 25 * MINUTE, "Step 4 passed: Collect it"),
+    (at - 20 * MINUTE, "Step 5 passed: Commit it"),
+    (at - 20 * MINUTE, "Chapter 2 passed: Round 2"),
+    (at - 15 * MINUTE, "Took the edited saga"),
+    (at - 5 * MINUTE, "Check failed on step 6: the list is empty (exit status: 1, expected 0)"),
+    (at, "Took the edited saga"),
+  ]);
+  let (_, cx) = window_of(1000., vec![tabbed("csv"), looped("decisions", view(&steps, current), &events)], cx);
+
+  click(cx, "loop-field-0");
+
+  drawn(cx, "loop-at-work Failed: the list is empty (exit status: 1, expected 0)");
+  drawn(cx, &standing_words(&format!("Failed at {} / 2 of 3 passed", clock(at - 5 * MINUTE))));
 }
 
 #[gpui::test]
@@ -588,6 +642,67 @@ fn a_loop_that_asks_opens_its_dialog_and_keeps_its_buttons_on_its_page(cx: &mut 
   click(cx, "dialog-close");
   assert!(!draws(cx, "dialog-close") && draws(cx, "accept") && draws(cx, "reject"));
   assert!(draws(cx, "loop-standing WAITS FOR YOU / 1 OF 3 PASSED"));
+}
+
+/// The room between the card's edge and its content on each side: the border and the padding.
+const CARD_ROOM: f32 = 25.;
+
+#[gpui::test]
+fn the_key_hints_of_a_dialog_stay_inside_it_at_any_width(cx: &mut TestAppContext) {
+  for width in [320., 328., 360., 393., 420., 440., 480., 560., 700., 1100.] {
+    let (_, cx) = window_of(width, vec![tabbed("csv"), asking("decisions")], cx);
+    cx.simulate_keystrokes("ctrl-enter");
+    settle(cx);
+    for chosen in ["Accept", "Reject"] {
+      let tab = if width < 520. { "" } else { "Tab and Shift+Tab choose, " };
+      let (card, hint) = (drawn(cx, "dialog-card"), drawn(cx, &format!("dialog-hint {tab}Enter presses {chosen}, Esc closes")));
+
+      let room = px(CARD_ROOM - 0.5);
+      assert!(hint.left() >= card.left() + room && hint.right() <= card.right() - room, "{width}: {hint:?} in {card:?}");
+      assert!(hint.size.height < px(30.), "{width}: more than one line, {hint:?}");
+      cx.simulate_keystrokes("tab");
+      settle(cx);
+    }
+  }
+}
+
+#[gpui::test]
+fn the_key_hints_of_requests_answered_together_stay_inside_their_dialog(cx: &mut TestAppContext) {
+  let project = PathBuf::from("/p");
+  let request = |id: &str| Filed {
+    id: String::from(id),
+    tool: String::from("canon"),
+    kind: String::from("accept"),
+    title: format!("Take rule {id}"),
+    detail: String::new(),
+    saga: String::new(),
+    at: None,
+  };
+  for (width, expected) in [(320., 2), (328., 2), (360., 1), (520., 1), (528., 1), (560., 0), (1100., 0)] {
+    let (window, cx) = window_of(width, vec![tabbed("csv")], cx);
+    window.update(cx, |window, cx| {
+      window.others.insert(project.clone(), vec![request("a1"), request("b2")]);
+      let target = DialogTarget::Request {
+        project: project.clone(),
+        tool: String::from("canon"),
+        id: String::from("a1"),
+      };
+      window.open_dialog(target, OPENING_FOCUS, cx);
+    });
+    settle(cx);
+    for chosen in ["Accept all", "Reject all"] {
+      let short = format!("Enter presses {chosen}, Esc closes");
+      let words = [format!("Tab and Shift+Tab choose, {short}"), short, format!("Enter: {chosen}, Esc: close")].map(|words| format!("dialog-hint {words}"));
+      let said = words.iter().position(|words| draws(cx, words)).expect("a hint for the chosen button");
+      let (card, hint) = (drawn(cx, "dialog-card"), drawn(cx, &words[said]));
+
+      let room = px(CARD_ROOM - 0.5);
+      assert!(hint.left() >= card.left() + room && hint.right() <= card.right() - room, "{width}: {hint:?} in {card:?}");
+      assert_eq!(said, expected, "{width}: {}", words[said]);
+      cx.simulate_keystrokes("tab");
+      settle(cx);
+    }
+  }
 }
 
 #[gpui::test]
