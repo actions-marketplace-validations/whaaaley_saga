@@ -32,7 +32,7 @@ fn band_icon(label: &str, marked: Option<Mark>, going: TabState) -> AnyElement {
   match label {
     "step" => tabs::state_icon(&going, BIG_ICON),
     "next" => icons::icon(UNCHECKED_PATH, BIG_ICON).text_color(rgb(MUTED)).into_any_element(),
-    _ => chapter_row::mark_glyph(marked).into_any_element(),
+    _ => chapter_row::mark_glyph(marked, BIG_ICON).into_any_element(),
   }
 }
 
