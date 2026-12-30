@@ -571,7 +571,7 @@ mod tests {
 
     let commands: Vec<Vec<String>> = batch_presses(&batch, &Answer::Reject).into_iter().map(|(_, command)| command).collect();
 
-    assert_eq!(commands, ["a1", "a2"].map(|id| ["reject", "--id", id, "ask the user in the chat what to change"].map(String::from).to_vec()));
+    assert_eq!(commands, ["a1", "a2"].map(|id| ["reject", "--id", id, "--no-reason"].map(String::from).to_vec()));
   }
 
   #[test]

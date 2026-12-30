@@ -110,6 +110,8 @@ next = "fix what failed, then run {go}"
 [agent.user_rejected]
 hint = "going asks the user again"
 next = "fix each finding, then run {go}"
+# Follows "the user gave no reason" when the window's Reject was pressed. A reason typed there later takes its place.
+no_reason = "ask them in the chat what to change"
 
 [agent.when_failed]
 hint = "the step has not begun: saga asks its when again when you go"
@@ -154,6 +156,12 @@ next = ""
 [agent.lint]
 hint = "saga lint names checks an empty or untouched file would pass; strengthen each in the saga file before starting it"
 next = ""
+# Each follows what a warning of `saga lint` found. An empty text leaves only that.
+file_exists = "check what it must hold, such as grep -q '<text>' {path}"
+file_sections = "review what each section says, such as an agent_review step after it"
+freshness = "check what was written, such as grep -q '<text>' {path} beside the -nt test"
+line_count = "count what they must hold, such as grep -c '<text>'"
+uncommitted = "commit the work before step {question}"
 
 [agent.not_started]
 hint = "saga start <name> begins it"

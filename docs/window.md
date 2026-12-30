@@ -839,7 +839,7 @@ The pane at the window's left holds two parts in one column: **approvals**, the 
 After a Reject in the pane:
 
 - Its row gives way to one that reads `<saga> sent back for changes` over `<folder> / Step <n> / Rejected`, with a field for a reason that takes the keyboard, `Add note` and `Dismiss`. It stands above the questions until one of the two is pressed or another question is rejected.
-- `Add note` or Enter runs `saga reject --id <id> --note <reason>`. That never votes again: the reason takes the place of `ask the user in the chat what to change`, and the agent sees it when it next reads the step. A blank reason runs nothing.
+- `Add note` or Enter runs `saga reject --id <id> --note <reason>`. That never votes again: the reason takes the place of `the user gave no reason` and the words after it, and the agent sees it when it next reads the step. A blank reason runs nothing.
 - A note that fails shows its failed toast, keeps the row and its text, and leaves the rejection as it is.
 - While the field has the keyboard, every key without Ctrl or Alt types into it, Esc gives the keyboard back to the window, and Tab goes on to the buttons.
 
@@ -930,7 +930,7 @@ Each runs `saga accept --id <id>` or `saga reject --id <id> <reason>` in the sag
 
 - Accept runs its command at the click, with no dialog, since the click is the sign-off. That holds wherever it sits: a stopped step's row or the requests strip.
 - Once an Accept has passed its step, the window runs `saga go --saga <name> --carry-on` in the background, so the saga goes on at once, whether or not an agent is there. It keeps no output of that run and shows how it goes as it shows any other.
-- Reject runs its command at one press too, sending the reason `ask the user in the chat what to change`. From a step's row or a dialog the user tells the agent the rest in the chat, and in the pane a reason can [follow](#approvals).
+- Reject runs its command at one press too, `saga reject --id <id> --no-reason`, and sends no words of its own. What the agent reads then is [the text of prompts.toml](commands.md#saga-accept-and-saga-reject). From a step's row or a dialog the user tells the agent the rest in the chat, and in the pane a reason can [follow](#approvals).
 - The window runs each command directly, in the saga's project folder. The saga's name, its run id, the request's id and the reason are each passed as one argument, never through a shell.
 - A step the user rejected is the agent's again. It draws as any active step does, with the reason as its open finding.
 - While a button's command runs, every sign-off button of that saga shows busy and takes no clicks: on the stopped step's row and in the sign-off dialog. Enter does nothing for that saga, and Ctrl+Enter passes it over.

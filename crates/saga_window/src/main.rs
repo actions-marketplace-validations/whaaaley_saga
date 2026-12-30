@@ -3496,7 +3496,7 @@ mod tests {
     let said = said(&folder, "\n");
     let _ = fs::remove_dir_all(&folder);
 
-    assert_eq!((opened, said.as_str()), (false, "reject\n--id\n91b7\nask the user in the chat what to change\n"));
+    assert_eq!((opened, said.as_str()), (false, "reject\n--id\n91b7\n--no-reason\n"));
   }
 
   #[gpui::test]

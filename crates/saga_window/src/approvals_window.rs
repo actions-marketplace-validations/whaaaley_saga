@@ -339,7 +339,7 @@ fn two_answers_to_one_question_run_one_command(cx: &mut TestAppContext) {
     });
     settle(shown.cx);
 
-    let expected = if pane_first { "mail|accept|--id|a1|" } else { "mail|reject|--id|a1|ask the user in the chat what to change|" };
+    let expected = if pane_first { "mail|accept|--id|a1|" } else { "mail|reject|--id|a1|--no-reason|" };
     assert_eq!(shown.calls(), [expected]);
   }
 }
@@ -395,7 +395,7 @@ fn a_reject_answers_at_once_and_a_typed_reason_follows_it(cx: &mut TestAppContex
   shown.cx.simulate_input("Too formal, just say hi");
   shown.keys("enter");
 
-  assert_eq!(sent, ["mail|reject|--id|a1|ask the user in the chat what to change|"]);
+  assert_eq!(sent, ["mail|reject|--id|a1|--no-reason|"]);
   assert!(note.bottom() <= first.top());
   assert_eq!(shown.calls()[1..], ["mail|reject|--id|a1|--note|Too formal, just say hi|"]);
   assert!(!shown.draws("approval-note"));
@@ -486,7 +486,7 @@ fn the_keyboard_opens_a_question_answers_it_and_never_lands_on_the_next_answer(c
   shown.keys("tab shift-tab");
   shown.cx.simulate_input("er");
   shown.keys("tab enter");
-  assert_eq!(shown.calls()[1..], ["reports|reject|--id|b2|ask the user in the chat what to change|", "reports|reject|--id|b2|--note|fewer|"]);
+  assert_eq!(shown.calls()[1..], ["reports|reject|--id|b2|--no-reason|", "reports|reject|--id|b2|--note|fewer|"]);
 }
 
 #[gpui::test]

@@ -2,6 +2,7 @@ use crate::Outcome;
 use crate::commands::edit;
 use crate::output::message::{self, Message};
 use crate::output::print;
+use crate::output::wording;
 use crate::progression::machine::{self, Applied, Decision, Event, Progression, Stop};
 use crate::progression::types::Reply;
 use crate::requests::question::{self, Question, Rejected};
@@ -75,7 +76,15 @@ fn reason_of(given: &str) -> anyhow::Result<&str> {
 }
 
 pub(crate) fn reject(id: Option<&str>, reason: &str) -> Outcome {
-  let reason = reason_of(reason)?;
+  reject_with(id, reason_of(reason)?)
+}
+
+/// The window's Reject, which carries no reason: the toml says what the agent does without one.
+pub(crate) fn reject_without_reason(id: &str) -> Outcome {
+  reject_with(Some(id), &wording::advised("the user gave no reason", "agent.user_rejected.no_reason", &[]))
+}
+
+fn reject_with(id: Option<&str>, reason: &str) -> Outcome {
   let _lock = store::lock()?;
   let question = asked(id)?;
   let reply = Reply::Rejected {

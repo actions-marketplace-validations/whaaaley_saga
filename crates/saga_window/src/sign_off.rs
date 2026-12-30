@@ -80,8 +80,6 @@ pub(crate) enum Answer {
   Reject,
 }
 
-const REJECTED: &str = "ask the user in the chat what to change";
-
 impl Answer {
   pub(crate) fn pressed(accept: bool) -> Answer {
     if accept { Answer::Accept } else { Answer::Reject }
@@ -124,7 +122,7 @@ pub(crate) fn answer_command(id: &str, answer: &Answer) -> Vec<String> {
   let words = |verb: &str| vec![String::from(verb), String::from("--id"), String::from(id)];
   match answer {
     Answer::Accept => words("accept"),
-    Answer::Reject => words("reject").into_iter().chain([String::from(REJECTED)]).collect(),
+    Answer::Reject => words("reject").into_iter().chain([String::from("--no-reason")]).collect(),
   }
 }
 
@@ -604,10 +602,10 @@ mod tests {
   }
 
   #[test]
-  fn a_reject_press_tells_the_agent_to_ask_the_user_in_the_chat() {
+  fn a_reject_press_sends_no_words_of_its_own() {
     let (_, command) = press(&Busy::new(), &fixtures::pressed_tab(), 7, &fixtures::review_sign_off(), &Answer::Reject).expect("the reject press runs");
 
-    assert_eq!(command, fixtures::args(&["reject", "--id", "91b7", "ask the user in the chat what to change"]));
+    assert_eq!(command, fixtures::args(&["reject", "--id", "91b7", "--no-reason"]));
   }
 
   #[test]
@@ -770,7 +768,7 @@ mod tests {
   #[test]
   fn a_question_s_buttons_answer_the_id_the_read_printed() {
     assert_eq!(sign_off("plan", &asking("sign-off: Show it"), &[]), Some(fixtures::review_sign_off()));
-    assert_eq!(answer_command("91b7", &Answer::Reject), ["reject", "--id", "91b7", REJECTED]);
+    assert_eq!(answer_command("91b7", &Answer::Reject), ["reject", "--id", "91b7", "--no-reason"]);
   }
 
   #[test]

@@ -15,8 +15,8 @@ const REVIEW: &[&str] = &["step", "saga", "project", "prompt", "changes", "for_t
 const BUILD: &[&str] = &["step", "saga", "prompt", "chapter", "check", "failed", "decisions", "findings"];
 const STOP: &[&str] = &["go", "name"];
 
-/// The places each entry may name. An entry of `agent` that is not listed is a stop's `hint` or `next`.
-const ENTRIES: [(&str, &[&str]); 8] = [
+/// The places each entry may name. Any other entry of `agent` is a stop's `hint` or `next`.
+const ENTRIES: [(&str, &[&str]); 14] = [
   ("reviewer.brief", REVIEW),
   ("reviewer.for_the_user", &[]),
   ("reviewer.no_verdict", &["brief"]),
@@ -24,6 +24,12 @@ const ENTRIES: [(&str, &[&str]); 8] = [
   ("reviewer.points_missing", &["missing", "brief"]),
   ("builder.brief", BUILD),
   ("agent.rule", STOP),
+  ("agent.user_rejected.no_reason", &[]),
+  ("agent.lint.file_exists", &["path"]),
+  ("agent.lint.file_sections", &["path"]),
+  ("agent.lint.freshness", &["path"]),
+  ("agent.lint.line_count", &[]),
+  ("agent.lint.uncommitted", &["question"]),
   ("agent.reminder.text", &["saga", "minutes", "status"]),
 ];
 
@@ -304,6 +310,14 @@ pub(crate) fn load() -> anyhow::Result<Prompts> {
   let table: toml::Table = toml::from_str(&text).map_err(|error| anyhow::anyhow!("cannot read {}: {}", path.display(), error.message().trim()))?;
   check("", &table, &path)?;
   Ok(Prompts { path, table })
+}
+
+/// What saga found, then what the toml says to do about it, on one line. A missing entry is named in its place.
+pub(crate) fn advised(found: &str, entry: &str, facts: &[Fact]) -> String {
+  let advice = load().and_then(|prompts| prompts.entry(entry));
+  let advice = advice.map_or_else(|missing| missing.to_string(), |advice| advice.filled(facts).0);
+  let words: Vec<&str> = advice.split(char::is_control).map(str::trim).filter(|words| !words.is_empty()).collect();
+  if words.is_empty() { String::from(found) } else { format!("{}; {}", found, words.join(" ")) }
 }
 
 impl Prompts {

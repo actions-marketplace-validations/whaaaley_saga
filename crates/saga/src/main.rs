@@ -194,9 +194,9 @@ fn main() {
   exit(code);
 }
 
-/// A flag of `saga reject` whose value was left out, which is no reason.
+/// A flag of `saga reject`, which is no reason.
 fn is_flag(word: &str) -> bool {
-  ["--id", "--note"].contains(&word)
+  ["--id", "--note", "--no-reason"].contains(&word)
 }
 
 fn run(words: Vec<&str>) -> Outcome {
@@ -240,6 +240,7 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["accept", "--id", id] if bare => accept::accept(Some(id)),
     ["reject"] if bare => accept::reject(None, ""),
     ["reject", "--id", id] if bare => accept::reject(Some(id), ""),
+    ["reject", "--id", id, "--no-reason"] if bare && !is_flag(id) => accept::reject_without_reason(id),
     ["reject", "--id", id, "--note", reason] if bare => accept::note(id, reason),
     ["reject", "--id", id, reason] if bare && !is_flag(reason) => accept::reject(Some(id), reason),
     ["reject", reason] if bare && !is_flag(reason) => accept::reject(None, reason),

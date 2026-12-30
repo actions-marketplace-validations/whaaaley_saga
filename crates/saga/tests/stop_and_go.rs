@@ -2166,7 +2166,7 @@ mod past_a_question {
       let project = started(&[entry("show", None, USER), entry("next", None, RAN), entry("docs", Some(""), NEEDS_OK)]);
       project.saga(&["go"]);
       let asked = asked(&project);
-      project.saga(&["reject", "--id", &asked, "ask the user in the chat what to change"]);
+      project.saga(&["reject", "--id", &asked, "--no-reason"]);
       let hand_over = || {
         project.write("ok", "");
         project.saga(&["go"])
@@ -2179,7 +2179,7 @@ mod past_a_question {
       has(&note.text, "noted on step 1: make it blue\n");
       has(&go.text, "Ship: stopped at step 1 of 3, round 2, for the agent\n");
       has(&go.text, "finding: 1. make it blue\n");
-      lacks(&go.text, "ask the user in the chat");
+      lacks(&go.text, "in the chat");
     }
   }
 
@@ -2189,7 +2189,7 @@ mod past_a_question {
     project.saga(&["go"]);
     let (first, second) = (asked(&project), project.id("ship"));
     assert_ne!(first, second);
-    project.saga(&["reject", "--id", &first, "ask the user in the chat what to change"]);
+    project.saga(&["reject", "--id", &first, "--no-reason"]);
     project.saga(&["accept", "--id", &second]);
     let carried = project.saga(&["go", "--saga", "ship", "--carry-on"]);
     has(&carried.text, "Ship: stopped at step 1 of 3, round 2, for the agent\n");
@@ -2443,7 +2443,7 @@ mod the_session_driver {
   fn a_reason_added_to_a_reject_takes_its_place_and_answers_nothing() {
     let project = shipping(&[("Show it", USER)]);
     let asked = project.id("ship");
-    project.saga(&["reject", "--id", &asked, "ask the user in the chat what to change"]);
+    project.saga(&["reject", "--id", &asked, "--no-reason"]);
 
     let note = project.saga(&["reject", "--id", &asked, "--note", "the empty state needs a message"]);
     let status = project.status("ship");
@@ -2451,7 +2451,7 @@ mod the_session_driver {
     assert_eq!(note.code, 0, "{}", note.text);
     has(&note.text, "noted on step 1: the empty state needs a message\nShip: stopped at step 1 of 1, round 2, for the agent\n");
     has(&status, "finding: 1. the empty state needs a message\n");
-    lacks(&status, "ask the user in the chat");
+    lacks(&status, "in the chat");
     has(&fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap(), "Reason added by the user on step 1: the empty state needs a message");
   }
 
@@ -2460,14 +2460,14 @@ mod the_session_driver {
     let project = shipping(&[("Show it", USER)]);
     let asked = project.id("ship");
     let stop = || finished(project.spawn(&["go", "--session", "s1"]));
-    project.saga(&["reject", "--id", &asked, "ask the user in the chat what to change"]);
+    project.saga(&["reject", "--id", &asked, "--no-reason"]);
     let told = [stop(), stop()];
 
     project.saga(&["reject", "--id", &asked, "--note", "the empty state needs a message"]);
     let noted = [stop(), stop()];
 
     assert_eq!((told.each_ref().map(|run| run.code), noted.each_ref().map(|run| run.code)), ([2, 0], [2, 0]));
-    has(&told[0].text, "the user rejected step 1: ask the user in the chat what to change\n");
+    has(&told[0].text, "the user rejected step 1: the user gave no reason; ask them in the chat what to change\n");
     has(&noted[0].text, "the user rejected step 1: the empty state needs a message\nShip: stopped at step 1 of 1, round 2, for the agent\n");
   }
 
@@ -4984,6 +4984,131 @@ reminder.text = "quartz {saga} {minutes}\n\n{status}"
     "set_up",
     "owned_elsewhere",
   ];
+
+  /// The advice after what saga found, each with a made-up word.
+  const ADVICE: &str = r#"
+[agent.user_rejected]
+no_reason = "almond"
+
+[agent.lint]
+file_exists = "birch {path}"
+file_sections = "cedar {path}"
+freshness = "dune {path}"
+line_count = "elm"
+uncommitted = "fern {question}"
+"#;
+
+  const WEAK: [(&str, &str); 6] = [
+    ("Exists", r#"{ gate = "file_exists", path = "a.md" }"#),
+    ("Sections", r##"{ gate = "file_sections", path = "b.md", sections = ["# One"] }"##),
+    ("Fresh", r#"{ gate = "command_succeed", run = "test c.md -nt d.md" }"#),
+    ("Count", r#"{ gate = "command_succeed", run = "ls | wc -l" }"#),
+    ("Show it", USER),
+    ("Commit", r#"{ gate = "command_succeed", run = "git status --porcelain" }"#),
+  ];
+
+  const FOUND: [&str; 5] = [
+    "warning: step 1: an empty file at a.md passes",
+    "warning: step 2: headings alone in b.md pass",
+    "warning: step 3: touching c.md passes",
+    "warning: step 4: a count of lines passes on files with nothing in them",
+    "warning: step 7: it goes on while step 5 waits for the user, before the commit at step 6",
+  ];
+
+  fn weak() -> Project {
+    let project = Project::new();
+    let saga = saga_of("Weak", &WEAK);
+    project.write(".saga/sagas/weak.toml", &format!("{saga}\n[[step]]\nid = \"after\"\nlabel = \"After\"\nneeds = []\nprompt = \"After\"\ncheck = {NEEDS_OK}\n"));
+    project
+  }
+
+  fn warned(run: &Run) -> Vec<String> {
+    run.text.lines().filter(|line| line.starts_with("warning: ")).map(String::from).collect()
+  }
+
+  #[test]
+  fn what_lint_advises_is_the_file_s_and_what_it_found_is_saga_s() {
+    let project = weak();
+    project.write(FILE, ADVICE);
+
+    let runs = [project.saga(&["lint", "weak"]), project.saga(&["status", "--preview", "weak"])];
+
+    let advice = ["birch a.md", "cedar b.md", "dune c.md", "elm", "fern 5"];
+    let expected: Vec<String> = FOUND.iter().zip(advice).map(|(found, advice)| format!("{found}; {advice}")).collect();
+    assert_eq!(runs.each_ref().map(warned), [expected.clone(), expected]);
+    assert_eq!(runs.map(|run| run.code), [1, 0]);
+  }
+
+  #[test]
+  fn advice_that_is_empty_is_left_out_and_advice_that_is_missing_is_named() {
+    let project = weak();
+    project.write(FILE, "[agent.lint]\nfile_exists = \"\"\nfile_sections = \"one\\ntwo\\n\"\n");
+
+    let run = project.saga(&["lint", "weak"]);
+
+    let lines = warned(&run);
+    assert_eq!(lines[..2], [String::from(FOUND[0]), format!("{}; one two", FOUND[1])]);
+    for (line, (found, entry)) in lines[2..].iter().zip(FOUND[2..].iter().zip(["freshness", "line_count", "uncommitted"])) {
+      assert!(line.starts_with(&format!("{found}; /")) && line.ends_with(&format!("prompts.toml has no agent.lint.{entry}")), "{}", line);
+    }
+    assert_eq!((lines.len(), run.code), (5, 1), "{}", run.text);
+  }
+
+  #[test]
+  fn a_reject_without_a_reason_gives_the_agent_the_words_of_the_file() {
+    for (file, end) in [(ADVICE, "; almond\n"), ("[agent.user_rejected]\nno_reason = \"\"\n", "\n")] {
+      let project = shipping(&[("Show it", USER)]);
+      project.saga(&["go"]);
+      let id = project.id("ship");
+      project.write(FILE, file);
+
+      let reject = project.saga(&["reject", "--id", &id, "--no-reason"]);
+
+      assert_eq!(reject.code, 0, "{}", reject.text);
+      has(&reject.text, &format!("rejected step 1: the user gave no reason{end}"));
+      has(&project.status("ship"), &format!("finding: 1. the user gave no reason{end}"));
+    }
+  }
+
+  #[test]
+  fn a_reject_counts_when_the_file_has_no_words_for_it() {
+    for (file, missing) in [(Some(""), "prompts.toml has no agent.user_rejected.no_reason\n"), (None, "prompts.toml: run saga init, which writes it\n")] {
+      let project = shipping(&[("Show it", USER)]);
+      project.saga(&["go"]);
+      let id = project.id("ship");
+      match file {
+        Some(text) => project.write(FILE, text),
+        None => fs::remove_file(project.root.join(FILE)).unwrap(),
+      }
+
+      let reject = project.saga(&["reject", "--id", &id, "--no-reason"]);
+
+      assert_eq!((reject.code, project.state("ship").as_str()), (0, "agent"), "{}", reject.text);
+      let line = reject.text.lines().find(|line| line.starts_with("rejected step 1: ")).unwrap();
+      assert!(line.starts_with("rejected step 1: the user gave no reason; ") && format!("{line}\n").ends_with(missing), "{}", line);
+      let status = project.status("ship");
+      let finding = status.lines().find(|line| line.starts_with("finding: 1. ")).unwrap();
+      assert_eq!(finding.strip_prefix("finding: 1. "), line.strip_prefix("rejected step 1: "));
+    }
+  }
+
+  #[test]
+  fn no_reason_answers_only_the_question_it_names() {
+    let project = shipping(&[("Show it", USER)]);
+    project.saga(&["go"]);
+    let first = project.id("ship");
+    project.saga(&["reject", "--id", &first, "too soon"]);
+    project.saga(&["go"]);
+    let second = project.id("ship");
+
+    let stale = project.saga(&["reject", "--id", &first, "--no-reason"]);
+    let unnamed = [&["reject", "--no-reason"][..], &["reject", "--id", "--no-reason"]].map(|words| project.saga(words));
+
+    assert_ne!(first, second);
+    has(&stale.text, &format!("request {first} is stale: the window shows the current one\n"));
+    assert_eq!((stale.code, unnamed.each_ref().map(|run| run.code)), (2, [2; 2]), "{}{}", unnamed[0].text, unnamed[1].text);
+    assert_eq!((project.id("ship"), project.state("ship")), (second, String::from("user")));
+  }
 
   fn made_up() -> String {
     let stops = STOPS.map(|stop| format!("[agent.{stop}]\nhint = \"violet {stop}\"\nnext = \"walnut {stop}\"\n"));

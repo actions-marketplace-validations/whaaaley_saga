@@ -220,6 +220,7 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 - Blank lines divide a text into paragraphs. A paragraph with a place saga has nothing for is left out with the blank lines after it, such as the decisions of a project that has none.
 - A paragraph with `{id}` always stays, since saga could not read an answer without the id. A place with nothing to say is empty there.
 - Saga does nothing else to a text, so all other blank lines and spaces reach the agent. A fact goes in as it is, once, without the line end after it: braces and blank lines in a step's prompt stay what they are.
+- The texts of `agent.user_rejected.no_reason` and `agent.lint` end a line saga prints, so one over several lines is put on one.
 
 | Entry | Who reads it, and when | Its places |
 | --- | --- | --- |
@@ -230,6 +231,10 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 | `reviewer.points_missing` | the reviewer, when it left points without an answer | `{missing}`, `{brief}` |
 | `builder.brief` | the builder, as each build starts | `{step}`, `{saga}`, `{prompt}`, `{chapter}`, `{check}`, `{failed}`, `{decisions}`, `{findings}` |
 | `agent.rule`, and `hint` and `next` in `agent.<stop>` | the working agent, under what a command prints, as [The hint block](commands.md#the-hint-block) states | `{go}`, `{name}` |
+| `agent.user_rejected.no_reason` | the working agent, after `the user gave no reason`, when the window's Reject was pressed | none |
+| `agent.lint.file_exists`, `agent.lint.file_sections` and `agent.lint.freshness` | whoever runs [`saga lint`](commands.md#saga-lint), after what the warning found | `{path}` |
+| `agent.lint.line_count` | the same | none |
+| `agent.lint.uncommitted` | the same | `{question}`, the step that asks the user |
 | `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
 
 `{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again.
