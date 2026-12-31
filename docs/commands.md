@@ -410,8 +410,8 @@ $ saga start greeting
 Greeting: running step 1 of 2
 state: /home/you/project/.saga/state/greeting.toml
 window: saga window
-prompt: Write greet.sh, which prints hello
-check: command `sh greet.sh` must pass and print hello
+prompt: Write greeting.txt, which says hello
+check: command `echo hello | diff - greeting.txt` must pass
 ```
 
 `saga start [--force] <saga>` lays a saga's steps down and begins the first one. It runs no gate: `saga go` does.
@@ -451,11 +451,14 @@ When a saga of that name is already started, alone or beside others:
 ```text
 $ saga go
 Greeting: stopped at step 1 of 2, for the agent
-stop: check failed: printed other output
-  expected output hello, got hi
+stop: check failed: exit status: 1, expected 0
+  1c1
+  < hello
+  ---
+  > helo
   (full output in the agent log and the window's sidebar)
-prompt: Write greet.sh, which prints hello
-check: command `sh greet.sh` must pass and print hello
+prompt: Write greeting.txt, which says hello
+check: command `echo hello | diff - greeting.txt` must pass
 next: fix what failed, then run saga go
 ```
 
@@ -608,8 +611,8 @@ It exits 0 after [`wait_limit`](config.md#rules) with nothing to do, but never w
 ```text
 $ saga status
 Greeting: running step 1 of 2
-prompt: Write greet.sh, which prints hello
-check: command `sh greet.sh` must pass and print hello
+prompt: Write greeting.txt, which says hello
+check: command `echo hello | diff - greeting.txt` must pass
 next: run saga go
 ```
 
@@ -763,10 +766,10 @@ The numbers come from the system as the command ends, so measuring slows nothing
       "step": 1,
       "total": 2,
       "round": 1,
-      "stop": "check failed: printed other output",
+      "stop": "check failed: exit status: 1, expected 0",
 
-      "prompt": "Write greet.sh, which prints hello",
-      "check": "command `sh greet.sh` must pass and print hello",
+      "prompt": "Write greeting.txt, which says hello",
+      "check": "command `echo hello | diff - greeting.txt` must pass",
       "next": "fix what failed, then run saga go",
 
       "text": "Greeting: stopped at step 1 of 2, for the agent\n...",
@@ -774,7 +777,7 @@ The numbers come from the system as the command ends, so measuring slows nothing
       "chapters": [
         {
           "number": 1, "label": "Greet", "kind": "feature", "color": "green", "began": 1797539398990,
-          "steps": [{ "number": 1, "title": "Write greet.sh, which prints hello", "state": "active", "gate": "command_succeed", "round": 1 }]
+          "steps": [{ "number": 1, "title": "Write greeting.txt, which says hello", "state": "active", "gate": "command_succeed", "round": 1 }]
         }
       ],
       "inputs": ["/home/you/project/.saga/sagas/greeting.toml"],
@@ -1061,7 +1064,7 @@ Each prints one of these lines, then the saga's block:
 
 ```text
 $ saga lint greeting
-warning: step 1: an empty file at greet.sh passes; check what it must hold, such as grep -q '<text>' greet.sh
+warning: step 1: an empty file at greeting.txt passes; check what it must hold, such as grep -q '<text>' greeting.txt
 ```
 
 `saga lint <saga>` reads a saga as `saga start` would and warns on each step or fix whose check an empty or untouched file would pass. Run it after every hand edit of a started saga's file, before any other command, and put back each break it names.

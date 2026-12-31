@@ -16,12 +16,15 @@ It asks you only where you said so.
 
 A light alternative to the bigger runners. Microsoft's [Conductor], [Archon] and [Fabro] start agents for you and run a whole workflow. Saga guides the agent you already talk to, and nothing has to run while it waits for you.
 
-**It catches what the agent missed.** Here the agent reported a script done, with a typo in it:
+**It catches what the agent missed.** Here the agent reported a greeting done, with a typo in it:
 
 ```text
 Greeting: stopped at step 1 of 2, for the agent
-stop: check failed: printed other output
-  expected output hello, got helo
+stop: check failed: exit status: 1, expected 0
+  1c1
+  < hello
+  ---
+  > helo
 ```
 
 **And it's fast.** Saga runs twenty steps in 95 ms, 4 to 40 times faster than [the runners we compared it with](#performance).
@@ -76,15 +79,15 @@ version = 1
 name = "Greeting"
 
 [[step]]
-prompt = "Write greet.sh, which prints hello"
-check = { gate = "command_succeed", run = "sh greet.sh", output = "hello" }
+prompt = "Write greeting.txt, which says hello"
+check = { gate = "command_succeed", run = "echo hello | diff - greeting.txt" }
 
 [[step]]
-prompt = "Show the user the output of greet.sh"
+prompt = "Show the user greeting.txt"
 check = { gate = "user_review" }
 ```
 
-The first step passes when the script really prints `hello`. The second passes when you say so.
+The first step passes when the file really says `hello`. The second passes when you say so.
 
 **2. Start it.** In that folder, run `saga init`, press Enter once, then `saga start greeting` and `saga window`.
 
@@ -108,7 +111,7 @@ You need Rust with Cargo. From a clone's root, run `cargo install --path crates/
 An agent working a to-do list checks off its own items, so a test that never ran, a review that never happened or a skipped step looks like finished work.
 Saga changes who decides:
 
-- **A check decides, not the agent.** A step passes only when a command succeeds, a file holds what it must, a reviewer approves, or you press Accept.
+- **A check decides, not the agent.** A step passes only when a command succeeds, a reviewer approves, or you press Accept.
 - **The agent sees one step.** It cannot reorder the work, skip to an easier item, or build before the tests.
 - **Reviews loop until clean.** Every finding quotes the lines it means, and comes back to the agent as its next work, in the order of the code.
 - **It waits as long as you need.** A question is kept in a file, so you can close your agent, answer tomorrow, and go on from the same step.
@@ -164,7 +167,7 @@ Then run `saga init` and give it your reviewer, `via claude --read-only`. It sav
 
 ```toml
 [[step]]
-prompt = "Review greet.sh. It must print hello and nothing else"
+prompt = "Review greeting.txt. It must say hello and nothing else"
 check = { gate = "agent_review" }
 ```
 
