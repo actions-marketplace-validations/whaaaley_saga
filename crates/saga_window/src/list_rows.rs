@@ -18,7 +18,6 @@ use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum ListRow {
-  Milestone(Header),
   Header(Header),
   Step(ChapterLine),
   Buttons(usize),
@@ -42,13 +41,13 @@ pub(crate) struct PastRun {
 impl ListRow {
   /// Whether rows of its own come under it.
   pub(crate) fn heads(&self) -> bool {
-    matches!(self, ListRow::Step(_) | ListRow::Header(_) | ListRow::Milestone(_) | ListRow::Runs | ListRow::Run(_))
+    matches!(self, ListRow::Step(_) | ListRow::Header(_) | ListRow::Runs | ListRow::Run(_))
   }
 
   fn same_head(&self, other: &ListRow) -> bool {
     match (self, other) {
       (ListRow::Step(one), ListRow::Step(two)) => one.number == two.number,
-      (ListRow::Header(one), ListRow::Header(two)) | (ListRow::Milestone(one), ListRow::Milestone(two)) => one.number == two.number,
+      (ListRow::Header(one), ListRow::Header(two)) => one.number == two.number,
       (ListRow::Run(one), ListRow::Run(two)) => one.run.first == two.run.first,
       (ListRow::Runs, ListRow::Runs) => true,
       _ => false,
@@ -230,10 +229,10 @@ impl LazyList {
     self.about(&status.name);
     let part = |chapters: &[ChapterLine]| {
       let own = Status {
+        log: None,
         name: status.name.clone(),
         runs: None,
         chapters: chapters.to_vec(),
-        milestones: Vec::new(),
         kinds: status.kinds.clone(),
         pauses: None,
       };
@@ -247,7 +246,7 @@ impl LazyList {
       if open {
         let shown = |steps: &&[ChapterLine]| (run.first..=run.last).contains(&steps[0].number) && (run.outcome != Outcome::Skipped || !loops::waits(status, steps));
         let steps = loops::rounds(status).into_iter().filter(shown).collect::<Vec<_>>().concat();
-        rows.extend(part(&steps).into_iter().filter(|row| !matches!(row, ListRow::Header(_) | ListRow::Milestone(_))));
+        rows.extend(part(&steps).into_iter().filter(|row| !matches!(row, ListRow::Header(_))));
       }
     }
     rows.extend(past.is_empty().then_some(ListRow::NoRuns));
@@ -338,26 +337,9 @@ fn needs_of(chapters: &[ChapterLine], needs: &[String]) -> Vec<Need> {
     .collect()
 }
 
-pub(crate) fn milestone_done(from: &[ChapterLine]) -> bool {
-  let end = from.iter().skip(1).position(|line| line.milestone.is_some()).map_or(from.len(), |at| at + 1);
-  from[..end].iter().all(|line| line.label.past())
-}
-
 pub(crate) fn list_rows(chapters: &[ChapterLine], asking: Option<usize>) -> Vec<ListRow> {
   let mut rows = Vec::new();
-  for (index, chapter) in chapters.iter().enumerate() {
-    if let Some((number, label)) = &chapter.milestone {
-      let state = if milestone_done(&chapters[index..]) { Label::Passed } else { Label::Locked };
-      let heading = Header {
-        number: *number,
-        label: label.clone(),
-        state,
-        began: chapter.began,
-        kind: None,
-        needs: Vec::new(),
-      };
-      rows.push(ListRow::Milestone(heading));
-    }
+  for chapter in chapters {
     if let Some((number, label, state)) = &chapter.group {
       let header = Header {
         number: *number,
@@ -467,13 +449,12 @@ pub(crate) fn placing(target: usize, measured: Option<(f32, f32)>, view: f32) ->
 pub(crate) fn shown_item(rows: &[ListRow], row: Row) -> Result<usize, String> {
   let found = rows.iter().position(|item| match (item, row) {
     (ListRow::Step(line), Row::Step(number)) => line.number == number,
-    (ListRow::Header(header), Row::Chapter(number)) | (ListRow::Milestone(header), Row::Milestone(number)) => header.number == number,
+    (ListRow::Header(header), Row::Chapter(number)) => header.number == number,
     _ => false,
   });
   let kind = match row {
     Row::Step(number) => format!("step {}", number),
     Row::Chapter(number) => format!("chapter {}", number),
-    Row::Milestone(number) => format!("milestone {}", number),
   };
   found.ok_or_else(|| format!("holds no {}", kind))
 }
@@ -543,7 +524,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_clean_round_draws_no_findings_as_a_passed_row_under_its_label() {
-    let mut chapter = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
+    let mut chapter = round_line(Label::Passed, 1, "Review it", 1);
     chapter.steps = vec![Step {
       label: StepLabel::Round,
       title: String::from("round 1"),
@@ -572,7 +553,7 @@ pub(crate) mod tests {
   #[test]
   fn a_running_round_s_fixes_draw_under_its_label_after_its_findings_never_above_it() {
     let step = |label: StepLabel, title: &str| Step { label, title: String::from(title) };
-    let mut chapter = parse::chapter_line(Label::Active, "1", String::from("Review the export"), 2).expect("a line");
+    let mut chapter = round_line(Label::Active, 1, "Review the export", 2);
     chapter.steps = vec![
       step(StepLabel::Done, "Reproduce each finding in a test"),
       step(StepLabel::Active, "Fix each finding"),
@@ -598,7 +579,7 @@ pub(crate) mod tests {
   #[test]
   fn kept_rounds_keep_their_own_fixes_while_the_running_fixes_go_under_the_last_round() {
     let step = |label: StepLabel, title: &str| Step { label, title: String::from(title) };
-    let mut chapter = parse::chapter_line(Label::Active, "1", String::from("Review the export"), 3).expect("a line");
+    let mut chapter = round_line(Label::Active, 1, "Review the export", 3);
     chapter.steps = vec![
       step(StepLabel::Active, "Fix again"),
       step(StepLabel::Round, "round 1 / review"),
@@ -665,6 +646,14 @@ pub(crate) mod tests {
     assert!(shown);
   }
 
+  fn round_line(label: Label, number: usize, title: &str, rounds: usize) -> ChapterLine {
+    ChapterLine {
+      title: String::from(title),
+      rounds,
+      ..chapter(number, label, 0)
+    }
+  }
+
   pub(crate) fn chapter(number: usize, label: Label, findings: usize) -> ChapterLine {
     let finding = |index: usize| Step {
       label: StepLabel::Open,
@@ -682,13 +671,13 @@ pub(crate) mod tests {
       mark: None,
       running: false,
       runs: Vec::new(),
-      milestone: None,
+      log: None,
+      pictures: Vec::new(),
     }
   }
 
   fn shown_list() -> Vec<ListRow> {
     let mut first = chapter(1, Label::Passed, 1);
-    first.milestone = Some((2, String::from("Release")));
     first.group = Some((3, String::from("Export"), Label::Passed));
     let second = chapter(2, Label::Active, 0);
     list_rows(&[first, second], None)
@@ -698,21 +687,14 @@ pub(crate) mod tests {
   fn show_finds_a_step_s_own_row_by_its_number() {
     let rows = shown_list();
 
-    assert_eq!(shown_item(&rows, Row::Step(2)), Ok(4));
+    assert_eq!(shown_item(&rows, Row::Step(2)), Ok(3));
   }
 
   #[test]
   fn show_finds_a_chapter_s_header_by_its_number() {
     let rows = shown_list();
 
-    assert_eq!(shown_item(&rows, Row::Chapter(3)), Ok(1));
-  }
-
-  #[test]
-  fn show_finds_a_milestone_s_header_by_its_number() {
-    let rows = shown_list();
-
-    assert_eq!(shown_item(&rows, Row::Milestone(2)), Ok(0));
+    assert_eq!(shown_item(&rows, Row::Chapter(3)), Ok(0));
   }
 
   #[test]
@@ -721,7 +703,6 @@ pub(crate) mod tests {
 
     assert_eq!(shown_item(&rows, Row::Step(9)), Err(String::from("holds no step 9")));
     assert_eq!(shown_item(&rows, Row::Chapter(4)), Err(String::from("holds no chapter 4")));
-    assert_eq!(shown_item(&rows, Row::Milestone(1)), Err(String::from("holds no milestone 1")));
   }
 
   #[test]
@@ -755,80 +736,11 @@ pub(crate) mod tests {
     assert_eq!(rows, expected);
   }
 
-  #[test]
-  fn a_milestone_heads_its_first_chapter_above_the_chapter_s_own_header() {
-    let mut first = grouped(1, "Build", Label::Active, &[]);
-    first.milestone = Some((1, String::from("Release")));
-
-    let rows = list_rows(std::slice::from_ref(&first), None);
-
-    let milestone = Header {
-      number: 1,
-      label: String::from("Release"),
-      state: Label::Locked,
-      began: None,
-      kind: None,
-      needs: Vec::new(),
-    };
-
-    assert_eq!(rows[..2], [ListRow::Milestone(milestone), header(&first)]);
-  }
-
-  #[test]
-  fn a_milestone_header_takes_its_first_chapters_start_time_once_it_began() {
-    let mut first = grouped(1, "Build", Label::Active, &[]);
-    first.milestone = Some((1, String::from("Release")));
-    first.began = Some(5);
-
-    let rows = list_rows(std::slice::from_ref(&first), None);
-
-    let milestone = Header {
-      number: 1,
-      label: String::from("Release"),
-      state: Label::Locked,
-      began: Some(5),
-      kind: None,
-      needs: Vec::new(),
-    };
-    assert_eq!(rows[0], ListRow::Milestone(milestone));
-  }
-
-  #[test]
-  fn a_milestone_is_done_once_every_step_up_to_the_next_milestone_passed() {
-    let mut first = chapter(1, Label::Passed, 0);
-    first.milestone = Some((1, String::from("Release")));
-    let second = chapter(2, Label::Passed, 0);
-    let mut next = chapter(3, Label::Locked, 0);
-    next.milestone = Some((2, String::from("Next")));
-
-    assert!(milestone_done(&[first, second, next]));
-  }
-
-  #[test]
-  fn a_milestone_with_a_step_not_yet_passed_is_not_done() {
-    let mut first = chapter(1, Label::Passed, 0);
-    first.milestone = Some((1, String::from("Release")));
-
-    assert!(!milestone_done(&[first, chapter(2, Label::Active, 0)]));
-  }
-
   fn grouped(number: usize, label: &str, state: Label, needs: &[&str]) -> ChapterLine {
     let mut line = chapter(number * 10, state.clone(), 0);
     line.group = Some((number, String::from(label), state));
     line.needs = needs.iter().map(|need| String::from(*need)).collect();
     line
-  }
-
-  fn header(line: &ChapterLine) -> ListRow {
-    let Some((number, label, state)) = line.group.clone() else { panic!("ungrouped fixture") };
-    ListRow::Header(Header {
-      number,
-      label,
-      state,
-      began: None,
-      kind: None,
-      needs: Vec::new(),
-    })
   }
 
   fn needs_at(rows: &[ListRow], number: usize) -> (usize, Vec<Need>) {
@@ -850,9 +762,9 @@ pub(crate) mod tests {
 
   #[test]
   fn a_round_names_its_reviewer_with_its_tokens() {
-    let mut clean = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
+    let mut clean = round_line(Label::Passed, 1, "Review it", 1);
     clean.runs = vec![ran(1, "reviewer", (6_000, 1_200_000), Some("one"))];
-    let mut later = parse::chapter_line(Label::Passed, "2", String::from("Review again"), 3).expect("a line");
+    let mut later = round_line(Label::Passed, 2, "Review again", 3);
     later.steps = vec![Step {
       label: StepLabel::Round,
       title: String::from("round 2"),
@@ -874,7 +786,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_rejected_round_names_its_reviewer_and_the_builder_that_fixed_the_one_before() {
-    let mut fixed = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
+    let mut fixed = round_line(Label::Passed, 1, "Review it", 1);
     fixed.steps = ["round 1", "round 2"]
       .map(|title| Step {
         label: StepLabel::Round,
@@ -1044,7 +956,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_finding_a_later_round_repeats_word_for_word_is_still_read_in_its_own_round() {
-    let rows = |lines: &str| list_rows(&parse::parse_status(&format!("S\n  active  1. Review it\n{lines}")).chapters, None);
+    let rows = |lines: &str| list_rows(&crate::shorthand::status(&format!("S\n  active  1. Review it\n{lines}")).chapters, None);
     let old = rows("    round 1\n      open     1. one\n      open     2. two\n");
     let new = rows("    round 1\n      answered 1. one\n      answered 2. two\n    round 2\n      open     1. one\n      open     2. two\n");
 
@@ -1181,9 +1093,9 @@ pub(crate) mod tests {
       name: String::from("Release"),
       runs: None,
       chapters: (1..=200).map(|number| chapter(number, Label::Locked, 0)).collect(),
-      milestones: Vec::new(),
       kinds: Vec::new(),
       pauses: None,
+      log: None,
     });
     let mut lazy = LazyList::new(true);
     struct Shown(ListState, Rc<Vec<ListRow>>);
@@ -1210,9 +1122,9 @@ pub(crate) mod tests {
         name: String::from("Release"),
         runs: None,
         chapters: vec![line],
-        milestones: Vec::new(),
         kinds: Vec::new(),
         pauses: None,
+        log: None,
       })
     };
     let (first, second) = (held("Sign off"), held("Sign off again"));
@@ -1268,12 +1180,12 @@ pub(crate) mod tests {
       "  active  6. Review it (round 2)",
       "    round 1",
       "      answered 1. one",
-      "      skipped  1. two: doubtful",
-      "      skipped  2. three: doubtful",
+      "      skipped  1. low harm, doubtful: two: not in a.rs",
+      "      skipped  2. low harm, doubtful: three: not in a.rs",
       "    round 2",
-      "      skipped  1. four: doubtful",
+      "      skipped  1. low harm, doubtful: four: not in a.rs",
     ];
-    parse::parse_status(&lines.join("\n")).chapters
+    crate::shorthand::status(&lines.join("\n")).chapters
   }
 
   fn words(rows: &[ListRow]) -> Vec<String> {
@@ -1293,7 +1205,17 @@ pub(crate) mod tests {
     let open = folded(rows, &HashSet::from([(6, 1)]));
 
     assert_eq!(words(&shut), ["step", "round 1", "1. one", "6 1 2 false", "round 2", "no findings", "6 2 1 false"]);
-    let expected = ["step", "round 1", "1. one", "6 1 2 true", "1. two: doubtful", "2. three: doubtful", "round 2", "no findings", "6 2 1 false"];
+    let expected = [
+      "step",
+      "round 1",
+      "1. one",
+      "6 1 2 true",
+      "1. low harm, doubtful: two: not in a.rs",
+      "2. low harm, doubtful: three: not in a.rs",
+      "round 2",
+      "no findings",
+      "6 2 1 false",
+    ];
     assert_eq!(words(&open), expected);
   }
 
@@ -1316,9 +1238,9 @@ pub(crate) mod tests {
         name: String::from(name),
         runs: None,
         chapters: skipping(),
-        milestones: Vec::new(),
         kinds: Vec::new(),
         pauses: None,
+        log: None,
       })
     };
     let mut lazy = LazyList::new(true);
@@ -1336,7 +1258,7 @@ pub(crate) mod tests {
 
   #[gpui::test]
   fn a_list_already_made_takes_the_width_it_is_drawn_at_now(cx: &mut gpui::TestAppContext) {
-    let status = Arc::new(parse::parse_status("Plan\n  active  1. Write it\n"));
+    let status = Arc::new(crate::shorthand::status("Plan\n  active  1. Write it\n"));
     let mut lazy = LazyList::new(true);
 
     let shown = [1280., 420.].map(|width| {

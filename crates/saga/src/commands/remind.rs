@@ -1,8 +1,8 @@
 use crate::Outcome;
 use crate::commands::{hook, status};
-use crate::config::{self, REMIND};
+use crate::config;
 use crate::format::saga::Saga;
-use crate::gates::{outcome, review};
+use crate::gates::outcome;
 use crate::output::message::{self, Message, TOOK_EDIT};
 use crate::output::print::Shown;
 use crate::output::wording::{self, Sent, Wording};
@@ -14,13 +14,13 @@ use crate::state::{history, owners, store};
 use anyhow::Context;
 use lib::local_time::Moment;
 use lib::process;
+use saga_format::history::{history_line, whole_lines};
+use saga_format::status as form;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::UNIX_EPOCH;
-
-const DEFAULT_MINUTES: u64 = 60;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const MINUTE: u64 = 60 * 1000;
 
@@ -33,19 +33,16 @@ const TOLD_PAUSED: &str = "reminded-paused";
 const NANOS_IN_A_MILLI: u64 = 1_000_000;
 
 pub(crate) fn remind() -> Outcome {
-  let (path, read) = config::load();
-  let tools = review::tools_config_of(&path, &read)?.unwrap_or_default();
-  let after = review::whole_number(&path, &tools, "remind_after")?.unwrap_or(DEFAULT_MINUTES);
+  let settings = config::load()?;
+  let after = settings.remind_after();
   let rules = rules::load()?;
-  let Some(command) = tools.get(REMIND).and_then(|command| command.as_str()).filter(|command| !command.trim().is_empty()) else {
-    return Ok(0);
-  };
+  let Some(reminding) = settings.hook("remind") else { return Ok(0) };
   let wording = wording::load()?.reminder()?;
   let mut failures = Vec::new();
   for name in status::listed()? {
     let Some((session, reminder)) = due(&name, after.saturating_mul(MINUTE), &wording)? else { continue };
     let env = [("SAGA_NAME", OsStr::new(&name)), ("SAGA_SESSION", OsStr::new(&session))];
-    match hook::run(command, Some(&reminder), &env, Stdio::null(), rules.hook_limit) {
+    match hook::run(&reminding.command, Some(&reminder), &env, Stdio::null(), rules.script_limit) {
       Ok(_) => println!("reminded: {}", name),
       Err(why) => failures.push(format!("saga.hooks.remind failed for {}: {}", name, why)),
     }
@@ -70,14 +67,14 @@ pub(crate) fn paused(session: &str) -> Outcome {
 
 /// What to tell of the saga's pause, noted as told before its words are read, so missing ones are named as seldom.
 fn pause_untold(name: &str) -> anyhow::Result<Option<Sent>> {
-  let pauses = |saga: &Saga, state: State| matches!(question::decision(saga, &outcome::as_it_stands(name, state)), Decision::Stop(Stop::Paused | Stop::Held));
+  let pauses = |saga: &Saga, state: State| matches!(question::decision(saga, &outcome::as_it_stands(name, state)), Decision::Stop(Stop::Paused));
   if !store::load(name).is_ok_and(|(saga, state)| pauses(&saga, state)) {
     return Ok(None);
   }
   let _guard = store::lock_to_read()?;
   let (saga, state) = store::load(name)?;
   let note = note(TOLD_PAUSED, name)?;
-  let since = last_event(name, &state, |event| machine::PAUSES.iter().any(|pause| event.starts_with(pause)))?;
+  let since = last_event(name, &state, |event| event.starts_with(machine::PAUSED))?;
   if !pauses(&saga, state.clone()) || !is_untold(since.unwrap_or_default(), noted(&note), process::now_millis()) {
     return Ok(None);
   }
@@ -101,9 +98,11 @@ fn noted(note: &Path) -> Option<u64> {
   at.duration_since(UNIX_EPOCH).ok().map(|at| at.as_millis() as u64)
 }
 
+/// Dated by the clock the pauses are dated by, since the file system's own runs a little behind it.
 fn keep(note: &Path) -> anyhow::Result<()> {
   let folder = note.parent().unwrap_or(note);
-  fs::create_dir_all(folder).and_then(|_| fs::write(note, "")).with_context(|| format!("cannot write {}", note.display()))
+  let dated = |_| fs::File::create(note)?.set_modified(SystemTime::now());
+  fs::create_dir_all(folder).and_then(dated).with_context(|| format!("cannot write {}", note.display()))
 }
 
 /// Whose saga it is and its reminder, once it has stood still this long, noted as sent before anything runs.
@@ -114,7 +113,7 @@ fn due(name: &str, after: u64, wording: &Wording) -> anyhow::Result<Option<(Stri
   let shown = Shown { name, saga: &saga, state: &state };
   let seen = shown.seen();
   let asks_when = seen.decision == Decision::InFlight && machine::pending(&saga, &state).is_some();
-  if asks_when || matches!(seen.decision, Decision::Stop(Stop::Until(_))) || !matches!(status::word(&seen.decision), "running" | "agent") {
+  if asks_when || matches!(seen.decision, Decision::Stop(Stop::Until(_))) || !matches!(status::standing(&seen.decision), form::State::Running | form::State::Agent) {
     return Ok(None);
   }
   let note = note(REMINDED, name)?;
@@ -136,15 +135,32 @@ fn moved(name: &str, state: &State) -> anyhow::Result<u64> {
 }
 
 /// When this run's history last recorded such an event.
-fn last_event(name: &str, state: &State, is_it: impl Fn(&str) -> bool) -> anyhow::Result<Option<u64>> {
+pub(crate) fn last_event(name: &str, state: &State, is_it: impl Fn(&str) -> bool) -> anyhow::Result<Option<u64>> {
   let recorded = history::read_history(name).with_context(|| format!("cannot read {}", history::history_path(name)))?;
-  let events = history::whole_lines(&recorded).filter_map(history::history_line);
+  let events = whole_lines(&recorded).filter_map(history_line);
   Ok(events.filter(|(run, .., event)| *run == state.run && is_it(event)).map(|(_, _, at, _)| at).max())
 }
 
 #[cfg(test)]
 mod tests {
-  use super::is_untold;
+  use super::{is_untold, keep, noted};
+  use lib::process;
+  use std::fs;
+
+  #[test]
+  fn a_note_kept_after_a_pause_is_never_dated_before_it() {
+    let note = std::env::temp_dir().join(format!("saga-kept-note-{}", std::process::id()));
+
+    let early = (0..500).filter(|_| {
+      let paused = process::now_millis();
+      keep(&note).unwrap();
+      noted(&note) < Some(paused)
+    });
+    let early = early.count();
+    fs::remove_file(&note).unwrap();
+
+    assert_eq!(early, 0);
+  }
 
   #[test]
   fn a_pause_is_told_once_and_again_after_a_full_half_hour() {

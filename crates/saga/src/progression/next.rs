@@ -18,7 +18,6 @@ pub(crate) enum Stop {
   },
   Stuck(String),
   Asks,
-  Held,
   Paused,
   Complete,
   /// The epoch milliseconds a step waits for, which nobody answers.
@@ -40,7 +39,7 @@ impl Stop {
 
   /// Whether only the user can move the saga on, by an answer or by letting it go on.
   pub(crate) fn waits(&self) -> bool {
-    matches!(self, Stop::Asks | Stop::Held)
+    matches!(self, Stop::Asks | Stop::Paused)
   }
 }
 
@@ -53,7 +52,6 @@ pub(crate) enum Decision {
 
 pub(crate) struct Facts<'a> {
   pub(crate) running: bool,
-  pub(crate) held: bool,
   pub(crate) paused: bool,
   pub(crate) complete: bool,
   pub(crate) unmet: Option<String>,
@@ -81,8 +79,7 @@ pub(crate) fn facts<'a>(saga: &Saga, state: &'a State, now: u64) -> Facts<'a> {
   };
   Facts {
     running: state.running().is_some(),
-    held: state.held.is_some(),
-    paused: state.paused,
+    paused: state.paused.is_some(),
     complete: state.complete(),
     unmet: progress::unmet(saga, state).filter(|_| !progress::asks_user(saga, state)),
     until: when.and_then(|when| when.asks.until()).filter(|at| *at > now),
@@ -97,9 +94,6 @@ pub(crate) fn decide(facts: Facts) -> Decision {
   }
   if facts.complete {
     return Decision::Stop(Stop::Complete);
-  }
-  if facts.held {
-    return Decision::Stop(Stop::Held);
   }
   if facts.paused {
     return Decision::Stop(Stop::Paused);
@@ -126,13 +120,19 @@ pub(crate) enum Verdict {
   Escalate,
 }
 
+/// Each on a line of its own, counted from 1.
+pub(crate) fn numbered(findings: impl Iterator<Item = String>) -> String {
+  findings.enumerate().map(|(index, finding)| format!("{}. {}", index + 1, finding)).collect::<Vec<String>>().join("\n")
+}
+
 pub(crate) fn verdict_of(answer: crate::gates::outcome::Answer, review: bool) -> anyhow::Result<(Verdict, String)> {
   use crate::gates::outcome::Answer;
   match answer {
     Answer::Approve => Ok((Verdict::Approve, String::new())),
     Answer::Reject(text) => Ok((Verdict::Reject, text)),
+    Answer::Found(findings) if review => Ok((Verdict::Reject, numbered(findings.iter().map(|finding| finding.text.clone())))),
     Answer::Escalate(reason) if review => Ok((Verdict::Escalate, reason)),
-    Answer::Escalate(_) | Answer::Nothing => Err(anyhow::Error::msg("a check gate takes approve or reject")),
+    Answer::Found(_) | Answer::Escalate(_) | Answer::Nothing => Err(anyhow::Error::msg("a check gate takes approve or reject")),
   }
 }
 
@@ -208,7 +208,6 @@ mod tests {
   fn idle() -> Facts<'static> {
     Facts {
       running: false,
-      held: false,
       paused: false,
       complete: false,
       unmet: None,
@@ -230,21 +229,19 @@ mod tests {
     let all = |from: usize| Facts {
       running: from < 3,
       complete: from < 4,
-      held: from < 5,
-      paused: from < 6,
-      unmet: (from < 7).then(|| String::from("entry b needs a")),
-      until: (from < 8).then_some(9),
+      paused: from < 5,
+      unmet: (from < 6).then(|| String::from("entry b needs a")),
+      until: (from < 7).then_some(9),
       stopped: Some(&failed),
       ready: Ready::Review,
     };
 
     assert_eq!(decide(all(2)), Decision::InFlight);
     assert_eq!(decide(all(3)), Decision::Stop(Stop::Complete));
-    assert_eq!(decide(all(4)), Decision::Stop(Stop::Held));
-    assert_eq!(decide(all(5)), Decision::Stop(Stop::Paused));
-    assert_eq!(decide(all(6)), Decision::Stop(Stop::Unmet(String::from("entry b needs a"))));
-    assert_eq!(decide(all(7)), Decision::Stop(Stop::Until(9)));
-    assert_eq!(decide(all(8)), Decision::Stop(Stop::Failed(String::from("exit 1"))));
+    assert_eq!(decide(all(4)), Decision::Stop(Stop::Paused));
+    assert_eq!(decide(all(5)), Decision::Stop(Stop::Unmet(String::from("entry b needs a"))));
+    assert_eq!(decide(all(6)), Decision::Stop(Stop::Until(9)));
+    assert_eq!(decide(all(7)), Decision::Stop(Stop::Failed(String::from("exit 1"))));
   }
 
   #[test]

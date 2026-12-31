@@ -1,4 +1,4 @@
-use crate::features;
+use crate::config::{self, Hook};
 use crate::format::saga::{Check, Saga};
 use crate::gates;
 use crate::gates::check::OUTPUT_GRACE;
@@ -20,8 +20,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::LazyLock;
 
-pub(crate) const DEFAULT_ROUND_CAP: usize = 10;
-
 pub(crate) struct Reviewed {
   pub(crate) told: String,
   pub(crate) passed: Option<usize>,
@@ -31,11 +29,10 @@ pub(crate) struct Reviewed {
 pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed> {
   let at = state.at(saga);
   let rules = rules::load()?;
-  let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
+  let wording = wording::load()?.reviewer()?;
   let settled = settled()?;
-  let (config_path, config_read) = crate::config::load();
   let by_user = saga.chapter[at].by_user;
-  let reviewer = match reviewer_of(&config_path, &config_read) {
+  let reviewer = match config::load().and_then(|settings| settings.reviewer()) {
     Err(problem) if by_user => return leave_to_user(name, saga, state, &problem),
     reviewer => reviewer?,
   };
@@ -116,7 +113,7 @@ fn run_log(job: &Reviewing) -> Log {
 fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, launched: Launched) -> anyhow::Result<()> {
   let (mut child, mut gathered, mut at_end, mut readers) = launched;
   let mut exited_at: Option<u64> = None;
-  let watch = lib::spawn::Watch::new(started, job.rules.review_limit.time(), OUTPUT_GRACE);
+  let watch = lib::spawn::Watch::new(started, job.rules.agent_limit.time(), OUTPUT_GRACE);
   let mut output_ended = false;
   let mut failed = false;
   let mut hearing = Hearing::of(brief.points.clone(), job.rules);
@@ -131,7 +128,7 @@ fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, l
     still_running(job)?;
     output_ended = output_ended || at_end.try_recv().is_ok();
     if late || (exited_at.is_some() && watch.drained(exited_at, output_ended)) {
-      let reply = findings::reply(&printed(&gathered), &job.id, job.rules).filter(|_| !late);
+      let reply = findings::reply(&printed(&gathered), &job.id).filter(|_| !late);
       let (outcome, follow_up) = match hearing.next(reply, late) {
         Next::Ask(outcome, follow_up) => (outcome, follow_up),
         Next::Done(vote) => break vote,
@@ -169,7 +166,7 @@ fn printed(gathered: &std::sync::Mutex<Vec<u8>>) -> String {
 
 fn note_skipped(log: &Log, skipped: &[Skipped]) {
   for skipped in skipped {
-    log.note(&format!("saga: skipped: {}: {}", skipped.finding, skipped.reason));
+    log.note(&format!("saga: skipped: {}: {}", skipped.marks.before(&skipped.finding), skipped.reason));
   }
 }
 
@@ -207,97 +204,33 @@ fn vote_of(state: &State) -> Vote {
 
 fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   let now = reviewing_state(job.name, job.run, &job.attempt_hash)?;
-  let (answer, judged) = findings::settle(vote_of(&now), job.rules);
+  let (answer, judged) = findings::settle(vote_of(&now));
   let told = machine::with_attempt(now, &job.attempt_hash, |attempt| attempt.judged = judged).ok_or(LOST).map_err(anyhow::Error::msg)?;
   store::write_state(job.name, &told)?;
   gates::attempt::present(guard, &job.id, answer)
 }
 
-const SAGA_KEYS: [&str; 13] = [
-  features::APPROVE_FOR_ME,
-  crate::config::READ,
-  crate::config::READ_NAME,
-  crate::config::WRITE,
-  crate::config::WRITE_NAME,
-  "round_cap",
-  "remind_after",
-  "features",
-  crate::config::AFTER_READ,
-  crate::config::AFTER_WRITE,
-  crate::config::ISSUES,
-  crate::config::REMIND,
-  "kinds",
-];
-
-pub(crate) fn tools_config_of(path: &Path, read: &std::io::Result<String>) -> anyhow::Result<Option<serde_json::Map<String, serde_json::Value>>> {
-  let text = match read {
-    Ok(text) => text,
-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-    Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => return Err(anyhow::Error::msg(error.to_string())),
-    Err(error) => return Err(anyhow::anyhow!("cannot read {}: {}", path.display(), error)),
-  };
-  let unreadable = |reason: &str| format!("cannot read {}: {}", path.display(), reason);
-  let config: serde_json::Value = serde_json::from_str(text).map_err(|error| unreadable(&error.to_string())).map_err(anyhow::Error::msg)?;
-  let Some(config) = config.as_object() else { return Err(anyhow::Error::msg(unreadable("it is not a JSON object"))) };
-  features::refuse_bad_window(path, config)?;
-  let Some(tools) = config.get("saga") else { return Ok(None) };
-  let Some(tools) = tools.as_object() else { return Err(anyhow::Error::msg(unreadable("saga is not an object"))) };
-  if let Some(unknown) = tools.keys().find(|key| !SAGA_KEYS.contains(&key.as_str()) && !key.starts_with(rules::PREFIX)) {
-    return Err(anyhow::Error::msg(unreadable(&format!("saga.{} is not a saga setting", unknown))));
-  }
-  let hooks = [
-    (crate::config::READ, &["review_dir"][..]),
-    (crate::config::WRITE, &["build_dir"]),
-    (crate::config::AFTER_READ, &[]),
-    (crate::config::AFTER_WRITE, &[]),
-    (crate::config::ISSUES, &[]),
-    (crate::config::REMIND, &[]),
-  ];
-  for (key, allowed) in hooks {
-    let refused = match tools.get(key) {
-      None => None,
-      Some(serde_json::Value::String(command)) => placeholders::refused(command, key, allowed),
-      Some(_) => Some(format!("saga.{} is not a command", key)),
-    };
-    if let Some(refused) = refused {
-      return Err(anyhow::Error::msg(unreadable(&refused)));
-    }
-  }
-  features::refuse_bad_approval(path, tools)?;
-  features::refuse_unknown(path, tools)?;
-  features::refuse_bad_kinds(path, tools)?;
-  Ok(Some(tools.clone()))
-}
-
+/// The reviewer's command, or nothing while none can be read.
 pub(crate) fn reviewer_set() -> String {
-  let (path, read) = crate::config::load();
-  reviewer_of(&path, &read).map(|reviewer| reviewer.command).unwrap_or_default()
+  config::load().and_then(|settings| settings.reviewer()).map(|reviewer| reviewer.command).unwrap_or_default()
 }
 
+/// Names each script that stands in this folder by its whole path. Any other word stays as it is, such as code after `sh -c`.
 pub(crate) fn rebase_command(command: &str, folder: &Path) -> String {
-  let mut swaps = Vec::new();
-  for words in shell_parts(command) {
-    let Some(script) = script_word(&words) else { continue };
-    let candidate = folder.join(&script.text);
-    if Path::new(&script.text).is_relative() {
-      swaps.push((script.span.clone(), candidate));
-    }
-  }
+  let scripts: Vec<(std::ops::Range<usize>, PathBuf)> = shell_parts(command).iter().filter_map(|words| script_in(folder, words)).collect();
   let mut line = command.to_string();
-  for (span, path) in swaps.iter().rev() {
-    line.replace_range(span.clone(), &format!("'{}'", path.to_string_lossy().replace('\'', "'\\''")));
+  for (span, path) in scripts.into_iter().rev() {
+    line.replace_range(span, &format!("'{}'", path.to_string_lossy().replace('\'', "'\\''")));
   }
   line
 }
 
-fn script_word(words: &[Word]) -> Option<&Word> {
-  let mut rest = words.iter();
-  let first = rest.next()?;
-  let named = Path::new(&first.text).file_name().and_then(|name| name.to_str());
-  match named {
-    Some(name) if INTERPRETERS.contains(name) => rest.find(|word| !word.text.starts_with('-')),
-    _ => first.text.contains('/').then_some(first),
-  }
+/// A script is a command's first word, or the word right after a shell or interpreter. Further back a word may be anything.
+fn script_in(folder: &Path, words: &[Word]) -> Option<(std::ops::Range<usize>, PathBuf)> {
+  let first = words.first()?;
+  let program = Path::new(&first.text).file_name().and_then(|name| name.to_str()).unwrap_or_default();
+  let word = if INTERPRETERS.contains(program) { words.get(1)? } else { Some(first).filter(|first| first.text.contains('/'))? };
+  Some((word.span.clone(), folder.join(&word.text))).filter(|(_, path)| path.is_file())
 }
 
 struct Word {
@@ -364,38 +297,6 @@ fn shell_parts(line: &str) -> Vec<Vec<Word>> {
 
 static INTERPRETERS: LazyLock<HashSet<&str>> = LazyLock::new(|| ["sh", "bash", "dash", "zsh", "python", "python3", "node", "deno", "perl", "ruby"].into_iter().collect());
 
-/// A hook's command, and the name its agent is shown under. They are read together, so a name never goes to a run of another command.
-#[derive(Clone)]
-pub(crate) struct Hook {
-  pub(crate) command: String,
-  pub(crate) name: Option<String>,
-}
-
-pub(crate) fn hook_of(path: &Path, read: &std::io::Result<String>, key: &str) -> anyhow::Result<Option<Hook>> {
-  let tools = tools_config_of(path, read)?.unwrap_or_default();
-  let text = |key: &str| tools.get(key).and_then(serde_json::Value::as_str).map(String::from);
-  let command = text(key).filter(|command| !command.trim().is_empty());
-  Ok(command.map(|command| Hook {
-    command,
-    name: text(&format!("{}.name", key)),
-  }))
-}
-
-pub(crate) fn reviewer_of(path: &Path, read: &std::io::Result<String>) -> anyhow::Result<Hook> {
-  hook_of(path, read, crate::config::READ)?.ok_or_else(|| anyhow::anyhow!("no read hook set: run saga init or add saga.hooks.read to {}", path.display()))
-}
-
-pub(crate) fn round_cap() -> anyhow::Result<usize> {
-  let (path, read) = crate::config::load();
-  let Some(tools) = tools_config_of(&path, &read)? else { return Ok(DEFAULT_ROUND_CAP) };
-  Ok(whole_number(&path, &tools, "round_cap")?.map_or(DEFAULT_ROUND_CAP, |cap| cap as usize))
-}
-
-pub(crate) fn whole_number(path: &Path, tools: &serde_json::Map<String, serde_json::Value>, key: &str) -> anyhow::Result<Option<u64>> {
-  let refusal = || format!("cannot read {}: saga.{} is not a whole number of at least 1", path.display(), key);
-  tools.get(key).map(|set| set.as_u64().filter(|number| *number >= 1).with_context(refusal)).transpose()
-}
-
 pub(crate) const DECISIONS: &str = ".saga/decisions.md";
 
 fn settled() -> anyhow::Result<String> {
@@ -439,7 +340,7 @@ impl Brief {
       by_user: step.by_user,
       decisions,
       points: if let Check::Verdict { answers } = &step.check { answers.clone() } else { Vec::new() },
-      last_findings: state.findings().iter().filter(|finding| finding.named).map(|finding| finding.text.clone()).collect(),
+      last_findings: state.findings().iter().filter(|finding| finding.marks.is_some()).map(|finding| finding.text.clone()).collect(),
       id: String::from(id),
       wording,
     }
@@ -473,18 +374,12 @@ impl Brief {
 }
 
 /// What the reviewer of the step under way is sent, but for its id, which each review gets anew.
-pub(crate) fn preview(name: &str, saga: &Saga, state: &State) -> anyhow::Result<Sent> {
-  let at = state.at(saga);
-  let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
-  Ok(Brief::of(saga, state, "<id>", (settled()?, &changes::names(name)?), wording).sent())
-}
-
 type Launched = (std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<()>, Vec<std::thread::JoinHandle<()>>);
 
 fn launch(job: &Reviewing, log: &Log) -> anyhow::Result<Launched> {
   let (reviewer, session, output) = (&job.reviewer.command, job.session, &output_path(job.name)?);
   let expanded = placeholders::expand(reviewer, "review_dir", session);
-  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_REVIEW_DIR", session.as_os_str())], None);
+  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_REVIEW_DIR", session.as_os_str())]);
   let errors_path = output.with_extension("err");
   store::remove_present(output)?;
   store::remove_present(&errors_path)?;
@@ -496,7 +391,7 @@ fn launch(job: &Reviewing, log: &Log) -> anyhow::Result<Launched> {
   let spawned = command.stdout(Stdio::from(written)).stderr(Stdio::from(errors)).spawn();
   drop(command);
   let child = spawned.with_context(|| format!("could not start the reviewer `{}`", reviewer))?;
-  start_timer(output, child.id(), job.rules.review_limit)?;
+  start_timer(output, child.id(), job.rules.agent_limit)?;
   let tail = |path: &Path| -> anyhow::Result<Tail> {
     let file = fs::File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     Ok(Tail { file, path: output.to_path_buf() })
@@ -626,7 +521,7 @@ fn take_lease(path: &Path, name: &str) -> anyhow::Result<fs::File> {
 
 fn vote_by_hash(output: &str, attempt: &Attempt, rules: &Rules) -> Option<Vote> {
   let id = findings::answered_id(output).filter(|id| keys::hash_key(id) == attempt.hash);
-  points::unwatched(attempt, id.and_then(|id| findings::reply(output, &id, rules)), rules)
+  points::unwatched(attempt, id.and_then(|id| findings::reply(output, &id)), rules)
 }
 
 pub(crate) const INTERRUPTED: &str = "review interrupted";
@@ -636,7 +531,7 @@ pub(crate) fn taken_over(name: &str, attempt: &Attempt) -> anyhow::Result<Option
     return Ok(None);
   }
   let rules = rules::load()?;
-  let late = lib::process::now_millis() > attempt.started + (rules.review_limit.time() + OUTPUT_GRACE).as_millis() as u64;
+  let late = lib::process::now_millis() > attempt.started + (rules.agent_limit.time() + OUTPUT_GRACE).as_millis() as u64;
   let path = output_path(name).ok();
   let found = Found {
     held: path.as_deref().is_some_and(lease_held),
@@ -660,7 +555,7 @@ fn account(attempt: &Attempt, late: bool, found: &Found, rules: &Rules) -> Optio
     None => vote_by_hash(&found.printed, attempt, rules),
   };
   Some(match vote {
-    Some(vote) => findings::settle(vote, rules),
+    Some(vote) => findings::settle(vote),
     None => (Answer::Reject(String::from(INTERRUPTED)), Judged::default()),
   })
 }
@@ -693,7 +588,7 @@ mod tests {
 
   #[test]
   fn a_reviewer_saga_could_not_record_is_stopped() {
-    let mut child = lib::spawn::command("sleep 30", lib::spawn::Start::Now, &[], None).spawn().unwrap();
+    let mut child = lib::spawn::command("sleep 30", lib::spawn::Start::Now, &[]).spawn().unwrap();
     let begun = std::time::Instant::now();
 
     stop_unrecorded(&mut child);
@@ -734,7 +629,6 @@ mod tests {
       held: None,
       unquoted: None,
       asked_for_quotes: false,
-      wrote: false,
     }
   }
 
@@ -742,6 +636,7 @@ mod tests {
     found.map(|(answer, _)| match answer {
       Answer::Approve | Answer::Nothing => String::from("approve"),
       Answer::Reject(text) => format!("reject {}", text),
+      Answer::Found(findings) => findings.iter().map(|finding| format!("found {}", finding.text)).collect::<Vec<String>>().join("\n"),
       Answer::Escalate(text) => format!("escalate {}", text),
     })
   }
@@ -768,19 +663,15 @@ mod tests {
   }
 
   #[test]
-  fn a_round_taken_over_skips_only_the_doubtful() {
+  fn a_round_taken_over_skips_nothing_nobody_can_ask_about() {
     let raised = |problem: &str, level: &str| serde_json::json!({ "rule": "it works", "at": "gone.rs:1", "lines": "let a;", "problem": problem, "level": level, "harm": "high" });
-    let answer = serde_json::json!({ "verdict": "reject", "id": "b", "findings": [raised("one", "likely"), raised("two", "doubtful"), raised("three", "certain")] });
+    let answer = serde_json::json!({ "verdict": "reject", "id": "b", "findings": [raised("one", "likely"), raised("two", "doubtful")] });
 
     let settled = account(&attempt(None), false, &found(false, false, &answer.to_string()), &rules());
 
-    let judged = settled.as_ref().map(|(_, judged)| judged.clone()).unwrap_or_default();
-    assert_eq!(
-      told(settled).as_deref(),
-      Some("reject 1. high harm, likely: gone.rs:1: one (rule: it works)\n2. high harm, certain: gone.rs:1: three (rule: it works)")
-    );
-    assert_eq!(judged.skipped.len(), 1);
-    assert_eq!(judged.skipped[0].finding, "high harm, doubtful: gone.rs:1: two (rule: it works)");
+    let judged = settled.as_ref().map(|(_, judged)| judged.clone());
+    assert_eq!(told(settled).as_deref(), Some("found gone.rs:1: one (rule: it works)\nfound gone.rs:1: two (rule: it works)"));
+    assert_eq!(judged, Some(Judged::default()));
   }
 
   fn problem(problem: &str, lines: &str) -> serde_json::Value {
@@ -803,7 +694,7 @@ mod tests {
   fn left_after(replies: &[serde_json::Value], then: &Found) -> Option<String> {
     let mut hearing = Hearing::of(vec![String::from("Correctness"), String::from("Security")], &rules());
     for reply in replies {
-      let heard = findings::reply(&reply.to_string(), "b", &rules());
+      let heard = findings::reply(&reply.to_string(), "b");
       assert!(heard.is_some() && matches!(hearing.next(heard, false), Next::Ask(..)), "{}", reply);
     }
     let mut left = attempt(None);
@@ -822,7 +713,7 @@ mod tests {
     let one_found = left_at_its_quotes(&[problem("one", "[package]"), problem("two", "never there")], &gone);
     let none_found = left_at_its_quotes(&[problem("two", "never there")], &gone);
 
-    assert_eq!(one_found.as_deref(), Some("reject 1. high harm, certain: Cargo.toml:1: one (rule: it works)"));
+    assert_eq!(one_found.as_deref(), Some("found Cargo.toml:1: one (rule: it works)"));
     assert_eq!(none_found.as_deref(), Some("reject review timed out"));
   }
 
@@ -836,8 +727,8 @@ mod tests {
     let unreadable = after("I looked again");
 
     assert_eq!(withdrawn.as_deref(), Some("approve"));
-    assert_eq!(corrected.as_deref(), Some("reject 1. high harm, certain: Cargo.toml:1: two (rule: it works)"));
-    assert_eq!(unreadable.as_deref(), Some("reject 1. high harm, certain: Cargo.toml:1: one (rule: it works)"));
+    assert_eq!(corrected.as_deref(), Some("found Cargo.toml:1: two (rule: it works)"));
+    assert_eq!(unreadable.as_deref(), Some("found Cargo.toml:1: one (rule: it works)"));
   }
 
   #[test]
@@ -861,11 +752,11 @@ mod tests {
       ..attempt(None)
     };
 
-    let rejection = asked_again(findings::reply(&rejected, "b", &rules()).map(|(vote, _)| vote));
+    let rejection = asked_again(findings::reply(&rejected, "b").map(|(vote, _)| vote));
     let cases = [(false, false, true), (true, true, false)].map(|(late, held, recorded)| told(account(&rejection, late, &found(held, recorded, ""), &rules())));
     let approval = account(&asked_again(Some(Vote::Approve)), false, &found(false, true, ""), &rules());
 
-    assert_eq!(cases.each_ref().map(Option::as_deref), [Some("reject 1. high harm, certain: gone.rs:1: one (rule: it works)"); 2]);
+    assert_eq!(cases.each_ref().map(Option::as_deref), [Some("found gone.rs:1: one (rule: it works)"); 2]);
     assert_eq!(told(approval).as_deref(), Some("reject review timed out"));
   }
 

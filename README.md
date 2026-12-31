@@ -110,7 +110,7 @@ Saga changes who decides:
 
 - **A check decides, not the agent.** A step passes only when a command succeeds, a file holds what it must, a reviewer approves, or you press Accept.
 - **The agent sees one step.** It cannot reorder the work, skip to an easier item, or build before the tests.
-- **Reviews loop until clean.** Every finding quotes the lines it means, and comes back to the agent as its next work, the worst first.
+- **Reviews loop until clean.** Every finding quotes the lines it means, and comes back to the agent as its next work, in the order of the code.
 - **It waits as long as you need.** A question is kept in a file, so you can close your agent, answer tomorrow, and go on from the same step.
 - **It stands alone.** One small command and a window: no server, no runtime, no account and [no telemetry](#no-telemetry).
 
@@ -132,6 +132,7 @@ Give a step, or a whole chapter, a `when`: a command that lists what there is to
 ```toml
 [[step]]
 label = "Benchmarks"
+kind = "performance"
 saga = "bench"
 when = "find src -newer \"$SAGA_STATE\""
 ```
@@ -151,10 +152,11 @@ saga go --session <id>
 
 ### Keep the buttons yours
 
-Accept, Reject and Resume are also commands, `saga accept`, `saga reject` and `saga resume`, so block your agent from running them, or the agent could answer in your place.
-In Claude Code, add these three rules to `permissions.deny` in the project's `.claude/settings.json`:
+Accept, Reject, Pause and Resume are also commands, `saga accept`, `saga reject`, `saga pause` and `saga resume`, so block your agent from running them, or the agent could answer in your place.
+In Claude Code, add these four rules to `permissions.deny` in the project's `.claude/settings.json`:
 
 - `Bash(saga accept:*)`
+- `Bash(saga pause:*)`
 - `Bash(saga resume:*)`
 - `Bash(saga reject:*)`
 
@@ -195,6 +197,7 @@ name = "Search"
 
 [[step]]
 label = "Search command"
+kind = "feature"
 saga = "feature"
 ```
 
@@ -212,10 +215,7 @@ Each step has a prompt, which holds the instructions, and a check, which names t
 A check that fails or cannot run leaves the gate shut, and the agent has no way to open any of them by itself:
 
 ```
-command_succeed  a command exits 0, and prints the output the step names when it names one
-file_exists      a file is there
-file_updated     a file was written since the step began
-file_sections    a file holds each heading the step lists
+command_succeed  a command exits 0
 agent_review     the reviewer you set up approves
 agent_build      a second agent has done the work, and the step's command then succeeds
 user_review      you press Accept, or your reviewer approves for you
@@ -247,11 +247,13 @@ To approve edits to certain files, [set up countersign](docs/setup.md#countersig
 saga init                        asks for your reviewer command and saves it for every project
 saga start <saga>                starts the project's saga at step 1, and refuses a second one
 saga status                      prints the step each saga is at
-saga status --brief              prints what the current step will send its agent
+saga status --steps              lists every step, done and ahead
+saga status --json               prints all of it for a script
 saga status --costs              lists what costs the most time, tokens, CPU and memory
 saga go                          runs every gate it can, until one needs the agent or you
-saga stop                        pauses a saga until saga go --saga <name>
-saga stop --after <chapter>      pauses it once that chapter is done
+saga pause                       pauses a saga until saga resume, as the window's button does
+saga pause --after <chapter>     pauses it once that chapter is done
+saga resume                      lets a paused saga go on
 saga lint <saga>                 names checks that could pass without the work being done
 saga end --reason <text> <name>  finishes a saga for good, keeping its record
 saga restore <name>              brings an ended saga back
@@ -259,14 +261,13 @@ saga issues                      prints the open issues, fetched by a command yo
 saga remind                      runs a command of yours when a saga hasn't moved for an hour
 saga window                      opens the window
 saga accept, saga reject         answer a sign-off, as the window's buttons do
-saga resume                      lets a saga go on that you stopped in the window
 ```
 
 [docs/commands.md](docs/commands.md) holds every flag, printed line and exit code.
 
 ### The window
 
-`saga window` shows the sagas of the project you are in, and `saga window --all` those of all your projects.
+`saga window` shows every saga you have started, of all your projects.
 
 - It opens on the log, newest first. Click a line to go to that step.
 - Each saga has a tab, where every step stands under its chapter with its gate and each round of findings.

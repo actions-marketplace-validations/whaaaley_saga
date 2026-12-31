@@ -60,7 +60,7 @@ fn answer(question: &Question, reply: Reply) -> anyhow::Result<()> {
       events: applied.events.into_iter().chain(kept.events).collect(),
     };
   }
-  let paused = machine::pause_event(&saga, &applied.state).filter(|_| !before.paused && before.held.is_none());
+  let paused = machine::pause_event(&saga, &applied.state).filter(|_| before.paused.is_none());
   history::record(&applied.events.into_iter().chain(paused).collect::<Vec<_>>());
   store::write_state(name, &applied.state)?;
   if !applied.line.is_empty() {

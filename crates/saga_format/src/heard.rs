@@ -102,6 +102,14 @@ mod tests {
   }
 
   #[test]
+  fn an_agent_that_begins_or_ends_reads_its_project_whole() {
+    let watched = [(PathBuf::from("/p"), wanted("/p/.saga/agents", None))];
+    let recorded = [changed("/p/.saga/agents", "plan.run")];
+
+    assert_eq!((changed_projects(&watched, &recorded), changed_agent_logs(&watched, &recorded)), (vec![PathBuf::from("/p")], Vec::new()));
+  }
+
+  #[test]
   fn an_agent_log_change_reads_only_that_sagas_run_output() {
     let watched = [(PathBuf::from("/p"), wanted("/p/.saga/agents", None)), (PathBuf::from("/p"), wanted("/p/.saga/state", None))];
 

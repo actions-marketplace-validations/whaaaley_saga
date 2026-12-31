@@ -44,22 +44,10 @@ fn version_prints_the_window_s_one_line_and_exits_0_reading_no_config() {
 }
 
 #[test]
-fn saga_window_version_prints_the_window_s_line() {
-  let runtime = Runtime::new("saga-window-version");
-
-  for flag in ["--version", "-v"] {
-    let ended = runtime.saga(&["window", flag]);
-
-    assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-    assert_eq!(ended.stdout, format!("saga-window {}\n", built_version()));
-  }
-}
-
-#[test]
 fn version_beside_another_word_exits_2_with_usage() {
   let runtime = Runtime::new("version-beside");
 
-  for args in [["--version", "--all"], ["-v", "."]] {
+  for args in [["--version", "."], ["-v", "-v"]] {
     let ended = runtime.window(&args);
 
     assert_eq!(ended.code, Some(2));
@@ -68,14 +56,27 @@ fn version_beside_another_word_exits_2_with_usage() {
   }
 }
 
+// A Mac always has a display.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn saga_window_runs_the_window_beside_it_and_exits_as_it_does() {
   let runtime = Runtime::new("beside");
 
-  let ended = runtime.saga(&["window", "Cargo.toml"]);
+  let ended = runtime.saga(&["window"]);
 
   assert_eq!(ended.code, Some(2));
-  assert!(ended.stderr.contains("usage: saga-window [--all | -a] [-C <dir>]... [--tab <saga> [--show <step|chapter:k|milestone:k>]] [<project>...]"));
+  assert!(ended.stderr.contains("no display to open a window on"), "{}", ended.stderr);
+}
+
+#[test]
+fn a_milestone_to_show_is_refused_with_the_usage() {
+  let runtime = Runtime::new("milestone");
+
+  let ended = runtime.window(&["--tab", "bogus", "--show", "milestone:1"]);
+
+  assert_eq!(ended.code, Some(2));
+  assert!(ended.stderr.contains("usage: saga-window"), "{}", ended.stderr);
+  assert!(!ended.stderr.contains("no started saga"), "{}", ended.stderr);
 }
 
 #[test]
@@ -179,185 +180,42 @@ impl Drop for Runtime {
   }
 }
 
-// A listener on a runtime folder's socket in place of a running window, which records what each connection sends and
-// answers it as a window does once the projects joined its list, except the first `silent` connections, which it
-// closes unanswered as a restarting window does.
-struct Listening {
-  runtime: Runtime,
-  sent: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
+// Stands in for an open window on the runtime folder's socket, and hangs up unanswered on the first `silent` callers, as a restarting window does.
+fn window_open(runtime: &Runtime, silent: usize) {
+  use std::io::Write;
+  let listener = std::os::unix::net::UnixListener::bind(runtime.folder.join("saga-window.sock")).unwrap();
+  std::thread::spawn(move || {
+    let answered = listener.incoming().flatten().skip(silent);
+    answered.for_each(|mut stream| drop(stream.write_all(b"\n")));
+  });
 }
 
-impl Listening {
-  fn new(name: &str) -> Listening {
-    Listening::answering_after(name, 0)
-  }
-
-  // A window opened on some projects of its own, which had the focus `ago` seconds before now.
-  fn beside(&self, socket: &str, ago: u64) -> std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>> {
-    let sent = Listening::at(self.runtime.folder.join(socket), 0);
-    self.used(socket, ago);
-    sent
-  }
-
-  fn used(&self, socket: &str, ago: u64) {
-    let lock = std::fs::File::create(self.runtime.folder.join(socket).with_extension("lock")).unwrap();
-    lock.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(ago)).unwrap();
-  }
-
-  fn answering_after(name: &str, silent: usize) -> Listening {
+#[test]
+fn a_second_start_opens_nothing_while_a_window_is_open() {
+  for (name, silent) in [("second", 0), ("second-restarting", 1)] {
     let runtime = Runtime::new(name);
-    let sent = Listening::at(runtime.folder.join("saga-window.sock"), silent);
-    Listening { runtime, sent }
-  }
+    window_open(&runtime, silent);
 
-  fn at(socket: std::path::PathBuf, silent: usize) -> std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>> {
-    use std::io::{Read, Write};
-    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
-    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let recording = sent.clone();
-    std::thread::spawn(move || {
-      for (index, connection) in listener.incoming().enumerate() {
-        let Ok(mut stream) = connection else { continue };
-        stream.set_read_timeout(Some(DEADLINE)).unwrap();
-        let mut bytes = Vec::new();
-        let _ = stream.read_to_end(&mut bytes);
-        recording.lock().unwrap().push(bytes);
-        if index >= silent {
-          let _ = stream.write_all(b"\n");
-        }
-      }
-    });
-    sent
-  }
-
-  // Everything each connection sent, in order.
-  fn connections(&self) -> Vec<Vec<u8>> {
-    self.sent.lock().unwrap().clone()
-  }
-
-  // Everything the first connection sent, or nothing when none came.
-  fn received(&self) -> Vec<u8> {
-    self.connections().into_iter().next().unwrap_or_default()
+    for ended in [runtime.window(&[]), runtime.saga(&["window"])] {
+      assert_eq!((ended.code, ended.stderr.as_str()), (Some(0), ""), "{name}");
+    }
   }
 }
 
-fn absolute(path: &str) -> String {
-  std::fs::canonicalize(path).unwrap().to_string_lossy().into_owned()
-}
-
 #[test]
-fn a_running_window_receives_each_project_as_an_absolute_path_ended_by_nul_and_nothing_opens() {
-  let listening = Listening::new("send");
-
-  let ended = listening.runtime.window(&["--all", ".", "src"]);
-
-  assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-  assert_eq!(listening.received(), format!("{}\0{}\0", absolute("."), absolute("src")).into_bytes());
-}
-
-#[test]
-fn a_window_closing_a_request_unanswered_is_sent_it_again() {
-  let listening = Listening::answering_after("again", 1);
-
-  let ended = listening.runtime.window(&["--all", "."]);
-
-  assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-  let sent = format!("{}\0", absolute(".")).into_bytes();
-  assert_eq!(listening.connections(), vec![sent.clone(), sent]);
-}
-
-#[test]
-fn no_project_given_sends_the_current_directory() {
-  let listening = Listening::new("bare");
-
-  let ended = listening.runtime.window(&["--all"]);
-
-  assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-  assert_eq!(listening.received(), format!("{}\0", absolute(".")).into_bytes());
-}
-
-#[test]
-fn a_bad_later_argument_exits_2_sending_nothing() {
-  let listening = Listening::new("bad");
-
-  let ended = listening.runtime.window(&[".", "Cargo.toml"]);
-
-  assert_eq!(ended.code, Some(2));
-  assert!(listening.received().is_empty());
-}
-
-#[test]
-fn a_folder_name_holding_a_newline_is_sent_as_one_project() {
-  let listening = Listening::new("newline");
-  let folder = listening.runtime.folder.join("two\nlines");
-  std::fs::create_dir_all(&folder).unwrap();
-
-  let ended = listening.runtime.window(&["--all", folder.to_str().unwrap()]);
-
-  assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-  assert_eq!(listening.received(), format!("{}\0", folder.canonicalize().unwrap().to_string_lossy()).into_bytes());
-}
-
-#[test]
-fn saga_window_forwards_through_the_running_window_and_exits_0() {
-  let listening = Listening::new("through-saga");
-
-  let ended = listening.runtime.saga(&["window", "--all", "."]);
-
-  assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-  assert_eq!(listening.received(), format!("{}\0", absolute(".")).into_bytes());
-}
-
-#[test]
-fn a_project_is_added_to_the_window_that_had_the_focus_last() {
-  let listening = Listening::new("add-focus");
-  listening.used("saga-window.sock", 60);
-  let last = listening.beside("saga-window-00000000000000aa.sock", 5);
-  let earlier = listening.beside("saga-window-00000000000000bb.sock", 600);
-  // A window that is gone leaves its socket, here with the newest date.
-  drop(std::os::unix::net::UnixListener::bind(listening.runtime.folder.join("saga-window-00000000000000cc.sock")).unwrap());
-  listening.used("saga-window-00000000000000cc.sock", 0);
-
-  let ended = listening.runtime.saga(&["window", "-a", "src", "-C", "."]);
-
-  assert_eq!((ended.code, ended.stderr.as_str()), (Some(0), ""));
-  let wanted = format!("\u{3}{}\0{}\0", absolute("src"), absolute(".")).into_bytes();
-  assert_eq!(last.lock().unwrap().clone(), vec![wanted]);
-  assert!(listening.connections().is_empty() && earlier.lock().unwrap().is_empty());
-}
-
-// A window that restarts onto a new build listens where it did, however many projects were added to it.
-#[test]
-fn a_restarted_window_keeps_the_socket_it_was_opened_on() {
-  let listening = Listening::new("add-restart");
-  let socket = listening.runtime.folder.join("saga-window-00000000000000aa.sock");
-  let kept = listening.beside("saga-window-00000000000000aa.sock", 5);
-
-  let ended = listening.runtime.window(&["--socket", socket.to_str().unwrap(), ".", "src"]);
-
-  assert_eq!((ended.code, ended.stderr.as_str()), (Some(0), ""));
-  assert_eq!(kept.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn adding_with_no_window_open_opens_one() {
-  let runtime = Runtime::new("add-none");
-  let window = || {
+fn the_one_window_listens_and_a_window_on_named_projects_does_not() {
+  let runtime = Runtime::new("listens");
+  let opened = |args: &[&str]| {
     let mut command = Command::new(env!("CARGO_BIN_EXE_saga-window"));
-    command.args(["-a", "."]);
+    command.args(args);
     command
   };
 
-  let ended = runtime.run_until(&mut window(), Some("none"), || runtime.lock().is_some());
-  assert!(runtime.lock().is_some(), "{:?} {}", ended.code, ended.stderr);
+  runtime.run_until(&mut opened(&["."]), Some("none"), || runtime.lock().is_some());
+  assert_eq!(runtime.lock(), None);
+  let ended = runtime.run_until(&mut opened(&[]), Some("none"), || runtime.lock().is_some());
 
-  // It is the window used last from the moment it listens, whatever date an earlier one left.
-  let lock = runtime.lock().unwrap();
-  let used = || std::fs::metadata(&lock).unwrap().modified().unwrap().elapsed().unwrap_or_default();
-  let hour = std::time::Duration::from_secs(3600);
-  std::fs::File::options().write(true).open(&lock).unwrap().set_modified(std::time::SystemTime::now() - hour).unwrap();
-  let ended = runtime.run_until(&mut window(), Some("none"), || used() < hour / 2);
-  assert!(used() < hour / 2, "{:?} {}", ended.code, ended.stderr);
+  assert!(runtime.lock().is_some(), "{:?} {}", ended.code, ended.stderr);
 }
 
 // A Mac always has a display.
@@ -365,20 +223,10 @@ fn adding_with_no_window_open_opens_one() {
 #[test]
 fn a_window_with_no_display_is_refused_before_it_takes_the_socket() {
   let runtime = Runtime::new("no-display");
-  for args in [&["."][..], &["--all"], &["-a", "."], &["--preview", "plan"]] {
+  for args in [&["."][..], &[]] {
     let ended = runtime.window(args);
 
     assert_eq!((ended.code, ended.stderr.as_str()), (Some(2), "no display to open a window on: WAYLAND_DISPLAY and DISPLAY are not set\n"), "{:?}", args);
     assert_eq!(runtime.lock(), None);
-  }
-}
-
-#[test]
-fn adding_beside_another_way_to_open_is_refused() {
-  let runtime = Runtime::new("add-usage");
-  for args in [&["-a", "--all"][..], &["-a", "--tab", "plan"], &["-a", "--preview", "plan"], &["-a", "--tab", "plan", "--show", "1"]] {
-    let ended = runtime.window(args);
-    assert_eq!(ended.code, Some(2), "{:?}", args);
-    assert!(ended.stderr.starts_with("usage: "), "{}", ended.stderr);
   }
 }

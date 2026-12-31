@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Compares the table of docs/config.md with the settings in the code: every setting has its row, no row names another,
+# and the first value of each is the one saga init writes.
+# usage: scripts/dev/settings
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+found() { grep "$@" || true; }
+quoted() { found -oE '"[a-z_]+"' | tr -d '"'; }
+under() { sed "s/^/$1/"; }
+rows() { sed -n '/^## Every setting/,/^\[Hooks\]/p' docs/config.md | sed -nE 's/^\| `([a-z._-]+)` \| ([^|]*) \|.*/\1 \2/p'; }
+
+rows > "$work/rows"
+cut -d' ' -f1 "$work/rows" | sort > "$work/told"
+{
+  sed -nE 's/^const HOOKS.* = \[(.*)\];$/\1/p' crates/saga/src/config.rs | found -oE '\("[a-z_]+"' | quoted | under saga.hooks.
+  sed -n '/^const RULES/,/^];/p' crates/saga/src/rules.rs | quoted | under saga.rules.
+  sed -n '/^fn fault/,/^}/p' crates/saga/src/config.rs | found -E '^ +"' | cut -d= -f1 | quoted | found -vE '^(hooks|rules)$' | under saga.
+  sed -n '/^fn check_window/,/^}/p' crates/saga/src/config.rs | found 'key != ' | quoted | under saga-window.
+} | sort > "$work/coded"
+diff "$work/told" "$work/coded" >&2 || {
+  echo "docs/config.md: the table (<) and the code (>) name other settings" >&2
+  exit 1
+}
+
+table=saga
+while read -r line; do
+  if [[ $line == \[*\] ]]; then
+    table=$(tr -d '[]' <<< "$line")
+  elif [[ $line == [a-z]* ]]; then
+    value=$(sed -E 's/^[a-z_]+ = //; s/ +#.*//' <<< "$line")
+    grep -qxF "$table.${line%% *} \`$value\`" "$work/rows" || {
+      echo "docs/config.md: the table does not say that $table.${line%% *} is $value at first" >&2
+      exit 1
+    }
+  fi
+done < library/rules.toml
+
+# What init leaves out has its first value in the code.
+player() { sed -nE 's/^pub\(crate\) const PLAYER: &str = "(.*)";$/`["\1"]`/p' "crates/saga_window/src/desktop/$1.rs"; }
+sounds="saga-window.sound_command $(player linux), on a Mac $(player mac)"
+grep -qxF "$sounds" "$work/rows" || {
+  echo "docs/config.md: the table does not say: $sounds" >&2
+  exit 1
+}
+approves=$(sed -nE 's/.*"approve_for_me"\).*unwrap_or\((true|false)\).*/\1/p' crates/saga/src/config.rs)
+grep -qxF "saga.approve_for_me \`$approves\`" "$work/rows" || {
+  echo "docs/config.md: the table does not say that saga.approve_for_me is $approves at first" >&2
+  exit 1
+}

@@ -1,20 +1,12 @@
-use crate::parse;
-use crate::parse::{Current, Run, Status, View};
+use crate::parse::{Current, Status, View};
 use crate::tabs::Lifecycle;
+use crate::{parse, shorthand};
 use std::sync::Arc;
 
 pub(super) struct Saga {
   pub(super) status: Arc<Status>,
   pub(super) current: Option<Current>,
   pub(super) state: Lifecycle,
-}
-
-fn printed(code: i32, stdout: &str) -> Run {
-  Run::Exited {
-    code,
-    stdout: String::from(stdout),
-    stderr: String::new(),
-  }
 }
 
 fn spent(status: &str) -> String {
@@ -25,12 +17,12 @@ fn spent(status: &str) -> String {
   TOKENS.lines().filter(worked).map(|line| format!("{}\n", line)).collect()
 }
 
-pub(super) fn saga(code: i32, status: &str, current: &str) -> Saga {
-  saga_marked(code, status, current, MARKS)
+pub(super) fn saga(status: &str, current: &str) -> Saga {
+  saga_marked(status, current, MARKS)
 }
 
-pub(super) fn saga_marked(code: i32, status: &str, current: &str, marks: &str) -> Saga {
-  let view = parse::with_tokens(parse::view(printed(code, status), printed(0, current), printed(0, marks)), printed(0, &spent(status)));
+pub(super) fn saga_marked(status: &str, current: &str, marks: &str) -> Saga {
+  let view = parse::view(&shorthand::saga(status, current, marks, &spent(status)));
   let View::Saga { status, current, state } = view else { panic!("the sample status is no saga's") };
   Saga {
     status,
@@ -61,7 +53,6 @@ const TOKENS: &str = "\
 
 pub(super) const RUNNING: &str = "\
 CSV export
-milestone 1: Export from the command line
 chapter 1 / design blue: Settle the export's contract
     began 1797738023289
   passed  1. Show the user the design
@@ -84,7 +75,6 @@ chapter 2 / feature green: Write the rows
       open     1. high harm, likely: tests/export.rs:77: No test covers a value holding a comma and a quote. (rule: every value reads back)
       open     2. medium harm, certain: tests/export.rs:96: The empty table case asserts nothing. (rule: every row is written)
   locked  7. Implement the export until every test passes
-milestone 2: Export from the window
 chapter 3 / feature green: Add the export button
     needs 2
   locked  8. Draw the button beside the table's title
@@ -134,7 +124,7 @@ next: tell the user the saga is paused, then stop
 ";
 
 pub(super) const HELD_CURRENT: &str = "\
-CSV export: stopped by the user at step 6 of 10, round 3
+CSV export: paused at step 6 of 10, round 3
 prompt: Review the tests with the reviewer agent, fixing each finding it returns until it comes back clean
 check: agent review
 hint: only the user lets it go on, in the window; saga go starts nothing until then
@@ -190,7 +180,6 @@ next: stop
 
 pub(super) const COMPLETE: &str = "\
 CSV export
-milestone 1: Export from the command line
 chapter 1: Settle the export's contract
   passed  1. Show the user the design
   passed  2. Write the export command into README.md as the contract

@@ -1,14 +1,16 @@
 use crate::list_rows::ListRow;
 use crate::log_window_integration_test::{MORNING, SETTLED, click, drawn, draws, find, now, opened, settle, shown_saga};
-use crate::notices::{HeardPoll, Polled, RunKey, events_read};
+use crate::notices::{HeardPoll, Polled, RunKey};
 use crate::parse::{Label, Mark, View};
 use crate::sign_off::{DialogTarget, OPENING_FOCUS, SignOffs};
 use crate::socket::Filed;
 use crate::tabs::{Lifecycle, Listed, SagaTab};
-use crate::{SagaWindow, fixtures, parse};
+use crate::{SagaWindow, fixtures, shorthand};
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px};
 use lib::local_time::Moment;
+use saga_format::status::Log;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 const MINUTE: u64 = 60_000;
@@ -29,7 +31,7 @@ pub(crate) fn plain(saga: &'static str, steps: &str, current: &str) -> Read {
 }
 
 fn view(steps: &str, current: &str) -> View {
-  parse::view(fixtures::exited(1, steps), fixtures::exited(1, current), fixtures::unmarked())
+  shorthand::view(steps, current, "")
 }
 
 fn looped(saga: &'static str, view: View, events: &[(u64, &str)]) -> Read {
@@ -121,7 +123,7 @@ fn polled_as(project: &Path, reads: Vec<Read>, run: u64, read_events: bool) -> (
       project: project.to_path_buf(),
       saga: String::from(read.saga),
     };
-    heard.push((RunKey { tab, run }, events_read(fixtures::exited(0, &lines)).filter(|_| read_events)));
+    heard.push((RunKey { tab, run }, fixtures::events(&lines).filter(|_| read_events)));
     let listed = Listed {
       name: String::from(read.saga),
       lifecycle: Lifecycle::Running,
@@ -349,7 +351,7 @@ fn where_a_loop_stands_takes_one_line_over_its_name_and_its_button(cx: &mut Test
   let of = |width: f32, cx: &mut TestAppContext| {
     let (_, cx) = window_of(width, vec![read.clone()], cx);
     click(cx, "loop-field-0");
-    [standing.as_str(), "loop-title Decisions", "hold Stop after this check"].map(|part| drawn(cx, part))
+    [standing.as_str(), "loop-title Decisions", "hold Pause after this check"].map(|part| drawn(cx, part))
   };
   let height = of(1000., cx)[0].size.height;
   for width in [360., 393.] {
@@ -387,6 +389,21 @@ fn a_round_under_way_stands_on_top_and_an_earlier_day_shows_its_date(cx: &mut Te
   assert!(draws(cx, "step-text-4") && draws(cx, "step-text-5") && !draws(cx, "loop-run-text-1"));
 }
 
+/// Keeps a log of the step's check, which printed this.
+fn logged(read: &mut Read, step: usize, folder: &Path, printed: &str) {
+  let View::Saga { status, .. } = &mut read.view else { panic!("the read holds a saga") };
+  let path = folder.join(format!("{step}.log"));
+  std::fs::write(&path, format!("check step {step}: Ran\nrun: started 1 check round 1\n{printed}run: ended 2 check passed\n")).unwrap();
+  let line = Arc::make_mut(status).chapters.iter_mut().find(|line| line.number == step).unwrap();
+  line.log = Some(Log {
+    path,
+    agent: format!("check step {step}: Ran at {step}"),
+    started: 1,
+    ended: Some(2),
+    outcome: Some(String::from("check passed")),
+  });
+}
+
 /// Round 2 at its fifth step, at the gate named.
 fn at_gate(at: u64, running: &str, check: &str, agent: Option<&str>) -> Read {
   let steps = format!(
@@ -395,9 +412,9 @@ fn at_gate(at: u64, running: &str, check: &str, agent: Option<&str>) -> Read {
   );
   let current = format!("Decisions: running step 5 of 6, round 2\nrunning: {running}\nprompt: Review\ncheck: {check}\nnext: stop\n");
   let marks = "Decisions 4 command_succeed\nDecisions 5 agent_review\nDecisions 6 command_succeed\n";
-  let view = parse::view(fixtures::exited(1, &steps), fixtures::exited(1, &current), fixtures::exited(1, marks));
+  let view = shorthand::view(&steps, &current, marks);
   let mut read = looped("decisions", view, &events_of_one(MORNING));
-  read.sign_offs.agent = agent.map(|printed| crate::tabs::agent_read(fixtures::exited(0, printed), false, Path::new("/p")));
+  read.sign_offs.agent = agent.map(|printed| Ok(crate::components::agent_sidebar::prepare(printed, false, Path::new("/p"))));
   read
 }
 
@@ -460,9 +477,9 @@ fn reviewed_once() -> Read {
     MORNING - 18 * MINUTE
   );
   let current = "Decisions: waiting at step 3 of 3\nstop: waits until 2030-12-08 09:05\nprompt: Collect\ncheck: file a\nnext: stop\n";
-  let marks = "Decisions 1 command_succeed\nDecisions 2 agent_review\nDecisions 3 file_exists\n";
+  let marks = "Decisions 1 command_succeed\nDecisions 2 agent_review\nDecisions 3 command_succeed\n";
   let mut reviewed = waiting("decisions", "Decisions", MORNING);
-  reviewed.view = parse::view(fixtures::exited(1, &steps), fixtures::exited(1, current), fixtures::exited(1, marks));
+  reviewed.view = shorthand::view(&steps, current, marks);
   reviewed
 }
 
@@ -487,11 +504,12 @@ fn a_press_on_a_run_opens_its_steps_with_what_the_reviewer_found_and_another_fol
 #[gpui::test]
 fn a_press_on_a_step_of_an_opened_run_shows_what_ran_there(cx: &mut TestAppContext) {
   let folder = fixtures::socket_folder("loop-step");
-  let answer = "for step; do :; done\n[ \"$step\" = --agent-output ] && step=3\nprintf 'check step %s: Ran at %s\\nended 1 2 check passed\\nrun: started 1 check round 1\\ntool: true\\nrun: ended 2 check passed\\n' \"$step\" \"$step\"";
-  let program = fixtures::program(&folder, &format!("#!/bin/sh\n{answer}\n"));
+  let mut read = reviewed_once();
+  for step in 1..=3 {
+    logged(&mut read, step, &folder, "tool: true\n");
+  }
   let (window, cx) = opened(1000., SETTLED, cx);
-  window.update(cx, |window, _| window.sagas = vec![program]);
-  land(&window, &folder, vec![reviewed_once()], cx);
+  land(&window, &folder, vec![read], cx);
   let shown = |cx: &mut VisualTestContext| {
     let title = window.read_with(cx, |window, _| Some(window.shown_state()?.agent.as_ref()?.run.title.clone()));
     title.filter(|_| draws(cx, "run-step"))
@@ -716,30 +734,6 @@ fn a_window_asked_for_a_loop_opens_on_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_project_added_to_the_window_that_holds_only_a_loop_shows_it(cx: &mut TestAppContext) {
-  let (window, cx) = opened(1000., SETTLED, cx);
-  window.update(cx, |window, _| window.adding = vec![PathBuf::from("/p")]);
-
-  land(&window, Path::new("/p"), vec![waiting("decisions", "Decisions", MORNING)], cx);
-
-  assert!(draws(cx, "loop-title Decisions"));
-}
-
-#[gpui::test]
-fn of_projects_added_together_the_last_one_sent_is_shown_be_it_a_loop_or_not(cx: &mut TestAppContext) {
-  let [plain, loops] = ["/plain", "/loops"].map(PathBuf::from);
-  for (added, shown) in [([&loops, &plain], "loop-title Decisions"), ([&plain, &loops], "title")] {
-    let (window, cx) = opened(1000., SETTLED, cx);
-    window.update(cx, |window, _| window.adding = added.map(PathBuf::clone).to_vec());
-
-    let polled = vec![polled_as(&plain, vec![tabbed("csv")], 1, true), polled_as(&loops, vec![waiting("decisions", "Decisions", MORNING)], 1, true)];
-    land_all(&window, polled, cx);
-
-    drawn(cx, shown);
-  }
-}
-
-#[gpui::test]
 fn a_run_that_ends_on_a_skipped_step_ended_with_that_step(cx: &mut TestAppContext) {
   let ended = MORNING + 20 * MINUTE;
   let mut skipping = waiting("decisions", "Decisions", MORNING);
@@ -765,12 +759,9 @@ fn a_run_says_what_it_did_how_often_it_was_sent_back_and_how_long_it_worked(cx: 
     ("", 0, "Round 1"),
   ] {
     let folder = fixtures::socket_folder("loop-did");
-    let output = format!("check step 2: Commit it\nended 1 2 check passed\nrun: started 1 check round 1\ntool: scripts/decided --finish\n{printed}run: ended 2 check passed\n");
-    std::fs::write(folder.join("output"), output).unwrap();
-    let program = fixtures::program(&folder, "#!/bin/sh\n[ \"$*\" = 'status --saga decisions --agent-output --step 2' ] && cat output\nexit 0\n");
     let (window, cx) = opened(1000., SETTLED, cx);
-    window.update(cx, |window, _| window.sagas = vec![program]);
     let mut read = waiting("decisions", "Decisions", MORNING);
+    logged(&mut read, 2, &folder, &format!("tool: scripts/decided --finish\n{printed}"));
     let rejected = std::iter::repeat_n((MORNING, String::from("Review rejected on step 2: 1. a.md:1: Wrong")), sent_back);
     read.events.extend(rejected);
     read.events.push((MORNING, String::from("Run ended on step 1: builder check passed 240000 1 0 0 0 0 0 0")));
@@ -987,7 +978,7 @@ pub(crate) fn wait_for(cx: &mut VisualTestContext, mut met: impl FnMut(&mut Visu
 
 fn failed_loop<'a>(cx: &'a mut TestAppContext, folder: &str, answer: &str) -> (Entity<SagaWindow>, &'a mut VisualTestContext, PathBuf) {
   let folder = fixtures::socket_folder(folder);
-  let program = fixtures::program(&folder, &format!("#!/bin/sh\necho \"$*\" >> said\n{answer}\n"));
+  let program = fixtures::program(&folder, &format!("#!/bin/sh\necho \"$*${{SAGA_RUN:+ of $SAGA_RUN}}\" >> said\n{answer}\n"));
   let (window, cx) = opened(1000., SETTLED, cx);
   window.update(cx, |window, _| window.sagas = vec![program]);
   land(&window, &folder, vec![failed("decisions", "Decisions", MORNING, MORNING)], cx);
@@ -997,17 +988,17 @@ fn failed_loop<'a>(cx: &'a mut TestAppContext, folder: &str, answer: &str) -> (E
 
 pub(crate) fn said(folder: &Path) -> Vec<String> {
   let said = std::fs::read_to_string(folder.join("said")).unwrap_or_default();
-  said.lines().filter(|line| line.starts_with("go ") || line.starts_with("stop ")).map(String::from).collect()
+  said.lines().filter(|line| line.starts_with("go ") || line.starts_with("pause ")).map(String::from).collect()
 }
 
 fn toasts(window: &Entity<SagaWindow>, cx: &VisualTestContext) -> usize {
   window.read_with(cx, |window, _| window.toasts.showing.len())
 }
 
-const AGAIN: &str = "go --saga decisions --run 1";
+const AGAIN: &str = "go --saga decisions of 1";
 
 #[gpui::test]
-fn run_again_makes_a_failed_loop_go_on_and_stop_works_meanwhile(cx: &mut TestAppContext) {
+fn run_again_makes_a_failed_loop_go_on_and_pause_works_meanwhile(cx: &mut TestAppContext) {
   let (window, cx, folder) = failed_loop(cx, "loop-again", "[ \"$1\" = go ] || exit 0; echo 'Decisions: stopped at step 5 of 5, for the agent'; exit 2");
 
   click(cx, "hold Run again");
@@ -1019,13 +1010,13 @@ fn run_again_makes_a_failed_loop_go_on_and_stop_works_meanwhile(cx: &mut TestApp
   });
   click(cx, "hold Run again");
   land(&window, &folder, vec![running("decisions", "Decisions", MORNING, MORNING)], cx);
-  click(cx, "hold Stop after this check");
+  click(cx, "hold Pause after this check");
   wait_for(cx, |_| said(&folder).len() > 1);
 
   let said = said(&folder);
   let shown = toasts(&window, cx);
   let _ = std::fs::remove_dir_all(&folder);
-  assert_eq!((said.iter().map(String::as_str).collect::<Vec<_>>(), shown), (vec![AGAIN, "stop --hold --saga decisions"], 0));
+  assert_eq!((said.iter().map(String::as_str).collect::<Vec<_>>(), shown), (vec![AGAIN, "pause --saga decisions"], 0));
 }
 
 #[gpui::test]
@@ -1054,10 +1045,10 @@ fn a_loop_at_work_has_a_saga_s_own_button_and_one_nothing_runs_can_run_again(cx:
   let (_, cx) = window_of(1000., vec![idle, waiting("decisions", "Decisions", MORNING)], cx);
 
   click(cx, "loop-field-0");
-  assert!(draws(cx, "hold Stop") && !draws(cx, "hold Run again"));
+  assert!(draws(cx, "hold Pause") && !draws(cx, "hold Run again"));
 
   click(cx, "loop-field-1");
-  assert!(draws(cx, "hold Run again") && !draws(cx, "hold Stop"));
+  assert!(draws(cx, "hold Run again") && !draws(cx, "hold Pause"));
 }
 
 fn page_down(cx: &mut VisualTestContext) {

@@ -481,7 +481,7 @@ mod tests {
   }
 
   fn past(steps: &str, lines: &[(u64, &str)]) -> Vec<(String, u64, Option<u64>, usize)> {
-    let (status, events) = (parse::parse_status(steps), heard(lines));
+    let (status, events) = (crate::shorthand::status(steps), heard(lines));
     let shown = Loop {
       status: &status,
       current: None,

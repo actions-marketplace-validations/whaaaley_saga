@@ -250,6 +250,6 @@ mod tests {
     let line = entry.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap();
     let run = std::process::Command::new("/bin/sh").arg("-c").arg(line).env("HOME", &home).env("PATH", "/usr/bin:/bin").output().unwrap();
     fs::remove_dir_all(&home).unwrap();
-    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "saga-window --all", "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "saga-window", "{}", String::from_utf8_lossy(&run.stderr));
   }
 }

@@ -1,9 +1,11 @@
+use crate::components::agent_sidebar::Prepared;
 use crate::parse;
 use crate::parse::{ChapterLine, Current, Label, Mark, Run, View};
 use crate::socket::Filed;
 use crate::system;
 use crate::tabs::{Lifecycle, SagaTab};
 use lib::counts::counted;
+use saga_format::status::Worked;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,13 +28,8 @@ pub(crate) fn band(current: Option<&Current>, chapters: &[ChapterLine], mark: Op
   if let Some(why) = current.stop.as_deref().and_then(|stop| stop.strip_prefix("stuck: ")) {
     return vec![row("stuck", String::from(why)), row("next", current.next.clone())];
   }
-  if matches!(current.state, Lifecycle::User | Lifecycle::Paused | Lifecycle::Held) {
-    let quiet = if current.state == Lifecycle::Held {
-      "stopped by you until you press Resume"
-    } else {
-      "paused until saga go takes it up again"
-    };
-    let stop = current.stop.clone().unwrap_or_else(|| String::from(quiet));
+  if matches!(current.state, Lifecycle::User | Lifecycle::Paused) {
+    let stop = current.stop.clone().unwrap_or_else(|| String::from("paused until you press Resume"));
     return vec![row("stop", stop)];
   }
   let mut rows = vec![row(mark.map_or("gate", parse::mark_word), gate_text(current, mark))];
@@ -100,10 +97,11 @@ pub(crate) struct SignOff {
 #[derive(Debug, PartialEq, Clone, Default)]
 pub(crate) struct SignOffs {
   pub(crate) sign_off: Option<SignOff>,
-  pub(crate) agent: Option<Result<crate::tabs::AgentRead, String>>,
+  pub(crate) agent: Option<Result<Option<Prepared>, String>>,
   pub(crate) agent_step: Option<usize>,
   pub(crate) screens: Vec<(usize, Vec<crate::screens::Screen>)>,
   pub(crate) looped: bool,
+  pub(crate) worked: Option<Worked>,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -195,16 +193,10 @@ pub(crate) fn replacement(started: Option<u64>, standing: Option<Standing>, busy
   Some(standing.inode)
 }
 
-pub(crate) fn restart_arguments(all: bool, socket: Option<&Path>, projects: &[PathBuf]) -> Vec<std::ffi::OsString> {
-  let every = all.then(|| std::ffi::OsString::from("--all"));
-  let listening = socket.into_iter().flat_map(|path| [std::ffi::OsString::from("--socket"), path.as_os_str().to_owned()]);
-  every.into_iter().chain(listening).chain(projects.iter().map(|project| project.as_os_str().to_owned())).collect()
-}
-
-pub(crate) fn restart(executable: &Path, all: bool, socket: Option<&Path>, projects: &[PathBuf], save: &mut dyn FnMut()) -> String {
+pub(crate) fn restart(executable: &Path, projects: &[PathBuf], save: &mut dyn FnMut()) -> String {
   save();
   let mut command = Command::new(executable);
-  command.args(restart_arguments(all, socket, projects));
+  command.args(projects);
   let error = system::replaced_by(command);
   format!("cannot start the new build {}: {}", executable.display(), error)
 }
@@ -234,13 +226,9 @@ pub(crate) fn press(busy: &Busy, tab: &SagaTab, run: u64, sign_off: &SignOff, an
   Some((pressed, answer_command(&sign_off.id, answer)))
 }
 
-pub(crate) fn carrying_on(saga: &str, command: &[String], result: &Run) -> Option<Vec<String>> {
-  let accepted = matches!(crate::socket::pressed(command), Some((_, "accept"))) && button_failure(result).is_none();
-  accepted.then(|| carry_on(saga))
-}
-
-pub(crate) fn carry_on(saga: &str) -> Vec<String> {
-  ["go", "--saga", saga, "--carry-on"].map(String::from).to_vec()
+/// Whether this was an Accept that saga took, after which the saga goes on.
+pub(crate) fn accepted(command: &[String], result: &Run) -> bool {
+  matches!(crate::socket::pressed(command), Some((_, "accept"))) && button_failure(result).is_none()
 }
 
 pub(crate) fn finished(busy: &Busy, tab: &SagaTab, polls_started: u64) -> Busy {
@@ -391,7 +379,7 @@ mod tests {
     assert_eq!(dialog_source(&DialogTarget::Saga, None), None);
   }
   use crate::fixtures::{asking, asks};
-  use crate::{fixtures, parse, socket};
+  use crate::{fixtures, socket};
 
   #[test]
   fn a_sign_off_dialog_closed_without_a_press_is_dismissed() {
@@ -530,7 +518,7 @@ mod tests {
     std::fs::write(&build, "not a program").unwrap();
     let mut saved = 0;
 
-    let reason = super::restart(&build, false, None, &[std::path::PathBuf::from("/a")], &mut || saved += 1);
+    let reason = super::restart(&build, &[std::path::PathBuf::from("/a")], &mut || saved += 1);
 
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(saved, 1);
@@ -545,7 +533,7 @@ mod tests {
     std::fs::write(&build, "not a program").unwrap();
     let mut save = || std::fs::remove_file(&build).unwrap();
 
-    let reason = super::restart(&build, false, None, &[], &mut save);
+    let reason = super::restart(&build, &[], &mut save);
 
     std::fs::remove_dir_all(&folder).unwrap();
     assert!(reason.contains("No such file"), "{}", reason);
@@ -574,7 +562,7 @@ mod tests {
 
   #[test]
   fn the_band_once_complete_states_it() {
-    let told = |status: &str| band(None, &parse::parse_status(status).chapters, None);
+    let told = |status: &str| band(None, &crate::shorthand::status(status).chapters, None);
 
     assert_eq!(told("S\n  passed  1. One\n"), [(String::from("state"), String::from("complete: 1 step passed"))]);
     assert_eq!(told("S\n  passed  1. One\n  passed  2. Two\n"), [(String::from("state"), String::from("complete: all 2 steps passed"))]);
@@ -842,20 +830,16 @@ mod tests {
 
   #[test]
   fn the_band_says_what_stopped_a_saga_waiting_on_the_user_or_paused() {
-    let rows = |text: &str| band(parse::parse_current(text).as_ref(), &[], Some(Mark::User));
+    let rows = |text: &str| band(crate::shorthand::current(text).as_ref(), &[], Some(Mark::User));
 
     assert_eq!(rows(&asks("sign-off: Show it", &[])), vec![(String::from("stop"), String::from("sign-off: Show it"))]);
-    assert_eq!(rows("Saga: paused at step 2 of 3\nprompt: Show it\n"), vec![(String::from("stop"), String::from("paused until saga go takes it up again"))]);
-    assert_eq!(
-      rows("Saga: stopped by the user at step 2 of 3\nprompt: Show it\n"),
-      vec![(String::from("stop"), String::from("stopped by you until you press Resume"))]
-    );
+    assert_eq!(rows("Saga: paused at step 2 of 3\nprompt: Show it\n"), vec![(String::from("stop"), String::from("paused until you press Resume"))]);
   }
 
   #[test]
   fn a_step_the_user_rejected_shows_its_reason_as_the_open_finding() {
     let rows = band(
-      parse::parse_current("Saga: stopped at step 2 of 3, for the agent, round 2\nstop: rejected by the user\nprompt: Show it\nfinding: 1. too wide\n\nnext: fix each finding, then run saga go\n").as_ref(),
+      crate::shorthand::current("Saga: stopped at step 2 of 3, for the agent, round 2\nstop: rejected by the user\nprompt: Show it\nfinding: 1. too wide\n\nnext: fix each finding, then run saga go\n").as_ref(),
       &[],
       Some(Mark::User),
     );
@@ -867,7 +851,7 @@ mod tests {
   #[test]
   fn the_band_of_a_stuck_step_says_why_it_is_stuck() {
     let text = "Saga: stopped at step 2 of 3, for the agent\nstop: stuck: which key wins\nprompt: Show it\n\nnext: tell the user why it is stuck\n";
-    let rows = band(parse::parse_current(text).as_ref(), &[], Some(Mark::Review));
+    let rows = band(crate::shorthand::current(text).as_ref(), &[], Some(Mark::Review));
 
     let expected = [("stuck", "which key wins"), ("next", "tell the user why it is stuck")];
     assert_eq!(rows, expected.map(|(label, value)| (String::from(label), String::from(value))));
@@ -888,7 +872,7 @@ mod tests {
   fn the_band_of_a_step_whose_when_runs_says_what_is_asked() {
     let text = "Saga: running step 2 of 3\nrunning: when\nprompt: Run it\ncheck: command true must pass\nnext: stop\n";
 
-    let rows = band(parse::parse_current(text).as_ref(), &[], Some(Mark::Check));
+    let rows = band(crate::shorthand::current(text).as_ref(), &[], Some(Mark::Check));
 
     assert_eq!(rows[0].1, "asking whether the step is needed");
   }

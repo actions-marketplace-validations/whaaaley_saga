@@ -1,10 +1,9 @@
-use crate::features;
-use crate::format::include::folder_of;
+use crate::config::{self, Hook};
 use crate::format::saga::{Check, Saga};
-use crate::gates::check::{Launched, OUTPUT_GRACE, Printed};
+use crate::gates::check::{OUTPUT_GRACE, Printed};
 use crate::gates::findings::last_words;
 use crate::gates::outcome::Answer;
-use crate::gates::{after, check, keys, review, router};
+use crate::gates::{check, keys, review, router};
 use crate::output::wording::{self, Sent};
 use crate::progression::machine;
 use crate::progression::types::{Attempt, Gate, State};
@@ -13,21 +12,16 @@ use crate::state::agents::Log;
 use crate::state::{runners, store};
 use anyhow::Context;
 use lib::process;
-use std::path::Path;
-use std::process::{ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
-
-pub(crate) fn builder_of(path: &Path, read: &std::io::Result<String>) -> anyhow::Result<review::Hook> {
-  review::hook_of(path, read, crate::config::WRITE)?.ok_or_else(|| anyhow::anyhow!("no write hook set: add saga.hooks.write to {}", path.display()))
-}
 
 /// What the builder of the step under way is sent.
 pub(crate) fn brief(saga: &Saga, state: &State) -> anyhow::Result<Sent> {
   let at = state.at(saga);
   let chapter = &saga.chapter[at];
   let working = state.fixing().map_or(chapter, |index| &chapter.steps[index]);
-  let wording = wording::load()?.builder(working.texts.builder_brief.as_ref())?;
+  let wording = wording::load()?.builder()?;
   let entry = saga.entries.iter().find(|entry| entry.first <= at && at < entry.first + entry.count);
   let open = state.findings().iter().enumerate().filter(|(_, finding)| state.fixing().is_some() && !finding.answered);
   let findings: Vec<String> = open.map(|(index, finding)| format!("{}. {}", index + 1, finding.text)).collect();
@@ -53,7 +47,7 @@ fn last_shown(why: &str, shown_lines: Count) -> String {
 }
 
 pub(crate) struct Prepared {
-  builder: review::Hook,
+  builder: Hook,
   brief: Sent,
   step: usize,
   counted: Option<(String, usize, usize)>,
@@ -61,14 +55,12 @@ pub(crate) struct Prepared {
 }
 
 pub(crate) fn prepare(saga: &Saga, state: &State) -> anyhow::Result<Option<Prepared>> {
-  let building = features::enabled(features::BUILDER)?;
   let chapter = &saga.chapter[state.at(saga)];
   let working = state.fixing().map_or(chapter, |index| &chapter.steps[index]);
-  if !building || !matches!(working.check, Check::Build { .. }) {
+  if !matches!(working.check, Check::Build { .. }) {
     return Ok(None);
   }
-  let (path, read) = crate::config::load();
-  let builder = builder_of(&path, &read)?;
+  let Some(builder) = config::load()?.hook("write") else { return Ok(None) };
   let brief = brief(saga, state)?;
   let prepared = Prepared {
     builder,
@@ -80,19 +72,15 @@ pub(crate) fn prepare(saga: &Saga, state: &State) -> anyhow::Result<Option<Prepa
   Ok(Some(prepared))
 }
 
-pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launched: Launched, (check, rules): (&Check, &Rules)) -> anyhow::Result<Answer> {
-  if let Some(cwd) = folder_of(check).filter(|cwd| !std::path::Path::new(cwd).is_dir()) {
-    check::discard(launched);
-    return Ok(Answer::Reject(format!("working folder {} does not exist", cwd)));
-  }
+pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launched: Child, (run, rules): (&str, &Rules)) -> anyhow::Result<Answer> {
   let hash = keys::hash_key(id);
-  let pid = launched.pid();
+  let pid = launched.id();
   let log = Log::begin(name, "builder", prepared.step, &prepared.title, None, prepared.counted.clone(), false).named(prepared.builder.name);
   let moved = format!("step {} changed while the builder ran", prepared.step);
-  let answer = match run_builder((&prepared.builder.command, &prepared.brief), name, &hash, &log, rules.build_limit) {
+  let answer = match run_builder((&prepared.builder.command, &prepared.brief), name, &hash, &log, rules.agent_limit) {
     Ok(Built::Exited { failed }) => {
       let guard = store::lock()?;
-      let checking = store::read_state(name).ok().and_then(|now| machine::with_phase(now, &hash, Gate::Check, pid.and_then(process::identity)));
+      let checking = store::read_state(name).ok().and_then(|now| machine::with_phase(now, &hash, Gate::Check, process::identity(pid)));
       let Some(checking) = checking else {
         drop(guard);
         check::discard(launched);
@@ -101,7 +89,7 @@ pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launche
       };
       store::write_state(name, &checking)?;
       drop(guard);
-      match (check::run_runner(launched, check, &log, rules), failed) {
+      match (check::run_runner(launched, run, &log, rules), failed) {
         (Answer::Reject(why), Some(said)) => Answer::Reject(format!("the builder failed: {}\n{}", said, why)),
         (answer, _) => answer,
       }
@@ -141,24 +129,12 @@ fn built(exit: Option<Option<ExitStatus>>, printed: &str, errors: &str) -> Built
   }
 }
 
-/// The project's lock once no hook of an agent before runs, since one may have begun after the last look.
-fn lock_without_hook() -> anyhow::Result<std::fs::File> {
-  loop {
-    let guard = store::lock()?;
-    if !after::runs() {
-      return Ok(guard);
-    }
-    drop(guard);
-    after::wait();
-  }
-}
-
 fn run_builder((builder, brief): (&str, &Sent), name: &str, hash: &str, log: &Log, limit: Limit) -> anyhow::Result<Built> {
   let folder = std::env::current_dir().map_err(anyhow::Error::from)?.join(".saga/build").join(name);
   std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
   let build_dir = format!("{}/", folder.display());
   let expanded = crate::gates::placeholders::expand(builder, "build_dir", std::path::Path::new(&build_dir));
-  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_BUILD_DIR", std::ffi::OsStr::new(&build_dir))], None);
+  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_BUILD_DIR", std::ffi::OsStr::new(&build_dir))]);
   command.stdout(Stdio::piped()).stderr(Stdio::piped());
   let mut child = command.spawn().with_context(|| format!("could not start the builder `{}`", builder))?;
   let (printed, errors) = (Printed::default(), Printed::default());
@@ -166,11 +142,8 @@ fn run_builder((builder, brief): (&str, &Sent), name: &str, hash: &str, log: &Lo
   let error_output = child.stderr.take().map(|err| log.follow_errors(err, Some(Arc::clone(&errors))));
   let readers: Vec<_> = output.into_iter().chain(error_output).collect();
   let identity = process::identity(child.id());
-  let guard = lock_without_hook()?;
-  let start = |attempt: &mut Attempt| {
-    attempt.runner = identity.clone();
-    attempt.wrote = true;
-  };
+  let guard = store::lock()?;
+  let start = |attempt: &mut Attempt| attempt.runner = identity.clone();
   let named = store::read_state(name).ok().and_then(|state| machine::with_attempt(state, hash, start));
   let Some(named) = named else {
     process::stop_group(child.id());

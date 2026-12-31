@@ -1,6 +1,6 @@
 use crate::format::saga::Saga;
-use crate::progression::progress;
 use crate::progression::types::{Point, State};
+use crate::progression::{machine, progress};
 
 /// The labeled chapter of this entry, up to the next label: its number, its last step's and its label.
 fn chapter(saga: &Saga, id: &str) -> Option<(usize, usize, String)> {
@@ -20,7 +20,6 @@ pub(crate) fn standing(saga: &Saga, point: &Point) -> Option<Point> {
       chapter,
       step,
       label,
-      by_user: point.by_user,
     })
   })
 }
@@ -46,12 +45,7 @@ pub(crate) fn looked_at(saga: &Saga, mut state: State) -> (State, Vec<String>) {
   }
   let reached = now.unwrap_or(set);
   events.push(format!("Pause point reached after chapter {}, step {}: {}", reached.chapter, reached.step, reached.label));
-  if !state.complete() {
-    match reached.by_user {
-      true => state.held = state.held.or_else(|| Some(lib::process::now_millis())),
-      false => state.paused = true,
-    }
-  }
+  let state = if state.complete() { state } else { machine::paused(state) };
   (state, events)
 }
 
@@ -60,27 +54,18 @@ pub(crate) fn reached(before: &State, after: &State) -> bool {
   before.point.is_some() && after.point.is_none()
 }
 
-const NOT_YOURS: &str = "the user set the pause point; only they change it, in the window";
-
-fn changeable(state: &State, by_user: bool) -> anyhow::Result<()> {
-  anyhow::ensure!(by_user || !state.point.as_ref().is_some_and(|point| point.by_user), NOT_YOURS);
-  Ok(())
-}
-
-pub(crate) fn taken_away(state: State, by_user: bool) -> anyhow::Result<(State, Option<String>)> {
-  changeable(&state, by_user)?;
+pub(crate) fn taken_away(state: State) -> (State, Option<String>) {
   let event = state.point.is_some().then(|| String::from("Pause point taken away"));
-  Ok((State { point: None, ..state }, event))
+  (State { point: None, ..state }, event)
 }
 
 /// Sets or moves the point behind the chapter with this number.
-pub(crate) fn set(name: &str, saga: &Saga, state: State, written: &str, by_user: bool) -> anyhow::Result<(State, Point, Option<String>)> {
-  changeable(&state, by_user)?;
+pub(crate) fn set(name: &str, saga: &Saga, state: State, written: &str) -> anyhow::Result<(State, Point, Option<String>)> {
   let labeled: Vec<&str> = saga.entries.iter().filter(|entry| entry.group.is_some()).map(|entry| entry.id.as_str()).collect();
   let number = written.parse::<usize>().ok().filter(|number| (1..=labeled.len()).contains(number));
   let number = number.ok_or_else(|| anyhow::anyhow!("{} holds no chapter {}", name, written))?;
   let through = labeled[..number].iter().map(|id| String::from(*id)).collect();
-  let wanted = Point { through, by_user, ..Point::default() };
+  let wanted = Point { through, ..Point::default() };
   let point = standing(saga, &wanted).ok_or_else(|| anyhow::anyhow!("{} holds no chapter {}", name, written))?;
   let own = saga.entries.iter().skip_while(|entry| Some(&entry.id) != point.through.last()).take_while(|entry| entry.first < point.step);
   anyhow::ensure!(!own.map(|entry| &entry.id).all(|id| progress::is_worked_past(&state, id)), "chapter {} of {} has passed", number, name);

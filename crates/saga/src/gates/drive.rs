@@ -1,4 +1,3 @@
-use crate::features;
 use crate::format::saga::{Check, Saga};
 use crate::gates::review::Reviewed;
 use crate::progression::machine::{self, Decision, Ready, Stop};
@@ -18,16 +17,13 @@ pub(crate) trait Gates {
   type Guard;
   fn lock(&self) -> anyhow::Result<Self::Guard>;
   fn load(&self, name: &str) -> anyhow::Result<(Saga, State)>;
-  /// Whether the last load itself paused the saga, by an edit it took.
-  fn just_paused(&self) -> bool;
   fn wait(&self, guard: Self::Guard, name: &str);
   fn check(&self, guard: Self::Guard, name: &str, saga: &Saga, state: State, manner: Manner) -> anyhow::Result<(String, Option<usize>)>;
   fn review(&self, guard: Self::Guard, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed>;
   fn write(&self, guard: Self::Guard, name: &str, state: State, events: Vec<String>) -> anyhow::Result<()>;
   fn note(&self, events: Vec<String>);
-  /// Whether the hook after an agent's run is still running in this project.
-  fn hooked(&self) -> bool;
-  fn wait_for_hook(&self);
+  /// Whether no file changed since the review rejected.
+  fn unchanged(&self, name: &str, state: &State) -> bool;
   /// Refuses where nobody reads what this drive prints, so findings nobody has read don't count as shown.
   fn shows(&self, name: &str) -> anyhow::Result<()>;
 }
@@ -59,17 +55,6 @@ impl<'a, G: Gates> Live<'a, G> {
     self.decided.take().ok_or_else(|| anyhow::Error::msg("the run acted without deciding"))
   }
 
-  /// Waits, without the lock, for the hook of the agent before, and answers whether it did, since the saga may have changed meanwhile.
-  fn waited(&mut self) -> bool {
-    let next = self.decided.as_ref().is_some_and(|(_, saga, state)| !state.unshown && starts_agent(saga, state));
-    if !next || !self.gates.hooked() {
-      return false;
-    }
-    self.decided = None;
-    self.gates.wait_for_hook();
-    true
-  }
-
   fn review(&mut self, (guard, saga, state): (G::Guard, Saga, State)) -> anyhow::Result<Acted> {
     let at = state.at(&saga);
     let rounds = state.rejected() + 1;
@@ -98,16 +83,16 @@ impl<'a, G: Gates> Live<'a, G> {
   }
 }
 
-fn starts_agent(saga: &Saga, state: &State) -> bool {
-  if machine::pending(saga, state).is_some() {
-    return false;
-  }
-  let chapter = &saga.chapter[state.at(saga)];
-  match state.fixing().map_or(&chapter.check, |index| &chapter.steps[index].check) {
-    Check::Verdict { .. } => true,
-    Check::Build { .. } => features::enabled(features::BUILDER).unwrap_or(false),
-    _ => false,
-  }
+const UNCHANGED: &str = "no file here has changed since the review rejected, so it isn't asked again";
+
+fn reviews(saga: &Saga, state: &State) -> bool {
+  state.fixing().is_none() && machine::pending(saga, state).is_none() && matches!(saga.chapter[state.at(saga)].check, Check::Verdict { .. })
+}
+
+/// Whether the next review judges the work again after findings on it. One that was cut off had none.
+fn judges(saga: &Saga, state: &State) -> bool {
+  let rejected = matches!(state.stopped(), Some(Stopped::Rejected { by_user: false }));
+  rejected && reviews(saga, state) && state.findings().iter().any(|finding| finding.marks.is_some())
 }
 
 fn told_lines(told: &str) -> Vec<String> {
@@ -150,9 +135,6 @@ impl<G: Gates> Driver for Live<'_, G> {
   }
 
   fn act(&mut self, ready: Ready) -> anyhow::Result<Acted> {
-    if self.waited() {
-      return Ok(Acted::default());
-    }
     let taken = self.taken()?;
     match ready {
       Ready::Check | Ready::When => self.check(taken, false),
@@ -161,17 +143,17 @@ impl<G: Gates> Driver for Live<'_, G> {
   }
 
   fn answer(&mut self) -> anyhow::Result<Option<Acted>> {
-    while self.waited() {
-      if !matches!(self.decide()?, Decision::Stop(stop) if stop.agent() && !matches!(stop, Stop::Unmet(_))) {
-        self.decided = None;
-        return Ok(None);
-      }
-    }
     let (guard, saga, state) = self.taken()?;
     if state.unshown {
       self.gates.shows(self.name)?;
       self.gates.write(guard, self.name, State { unshown: false, ..state }, Vec::new())?;
       return Ok(None);
+    }
+    if judges(&saga, &state) && self.gates.unchanged(self.name, &state) {
+      return Ok(Some(Acted {
+        told: vec![String::from(UNCHANGED)],
+        passed: Vec::new(),
+      }));
     }
     let closed = machine::closing_event(&saga, &state);
     let stuck = matches!(state.stopped(), Some(Stopped::Escalated { .. } | Stopped::Capped { .. }));
@@ -182,28 +164,21 @@ impl<G: Gates> Driver for Live<'_, G> {
       return Ok(None);
     }
     self.gates.note(closed.into_iter().collect());
-    let reviews = state.fixing().is_none() && machine::pending(&saga, &state).is_none() && matches!(saga.chapter[state.at(&saga)].check, Check::Verdict { .. });
+    let reviews = reviews(&saga, &state);
     let taken = (guard, saga, state);
     if reviews { self.review(taken).map(Some) } else { self.check(taken, true).map(Some) }
-  }
-
-  fn lift(&mut self) -> anyhow::Result<bool> {
-    if self.gates.just_paused() {
-      return Ok(false);
-    }
-    let (guard, saga, state) = self.taken()?;
-    let resumed = format!("Resumed at step {}", state.at(&saga) + 1);
-    self.gates.write(guard, self.name, machine::paused(state, false), vec![resumed])?;
-    Ok(true)
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::gates::outcome::Answer;
   use crate::progression::machine::{Event, Progression};
   use crate::progression::run::{Mode, Run, Step};
-  use std::cell::{Cell, RefCell};
+  use crate::progression::types::Finding;
+  use saga_format::finding::{Harm, Level, Marks};
+  use std::cell::RefCell;
 
   const CHECK: &str = "{ gate = \"command_succeed\", run = \"true\" }";
   const REVIEW: &str = "{ gate = \"agent_review\" }";
@@ -220,14 +195,12 @@ mod tests {
   }
 
   struct Fake {
+    unchanged: bool,
     check: &'static str,
     state: RefCell<State>,
     next: RefCell<usize>,
     log: RefCell<Vec<String>>,
     passes: bool,
-    just_paused: bool,
-    hooks: Cell<usize>,
-    changes: bool,
   }
 
   fn begun(check: &str) -> State {
@@ -237,14 +210,12 @@ mod tests {
   impl Fake {
     fn new(check: &'static str, passes: bool) -> Fake {
       Fake {
+        unchanged: false,
         check,
         state: RefCell::new(begun(check)),
         next: RefCell::new(0),
         log: RefCell::new(Vec::new()),
         passes,
-        just_paused: false,
-        hooks: Cell::new(0),
-        changes: false,
       }
     }
 
@@ -264,9 +235,6 @@ mod tests {
   impl Gates for Fake {
     type Guard = usize;
 
-    fn just_paused(&self) -> bool {
-      self.just_paused
-    }
     fn lock(&self) -> anyhow::Result<usize> {
       let guard = *self.next.borrow() + 1;
       *self.next.borrow_mut() = guard;
@@ -303,20 +271,32 @@ mod tests {
     fn note(&self, events: Vec<String>) {
       self.log.borrow_mut().extend(events);
     }
-    fn hooked(&self) -> bool {
-      self.hooks.get() > 0
+    fn unchanged(&self, _: &str, _: &State) -> bool {
+      self.unchanged
     }
-    fn wait_for_hook(&self) {
-      self.hooks.set(self.hooks.get() - 1);
-      self.log.borrow_mut().push(String::from("wait for the hook"));
-      if self.hooks.get() == 0 && self.changes {
-        *self.state.borrow_mut() = begun(self.check);
-      }
-    }
+
     fn shows(&self, name: &str) -> anyhow::Result<()> {
       anyhow::ensure!(self.passes, "nobody reads {}", name);
       Ok(())
     }
+  }
+
+  #[test]
+  fn a_rejected_review_starts_again_only_once_a_file_has_changed() {
+    let steps = |unchanged: bool| {
+      let fake = Fake { unchanged, ..Fake::new(REVIEW, true) };
+      let answer = Answer::Found(vec![Finding {
+        marks: Some(Marks { harm: Harm::High, level: Level::Certain }),
+        ..Finding::said(String::from("a.rs:1 is wrong"))
+      }]);
+      let rejected = Progression::new(&read(REVIEW), begun(REVIEW)).apply(Event::Reviewed { answer, cap: 5 }).unwrap().state;
+      *fake.state.borrow_mut() = rejected;
+      let mut live = Live::new(&fake, "drive");
+      let steps: Vec<Step> = Run::new(&mut live, Mode::Named).collect::<anyhow::Result<_>>().unwrap();
+      (steps[0] == Step::Told(String::from(UNCHANGED)), fake.log.borrow().iter().any(|line| line.contains("review")))
+    };
+
+    assert_eq!((steps(true), steps(false)), ((true, false), (false, true)));
   }
 
   #[test]
@@ -379,59 +359,6 @@ mod tests {
   }
 
   #[test]
-  fn a_review_waits_for_the_hook_without_the_lock_and_decides_anew() {
-    let fake = Fake::new(REVIEW, true);
-    fake.hooks.set(1);
-    let mut live = Live::new(&fake, "drive");
-    live.decide().unwrap();
-
-    assert_eq!(live.act(Ready::Review).unwrap(), Acted::default());
-    assert!(live.decided.is_none());
-    live.decide().unwrap();
-    live.act(Ready::Review).unwrap();
-
-    assert_eq!(*fake.log.borrow(), ["lock 1", "wait for the hook", "lock 2", "review 2 0 open"]);
-  }
-
-  #[test]
-  fn a_check_waits_for_no_hook() {
-    let fake = Fake::new(CHECK, true);
-    fake.hooks.set(1);
-    let mut live = Live::new(&fake, "drive");
-    live.decide().unwrap();
-
-    live.act(Ready::Check).unwrap();
-
-    assert_eq!(*fake.log.borrow(), ["lock 1", "check 1 false false"]);
-  }
-
-  #[test]
-  fn an_answer_waits_for_every_hook_and_still_counts_as_the_answer() {
-    let fake = Fake::rejected(REVIEW);
-    fake.hooks.set(2);
-    let mut live = Live::new(&fake, "drive");
-    live.decide().unwrap();
-
-    assert!(live.answer().unwrap().is_some());
-
-    let log = ["lock 1", "wait for the hook", "lock 2", "wait for the hook", "lock 3", "Findings answered on step 1", "review 3 0 open"];
-    assert_eq!(*fake.log.borrow(), log);
-  }
-
-  #[test]
-  fn an_answer_to_a_stop_that_is_gone_after_the_hook_starts_nothing_by_itself() {
-    let fake = Fake { changes: true, ..Fake::rejected(REVIEW) };
-    fake.hooks.set(1);
-    let mut live = Live::new(&fake, "drive");
-    live.decide().unwrap();
-
-    assert_eq!(live.answer().unwrap(), None);
-
-    assert!(live.decided.is_none());
-    assert_eq!(*fake.log.borrow(), ["lock 1", "wait for the hook", "lock 2"]);
-  }
-
-  #[test]
   fn answering_a_check_runs_it_as_an_answer() {
     let fake = Fake::rejected(CHECK);
     let mut live = Live::new(&fake, "drive");
@@ -451,32 +378,6 @@ mod tests {
 
     assert_eq!(steps, [Step::Stopped(Stop::Asks)]);
     assert_eq!(*fake.log.borrow(), ["lock 1", "write 1 [\"Findings answered on step 1\", \"Step 1 waits for the user: sign-off: Write a\"]", "lock 2"]);
-  }
-
-  #[test]
-  fn a_pause_the_load_itself_made_stays() {
-    let fake = Fake { just_paused: true, ..Fake::new(CHECK, true) };
-    *fake.state.borrow_mut() = machine::paused(begun(CHECK), true);
-
-    let mut live = Live::new(&fake, "drive");
-    let steps: Vec<Step> = Run::new(&mut live, Mode::Named).collect::<anyhow::Result<_>>().unwrap();
-
-    assert_eq!(steps, [Step::Stopped(Stop::Paused)]);
-    assert!(live.decided.is_some());
-    assert!(fake.state.borrow().paused);
-  }
-
-  #[test]
-  fn lifting_a_pause_writes_the_state_without_it() {
-    let fake = Fake::new(CHECK, true);
-    *fake.state.borrow_mut() = machine::paused(begun(CHECK), true);
-    let mut live = Live::new(&fake, "drive");
-
-    assert_eq!(live.decide().unwrap(), Decision::Stop(Stop::Paused));
-    assert!(live.lift().unwrap());
-
-    assert!(!fake.state.borrow().paused);
-    assert_eq!(fake.log.borrow()[1], "write 1 [\"Resumed at step 1\"]");
   }
 
   #[test]
@@ -515,7 +416,7 @@ mod tests {
     const TWO: &str = "{ gate = \"agent_review\" }\n\n[[step]]\nid = \"b\"\nprompt = \"Review b\"\ncheck = { gate = \"agent_review\" }";
     let rejected = || {
       let event = Event::Reviewed {
-        answer: crate::gates::outcome::Answer::Reject(String::from("1. boom")),
+        answer: crate::gates::outcome::Answer::Reject(String::from("boom")),
         cap: 5,
       };
       Progression::new(&read(TWO), begun(TWO)).apply(event).unwrap().state

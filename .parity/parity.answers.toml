@@ -111,7 +111,7 @@ verdict = "project"
 behavior = "Cargo's build output would show up in every git status."
 [files."AGENTS.md"]
 
-[[files."AGENTS.md".2a674ce11439]]
+[[files."AGENTS.md".7b7a9a0071cc]]
 why = "agents need an index of which docs file states each rule, which the introduction in saga's README is not"
 verdict = "project"
 behavior = "aligning would leave an agent to guess which of the docs files states a rule before changing it"
@@ -370,6 +370,12 @@ behavior = "aligning would drop a tool the window's work uses"
 why = "saga-window is a GUI the Go tools do not have; this script builds, captures or previews it"
 verdict = "project"
 behavior = "aligning would drop a tool the window's work uses"
+[files."scripts/dev/settings"]
+
+[[files."scripts/dev/settings".file]]
+why = "it compares the table of settings in docs/config.md with the settings in saga's code, and the others have no such table"
+verdict = "project"
+behavior = "aligning would let saga's table name a setting that is gone"
 [files."scripts/dev/sounds"]
 
 [[files."scripts/dev/sounds".file]]

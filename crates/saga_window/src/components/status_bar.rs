@@ -16,7 +16,6 @@ const SIDE: f32 = 4.;
 pub struct StatusBarInput<'a> {
   pub glance: Option<String>,
   pub event: Option<&'a (u64, String)>,
-  pub note: Option<&'a str>,
   pub raw: bool,
   pub issues: Option<SidebarToggle>,
   pub run_log: Option<SidebarToggle>,
@@ -48,15 +47,7 @@ fn told(event: &str) -> String {
 }
 
 pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
-  let StatusBarInput {
-    glance,
-    event,
-    note,
-    raw,
-    issues,
-    run_log,
-    round,
-  } = input;
+  let StatusBarInput { glance, event, raw, issues, run_log, round } = input;
   let issues = issues.map(|toggle| sidebar_button("issues-toggle", (ISSUES_OPEN_PATH, ISSUES_PATH), toggle));
   let run_log = run_log.map(|toggle| sidebar_button("sidebar-toggle", (SIDEBAR_OPEN_PATH, SIDEBAR_PATH), toggle));
   let bar = div()
@@ -75,15 +66,12 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
     .border_t_1()
     .border_color(rgb(LINE))
     .children(issues);
-  let glance = glance.filter(|_| note.is_none()).map(|text| {
+  let glance = glance.map(|text| {
     let drawn = format!("status-glance {text}");
     div().debug_selector(move || drawn).flex_none().pr_2().text_color(rgb(MUTED)).child(text)
   });
   let said = div().debug_selector(|| String::from("status-words")).flex_1().min_w_0().overflow_hidden().flex().items_center().gap_2().children(glance);
-  let said = if let Some(note) = note {
-    let shown = fade::trailing(String::from(note), Fill { background: band_shade(), hovered: None }).text_color(rgb(MUTED));
-    said.child(shown.debug_selector(|| String::from("status-note")))
-  } else if let Some((at, event)) = event {
+  let said = if let Some((at, event)) = event {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or_default();
     let event = fade::trailing(told(event), Fill { background: band_shade(), hovered: None });
     let ago = div().flex_none().text_color(rgb(MUTED)).child(parse::ago(now.saturating_sub(*at) / 1000));
@@ -111,7 +99,7 @@ pub fn status_bar(input: StatusBarInput, on_raw: impl Fn(&ClickEvent, &mut Windo
 mod tests {
   use super::*;
 
-  struct Bar(Option<&'static str>);
+  struct Bar;
 
   struct Narrow(f32);
 
@@ -122,7 +110,6 @@ mod tests {
         round: [px(0.); 2],
         glance: Some(String::from("Quiet for 3h")),
         event: Some(&event),
-        note: self.0,
         raw: false,
         issues: None,
         run_log: None,
@@ -145,7 +132,6 @@ mod tests {
         round: [px(0.); 2],
         glance: Some(String::from("Its agent works, 12m ago")),
         event: Some(&event),
-        note: None,
         raw: false,
         issues: toggle(),
         run_log: toggle(),
@@ -154,33 +140,12 @@ mod tests {
     }
   }
 
-  fn drawn(note: Option<&'static str>, cx: &mut gpui::TestAppContext) -> Option<gpui::Bounds<gpui::Pixels>> {
-    let (_, cx) = cx.add_window_view(move |_, _| Bar(note));
+  #[gpui::test]
+  fn the_bar_says_who_works_on_the_saga(cx: &mut gpui::TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| Bar);
     cx.run_until_parked();
-    cx.debug_bounds("status-note")
-  }
 
-  #[gpui::test]
-  fn a_preview_s_note_takes_the_place_of_the_last_event(cx: &mut gpui::TestAppContext) {
-    let note = drawn(Some("preview: nothing is started; edit sagas/export.toml and this tab rereads"), cx).expect("the note");
-
-    assert!(note.size.width > px(0.), "{:?}", note);
-  }
-
-  #[gpui::test]
-  fn a_started_saga_s_bar_says_who_works_on_it_and_a_preview_s_does_not(cx: &mut gpui::TestAppContext) {
-    let glances = [None, Some("preview")].map(|note| {
-      let (_, cx) = cx.add_window_view(move |_, _| Bar(note));
-      cx.run_until_parked();
-      cx.debug_bounds("status-glance Quiet for 3h").is_some()
-    });
-
-    assert_eq!(glances, [true, false]);
-  }
-
-  #[gpui::test]
-  fn a_started_saga_s_bar_has_no_note(cx: &mut gpui::TestAppContext) {
-    assert_eq!(drawn(None, cx), None);
+    assert!(cx.debug_bounds("status-glance Quiet for 3h").is_some());
   }
 
   #[test]

@@ -27,7 +27,6 @@ pub(crate) const HOVERED: u32 = mix(LINE, 30);
 pub(crate) const LIT: u32 = 0x262a2f;
 pub(crate) const GRIP: u32 = 0x525c64;
 pub(crate) const GRIP_LIT: u32 = 0x727d86;
-pub(crate) const RULE: u32 = mix(MUTED, 45);
 
 pub(crate) const BLUE: u32 = 0x0ea5e9;
 

@@ -30,6 +30,7 @@ mod parse;
 mod picture;
 mod preview;
 mod screens;
+mod shorthand;
 mod sidebar;
 mod sign_off;
 mod sign_off_facts;
@@ -42,7 +43,6 @@ mod system;
 mod tabs;
 mod title_bar;
 mod toasts;
-mod unstarted;
 mod watch;
 #[cfg(windows)]
 mod wsl;
@@ -148,7 +148,7 @@ fn main() {
             cx.background_executor().timer(BUILD_POLL).await;
             let stepped = this.update(cx, |preview: &mut Preview, _| {
               if let Some((inode, executable, shown)) = preview.newer_build() {
-                eprintln!("{}", sign_off::restart(&executable, false, None, &[shown], &mut || {}));
+                eprintln!("{}", sign_off::restart(&executable, &[shown], &mut || {}));
                 preview.keep_running(inode);
               }
             });

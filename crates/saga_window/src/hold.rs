@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum Hold {
-  Stop(Option<String>),
-  Stopping(String),
+  Pause(Option<String>),
+  Pausing(String),
   Resume,
   Again(u64),
 }
@@ -15,14 +15,14 @@ pub(crate) fn offered(view: Option<&View>) -> Option<Hold> {
   let Some(View::Saga { current: Some(current), state, .. }) = view else { return None };
   match state {
     Lifecycle::Complete | Lifecycle::User => None,
-    Lifecycle::Paused | Lifecycle::Held => Some(Hold::Resume),
-    Lifecycle::Agent => Some(Hold::Stop(None)),
+    Lifecycle::Paused => Some(Hold::Resume),
+    Lifecycle::Agent => Some(Hold::Pause(None)),
     Lifecycle::Running => {
       let running = current.running.as_deref().unwrap_or_default();
       let gate = ["check", "review", "build"].into_iter().find(|gate| running.split(' ').next() == Some(gate)).map(String::from);
       Some(match gate {
-        Some(gate) if running.contains("(stops after it") => Hold::Stopping(gate),
-        gate => Hold::Stop(gate),
+        Some(gate) if running.contains("(pauses after it)") => Hold::Pausing(gate),
+        gate => Hold::Pause(gate),
       })
     }
   }
@@ -31,25 +31,21 @@ pub(crate) fn offered(view: Option<&View>) -> Option<Hold> {
 impl Hold {
   pub(crate) fn label(&self) -> String {
     match self {
-      Hold::Stop(None) => String::from("Stop"),
-      Hold::Stop(Some(gate)) => format!("Stop after this {}", gate),
-      Hold::Stopping(gate) => format!("Stopping after this {}", gate),
+      Hold::Pause(None) => String::from("Pause"),
+      Hold::Pause(Some(gate)) => format!("Pause after this {}", gate),
+      Hold::Pausing(gate) => format!("Pausing after this {}", gate),
       Hold::Resume => String::from("Resume"),
       Hold::Again(_) => String::from("Run again"),
     }
   }
 
   pub(crate) fn command(&self, saga: &str) -> Vec<String> {
-    let run: String;
-    let words: &[&str] = match self {
-      Hold::Stop(_) => &["stop", "--hold", "--saga", saga],
-      Hold::Again(shown) => {
-        run = shown.to_string();
-        &["go", "--saga", saga, "--run", &run]
-      }
-      Hold::Stopping(_) | Hold::Resume => &["resume", "--saga", saga],
+    let word = match self {
+      Hold::Pause(_) => "pause",
+      Hold::Pausing(_) | Hold::Resume => "resume",
+      Hold::Again(_) => "go",
     };
-    words.iter().copied().map(String::from).collect()
+    [word, "--saga", saga].map(String::from).to_vec()
   }
 
   pub(crate) fn carries_on(&self) -> bool {
@@ -59,7 +55,7 @@ impl Hold {
 
 /// Starts a loop's failed step anew and answers why saga refused, if it did. It returns once what it started has ended, which can take hours.
 pub(crate) fn again(sagas: &[PathBuf], project: &Path, saga: &str, run: u64) -> Option<String> {
-  let ran = parse::run_unheard(sagas, project, &Hold::Again(run).command(saga));
+  let ran = parse::go_on(sagas, project, saga, run);
   let stopped = matches!(&ran, Run::Exited { stderr, .. } if stderr.trim().is_empty());
   sign_off::button_failure(&ran).filter(|_| !stopped)
 }
@@ -84,19 +80,18 @@ mod tests {
   }
 
   #[test]
-  fn a_going_saga_offers_a_stop_that_says_what_finishes_first() {
+  fn a_going_saga_offers_a_pause_that_says_what_finishes_first() {
     let agent = "stopped at step 2 of 3, for the agent\nstop: check failed: exit status: 1, expected 0";
-    assert_eq!(says(agent).as_deref(), Some("Stop"));
-    assert_eq!(says("running step 2 of 3").as_deref(), Some("Stop"));
+    assert_eq!(says(agent).as_deref(), Some("Pause"));
+    assert_eq!(says("running step 2 of 3").as_deref(), Some("Pause"));
     for gate in ["check", "review", "build"] {
-      assert_eq!(says(&format!("running step 2 of 3\nrunning: {gate}")), Some(format!("Stop after this {gate}")));
-      assert_eq!(says(&format!("running step 2 of 3\nrunning: {gate} (stops after it, by the user)")), Some(format!("Stopping after this {gate}")));
+      assert_eq!(says(&format!("running step 2 of 3\nrunning: {gate}")), Some(format!("Pause after this {gate}")));
+      assert_eq!(says(&format!("running step 2 of 3\nrunning: {gate} (pauses after it)")), Some(format!("Pausing after this {gate}")));
     }
   }
 
   #[test]
-  fn a_stopped_or_paused_saga_offers_resume_and_one_that_waits_for_the_user_nothing() {
-    assert_eq!(shown("stopped by the user at step 2 of 3"), Some(Hold::Resume));
+  fn a_paused_saga_offers_resume_and_one_that_waits_for_the_user_nothing() {
     assert_eq!(shown("paused at step 2 of 3"), Some(Hold::Resume));
     assert_eq!(shown("stopped at step 2 of 3, for the user\nstop: sign-off: look at it"), None);
     assert_eq!(offered(None), None);
@@ -105,10 +100,11 @@ mod tests {
   #[test]
   fn each_press_runs_its_own_command_and_only_resume_carries_on() {
     let gate = || String::from("check");
-    assert_eq!(Hold::Stop(Some(gate())).command("plan"), ["stop", "--hold", "--saga", "plan"]);
-    assert_eq!(Hold::Stopping(gate()).command("plan"), ["resume", "--saga", "plan"]);
+    assert_eq!(Hold::Pause(Some(gate())).command("plan"), ["pause", "--saga", "plan"]);
+    assert_eq!(Hold::Pausing(gate()).command("plan"), ["resume", "--saga", "plan"]);
     assert_eq!(Hold::Resume.command("plan"), ["resume", "--saga", "plan"]);
-    assert_eq!([Hold::Stop(None), Hold::Stopping(gate()), Hold::Resume].map(|hold| hold.carries_on()), [false, false, true]);
+    assert_eq!(Hold::Again(7).command("plan"), ["go", "--saga", "plan"]);
+    assert_eq!([Hold::Pause(None), Hold::Pausing(gate()), Hold::Resume].map(|hold| hold.carries_on()), [false, false, true]);
   }
 
   #[test]

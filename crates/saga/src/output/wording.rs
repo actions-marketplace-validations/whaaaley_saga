@@ -16,7 +16,7 @@ const BUILD: &[&str] = &["step", "saga", "prompt", "chapter", "check", "failed",
 const STOP: &[&str] = &["go", "name"];
 
 /// The places each entry may name. Any other entry of `agent` is a stop's `hint` or `next`.
-const ENTRIES: [(&str, &[&str]); 15] = [
+const ENTRIES: [(&str, &[&str]); 14] = [
   ("reviewer.brief", REVIEW),
   ("reviewer.for_the_user", &[]),
   ("reviewer.no_verdict", &["brief"]),
@@ -26,7 +26,6 @@ const ENTRIES: [(&str, &[&str]); 15] = [
   ("agent.rule", STOP),
   ("agent.user_rejected.no_reason", &[]),
   ("agent.lint.file_exists", &["path"]),
-  ("agent.lint.file_sections", &["path"]),
   ("agent.lint.freshness", &["path"]),
   ("agent.lint.line_count", &[]),
   ("agent.lint.uncommitted", &["question"]),
@@ -50,18 +49,16 @@ pub(crate) enum Said {
   AsksTheUser,
   WaitsUntil,
   Paused,
-  StoppedByTheUser,
   Complete,
   Ended,
   Refused,
   Lint,
-  NotStarted,
   SetUp,
   OwnedElsewhere,
 }
 
 impl Said {
-  const ALL: [Said; 21] = [
+  const ALL: [Said; 19] = [
     Said::Running,
     Said::Ready,
     Said::CheckFailed,
@@ -75,12 +72,10 @@ impl Said {
     Said::AsksTheUser,
     Said::WaitsUntil,
     Said::Paused,
-    Said::StoppedByTheUser,
     Said::Complete,
     Said::Ended,
     Said::Refused,
     Said::Lint,
-    Said::NotStarted,
     Said::SetUp,
     Said::OwnedElsewhere,
   ];
@@ -100,12 +95,10 @@ impl Said {
       Said::AsksTheUser => "asks_the_user",
       Said::WaitsUntil => "waits_until",
       Said::Paused => "paused",
-      Said::StoppedByTheUser => "stopped_by_the_user",
       Said::Complete => "complete",
       Said::Ended => "ended",
       Said::Refused => "refused",
       Said::Lint => "lint",
-      Said::NotStarted => "not_started",
       Said::SetUp => "set_up",
       Said::OwnedElsewhere => "owned_elsewhere",
     }
@@ -222,10 +215,6 @@ impl Wording {
     Ok(())
   }
 
-  pub(crate) fn check_builder(&self, called: &str) -> anyhow::Result<()> {
-    self.check_places(called, BUILD)
-  }
-
   fn check_places(&self, called: &str, places: &[&str]) -> anyhow::Result<()> {
     let Some(unknown) = self.unknown(places) else { return Ok(()) };
     let known = if places.is_empty() { String::from("nothing") } else { places.join(", ") };
@@ -234,11 +223,6 @@ impl Wording {
 }
 
 impl Sent {
-  /// The record a hook after an agent's run reads: facts in fixed keys, and no words.
-  pub(crate) fn record(line: &crate::gates::after::Line) -> anyhow::Result<Sent> {
-    Ok(Sent(serde_json::to_string(line)?))
-  }
-
   pub(crate) fn as_str(&self) -> &str {
     &self.0
   }
@@ -330,9 +314,8 @@ impl Prompts {
     Ok(Wording(String::from(text)))
   }
 
-  /// The step's own brief replaces the one of this file whole.
-  pub(crate) fn reviewer(&self, own: Option<&Wording>) -> anyhow::Result<Reviewer> {
-    let brief = own.cloned().map_or_else(|| self.entry("reviewer.brief"), Ok)?;
+  pub(crate) fn reviewer(&self) -> anyhow::Result<Reviewer> {
+    let brief = self.entry("reviewer.brief")?;
     brief.check_reviewer(&format!("{}: reviewer.brief", self.path.display()))?;
     Ok(Reviewer {
       brief,
@@ -343,8 +326,8 @@ impl Prompts {
     })
   }
 
-  pub(crate) fn builder(&self, own: Option<&Wording>) -> anyhow::Result<Wording> {
-    own.cloned().map_or_else(|| self.entry("builder.brief"), Ok)
+  pub(crate) fn builder(&self) -> anyhow::Result<Wording> {
+    self.entry("builder.brief")
   }
 
   pub(crate) fn reminder(&self) -> anyhow::Result<Wording> {

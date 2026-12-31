@@ -1,4 +1,3 @@
-use crate::output::wording::Wording;
 use serde::Deserialize;
 
 pub(crate) const INCLUDE_DEPTH: usize = 64;
@@ -9,19 +8,8 @@ pub(crate) struct SagaFile {
   pub(crate) version: Option<i64>,
   pub(crate) name: String,
   pub(crate) runs: Option<String>,
-  #[serde(flatten)]
-  pub(crate) texts: Texts,
   #[serde(rename = "step")]
   pub(crate) chapter: Vec<ChapterEntry>,
-}
-
-#[derive(Deserialize, Default, Clone)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Texts {
-  pub(crate) next: Option<Wording>,
-  pub(crate) next_dirty: Option<Wording>,
-  pub(crate) reviewer_brief: Option<Wording>,
-  pub(crate) builder_brief: Option<Wording>,
 }
 
 #[derive(Deserialize)]
@@ -30,7 +18,6 @@ pub(crate) struct ChapterEntry {
   pub(crate) id: Option<String>,
   pub(crate) label: Option<String>,
   pub(crate) kind: Option<String>,
-  pub(crate) milestone: Option<toml::Value>,
   pub(crate) prompt: Option<String>,
   pub(crate) check: Option<WrittenCheck>,
   pub(crate) saga: Option<String>,
@@ -38,8 +25,6 @@ pub(crate) struct ChapterEntry {
   pub(crate) needs: Option<Vec<String>>,
   pub(crate) when: Option<String>,
   pub(crate) not_before: Option<String>,
-  #[serde(flatten)]
-  pub(crate) texts: Texts,
 }
 
 pub(crate) struct Saga {
@@ -64,7 +49,6 @@ pub(crate) struct Chapter {
   pub(crate) user_only: bool,
   pub(crate) stand_in: bool,
   pub(crate) steps: Vec<Chapter>,
-  pub(crate) texts: Texts,
   pub(crate) whens: Vec<When>,
 }
 
@@ -104,8 +88,7 @@ pub(crate) struct Entry {
   pub(crate) first: usize,
   pub(crate) count: usize,
   pub(crate) group: Option<String>,
-  pub(crate) kind: Option<(String, String)>,
-  pub(crate) milestone: Option<String>,
+  pub(crate) kind: Option<String>,
   pub(crate) needs: Vec<String>,
   pub(crate) written: bool,
 }
@@ -113,29 +96,39 @@ pub(crate) struct Entry {
 #[derive(Deserialize)]
 #[serde(tag = "gate", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum WrittenCheck {
-  CommandSucceed { run: String, output: Option<String>, cwd: Option<String> },
-  FileExists { path: String, cwd: Option<String> },
-  FileUpdated { path: String, cwd: Option<String> },
-  FileSections { path: String, sections: Vec<String>, cwd: Option<String> },
+  CommandSucceed { run: String },
   AgentReview { answers: Option<Vec<String>> },
-  AgentBuild { run: String, output: Option<String>, cwd: Option<String> },
+  AgentBuild { run: String },
   UserReview { user_only: Option<bool> },
 }
 
 #[derive(PartialEq, Clone)]
 pub(crate) enum Check {
-  Command { run: String, output: Option<String>, cwd: Option<String> },
-  Exists { path: String, cwd: Option<String> },
-  Updated { path: String, cwd: Option<String> },
-  Sections { path: String, sections: Vec<String>, cwd: Option<String> },
-  Build { run: String, output: Option<String>, cwd: Option<String> },
+  Command { run: String },
+  Build { run: String },
   Verdict { answers: Vec<String> },
 }
 
-pub(crate) fn milestone_of(saga: &Saga, place: usize) -> Option<(usize, &str, std::ops::Range<usize>)> {
-  let start = saga.entries[..=place].iter().rposition(|entry| entry.milestone.is_some())?;
-  let number = saga.entries[..=start].iter().filter(|entry| entry.milestone.is_some()).count();
-  let next = saga.entries[start + 1..].iter().position(|entry| entry.milestone.is_some()).map_or(saga.entries.len(), |gap| start + 1 + gap);
-  let label = saga.entries[start].milestone.as_deref().unwrap_or_default();
-  Some((number, label, start..next))
+impl Check {
+  /// The command saga runs for it.
+  pub(crate) fn run(&self) -> Option<&str> {
+    match self {
+      Check::Command { run } | Check::Build { run } => Some(run),
+      Check::Verdict { .. } => None,
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn only_a_check_with_a_command_has_one_to_run() {
+    let run = String::from("true");
+
+    assert_eq!(Check::Command { run: run.clone() }.run(), Some("true"));
+    assert_eq!(Check::Build { run }.run(), Some("true"));
+    assert_eq!(Check::Verdict { answers: Vec::new() }.run(), None);
+  }
 }

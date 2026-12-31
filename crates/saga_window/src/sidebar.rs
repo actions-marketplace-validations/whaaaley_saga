@@ -1,17 +1,5 @@
 use std::collections::HashMap;
 
-pub(crate) fn turned_off(printed: &str) -> bool {
-  printed == "sidebar off\n"
-}
-
-pub(crate) fn agent_command(saga: &str, selected: Option<usize>) -> Vec<String> {
-  let mut command = vec![String::from("status"), String::from("--saga"), String::from(saga), String::from("--agent-output")];
-  if let Some(step) = selected {
-    command.extend([String::from("--step"), step.to_string()]);
-  }
-  command
-}
-
 pub(crate) fn selection_after_click(selected: Option<usize>, clicked: usize, active: Option<usize>, ran: bool) -> Option<usize> {
   if active == Some(clicked) || selected == Some(clicked) {
     return None;
@@ -96,17 +84,6 @@ pub(crate) fn unread<T>(past: &[usize], kept: &std::collections::HashMap<usize, 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::fixtures;
-
-  #[test]
-  fn a_project_with_the_sidebar_off_reads_as_turned_off() {
-    assert!(turned_off("sidebar off\n"));
-  }
-
-  #[test]
-  fn an_empty_agent_log_reads_as_on() {
-    assert!(!turned_off(""));
-  }
 
   #[test]
   fn turning_raw_mode_on_clears_every_tab_s_selected_step_so_each_shows_its_live_run() {
@@ -121,16 +98,6 @@ mod tests {
   #[test]
   fn turning_raw_mode_off_clears_no_selection() {
     assert_eq!(cleared_by_raw(&HashMap::from([("a", 4)]), false), Vec::<&str>::new());
-  }
-
-  #[test]
-  fn with_no_step_selected_the_sidebar_reads_the_run_in_progress() {
-    assert_eq!(agent_command("w", None), ["status", "--saga", "w", "--agent-output"]);
-  }
-
-  #[test]
-  fn a_selected_step_is_read_with_its_number() {
-    assert_eq!(agent_command("w", Some(5)), ["status", "--saga", "w", "--agent-output", "--step", "5"]);
   }
 
   #[test]
@@ -179,7 +146,7 @@ mod tests {
   }
 
   fn chapters(status: &str, marks: &str) -> Vec<crate::parse::ChapterLine> {
-    let shown = crate::parse::view(fixtures::exited(1, status), fixtures::exited(0, ""), fixtures::exited(1, marks));
+    let shown = crate::shorthand::view(status, "", marks);
     let crate::parse::View::Saga { status, .. } = shown else { panic!("{:?}", shown) };
     status.chapters.clone()
   }
@@ -272,28 +239,12 @@ mod tests {
     assert_eq!(key_route(open(false, false, true), false), KeyRoute::Nothing);
   }
 
-  const FILES: &str = "Saga\nchapter 1: First\n  passed  1. Write it\n  passed  2. Touch it\n  passed  3. Update it\n  passed  4. Head it\n  active  5. Commit\n";
-  const FILE_MARKS: &str = "Saga 1 command_succeed\nSaga 2 file_exists\nSaga 3 file_updated\nSaga 4 file_sections\nSaga 5 command_succeed\n";
-
   #[test]
-  fn a_file_check_keeps_no_run_so_a_click_passes_it_by() {
-    let lines = chapters(FILES, FILE_MARKS);
-
-    let ran: Vec<usize> = lines.iter().filter(|line| crate::components::chapter_row::ran(line)).map(|line| line.number).collect();
-
-    assert_eq!(ran, vec![1, 5]);
-  }
-
-  #[test]
-  fn the_step_keys_walk_past_every_file_check() {
-    assert_eq!(walked_steps(&chapters(FILES, FILE_MARKS), Some(5)), vec![1]);
-  }
-
-  #[test]
-  fn a_click_on_a_file_check_keeps_the_selection() {
-    let lines = chapters(FILES, FILE_MARKS);
+  fn a_click_on_a_step_that_was_skipped_keeps_the_selection() {
+    let steps = "Saga\nchapter 1: First\n  passed  1. Write it\n  skipped 2. Time it\n  active  3. Commit\n";
+    let lines = chapters(steps, "Saga 1 command_succeed\nSaga 2 command_succeed\nSaga 3 command_succeed\n");
     let touched = crate::components::chapter_row::ran(&lines[1]);
 
-    assert_eq!(selection_after_click(Some(1), 2, Some(5), touched), Some(1));
+    assert_eq!(selection_after_click(Some(1), 2, Some(3), touched), Some(1));
   }
 }

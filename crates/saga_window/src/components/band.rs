@@ -204,7 +204,7 @@ mod tests {
         "S: stopped at step 1 of 1, for the agent, round 2\nstop: review rejected\nprompt: Review it\ncheck: an approving unlock from its opener\n{}next: fix it\n",
         findings
       );
-      let current = parse::parse_current(&printed);
+      let current = crate::shorthand::current(&printed);
       let input = BandInput {
         current: current.as_ref(),
         chapters: &[],

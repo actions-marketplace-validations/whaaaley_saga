@@ -3,7 +3,6 @@ use crate::title_bar;
 use crate::watch::{Batch, Batches, Sets, WATCH_IDLE};
 use crate::wsl::{self, Inside, Ran, Remote, Trouble};
 use saga_format::heard::Heard;
-use saga_format::launch::Asked;
 use saga_format::watching::{Ask, Event, ask_line, event_of};
 use std::ffi::{OsStr, c_void};
 use std::fs::{File, Metadata, OpenOptions};
@@ -17,8 +16,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::{env, ptr};
 
-pub(crate) type Reply = Arc<Mutex<ChildStdin>>;
-pub(crate) type Link = Option<(Reply, Receiver<Heard>)>;
+type Asks = Arc<Mutex<ChildStdin>>;
+pub(crate) type Link = Option<(Asks, Receiver<Heard>)>;
 
 pub(crate) const PLAYER: &str = "";
 pub(crate) const PLAYER_NAME: &str = "Windows";
@@ -56,14 +55,8 @@ static TROUBLE: OnceLock<String> = OnceLock::new();
 
 struct Watch {
   child: Child,
-  asks: Reply,
+  asks: Asks,
   heard: Receiver<Heard>,
-}
-
-pub(crate) struct Shared {
-  pub(crate) socket: Option<PathBuf>,
-  pub(crate) received: Receiver<(Asked, Reply)>,
-  pub(crate) link: Link,
 }
 
 fn told(trouble: &Trouble) {
@@ -140,10 +133,6 @@ pub(crate) fn entered(args: Vec<String>) -> Vec<String> {
     eprintln!("{}", refused);
     exit(2);
   });
-  if rest.iter().any(|arg| arg == "--preview") {
-    eprintln!("run saga window --preview <saga> inside WSL while this window is open");
-    exit(2);
-  }
   let entering = asked(distribution.as_deref()).and_then(|inside| moved_in(&inside).map(|_| inside));
   match entering {
     Ok(inside) => {
@@ -158,11 +147,7 @@ pub(crate) fn entered(args: Vec<String>) -> Vec<String> {
     }
     Err(trouble) => told(&trouble),
   }
-  if rest.is_empty() { vec![String::from("--all")] } else { rest }
-}
-
-pub(crate) fn here() -> Vec<PathBuf> {
-  Vec::new()
+  rest
 }
 
 pub(crate) fn shown(path: &Path) -> String {
@@ -231,32 +216,13 @@ pub(crate) fn play(player: &[String], sound: &[u8]) -> io::Result<ExitStatus> {
   if played == 0 { Err(io::Error::other("Windows cannot play the sound")) } else { Ok(ExitStatus::from_raw(0)) }
 }
 
-pub(crate) fn answer(replies: Vec<Reply>) {
-  for asks in replies {
-    let _ = ask(&asks, &[Ask::Taken]);
-  }
-}
-
-fn ask(asks: &Reply, wanted: &[Ask]) -> io::Result<()> {
+fn ask(asks: &Asks, wanted: &[Ask]) -> io::Result<()> {
   let lines: String = wanted.iter().filter_map(ask_line).flat_map(|line| [line, String::from("\n")]).collect();
   let mut asks = asks.lock().map_err(|_| ErrorKind::BrokenPipe)?;
   asks.write_all(lines.as_bytes()).and_then(|_| asks.flush())
 }
 
-fn asked_by(event: Event) -> Option<Asked> {
-  match event {
-    Event::All => Some(Asked { all: true, ..Asked::default() }),
-    Event::Sent(project) => Some(Asked { projects: vec![project], ..Asked::default() }),
-    Event::Preview { project, saga } => Some(Asked {
-      projects: vec![project.clone()],
-      preview: Some((project, saga)),
-      ..Asked::default()
-    }),
-    _ => None,
-  }
-}
-
-fn started(inside: &'static Inside, words: &[&str], requests: Sender<(Asked, Reply)>) -> Result<Watch, Trouble> {
+fn started(inside: &'static Inside, words: &[&str]) -> Result<Watch, Trouble> {
   let mut command = wsl_command();
   command
     .args(wsl::command(Some(inside), "/", words[0], &words[1..]).unwrap_or_default())
@@ -284,17 +250,12 @@ fn started(inside: &'static Inside, words: &[&str], requests: Sender<(Asked, Rep
   }
   let (tell, heard) = channel();
   let asks = Arc::new(Mutex::new(asks));
-  let reply = asks.clone();
   std::thread::spawn(move || {
     for event in lines.filter_map(|line| event_of(&line)) {
       match event {
         Event::Changed { folder, name } => drop(tell.send(Heard::Changed { folder, name })),
         Event::Lost => drop(tell.send(Heard::Overflow)),
-        other => {
-          if let Some(asked) = asked_by(other) {
-            let _ = requests.send((asked, reply.clone()));
-          }
-        }
+        Event::Ready | Event::Joined => {}
       }
     }
     let said = said.join().unwrap_or_default();
@@ -306,31 +267,17 @@ fn started(inside: &'static Inside, words: &[&str], requests: Sender<(Asked, Rep
   Ok(Watch { child, asks, heard })
 }
 
-pub(crate) fn added(_: &[PathBuf]) -> bool {
-  false
-}
-
-pub(crate) fn dated(_: &Option<PathBuf>) {}
-
-pub(crate) fn shared(_: Option<PathBuf>, all: bool, projects: &[PathBuf], _: Option<(&Path, &str)>, alone: bool) -> Shared {
-  let (requests, received) = channel();
-  let Some(inside) = INSIDE.get() else { return Shared { received, link: None, socket: None } };
-  let named: Vec<String> = if all { vec![String::from("--all")] } else { projects.iter().map(|project| wsl::linux(project)).collect() };
-  let mut words = if alone { vec!["env", "-u", "XDG_RUNTIME_DIR"] } else { Vec::new() };
-  words.extend(["saga", "watch"]);
-  words.extend(named.iter().map(String::as_str));
-  match started(inside, &words, requests) {
+pub(crate) fn shared(alone: bool) -> Link {
+  let inside = INSIDE.get()?;
+  let words: &[&str] = if alone { &["env", "-u", "XDG_RUNTIME_DIR", "saga", "watch"] } else { &["saga", "watch"] };
+  match started(inside, words) {
     Ok(Watch { child, asks, heard }) => {
       drop(child);
-      Shared {
-        received,
-        link: Some((asks, heard)),
-        socket: None,
-      }
+      Some((asks, heard))
     }
     Err(trouble) => {
       told(&trouble);
-      Shared { received, link: None, socket: None }
+      None
     }
   }
 }
@@ -349,7 +296,7 @@ pub(crate) fn start_watcher(link: Link, sets: Sets) -> Batches {
   Arc::new(Mutex::new(batches))
 }
 
-fn watched(asks: &Reply, heard: &Receiver<Heard>, sets: &Sets, sender: &Sender<Batch>) {
+fn watched(asks: &Asks, heard: &Receiver<Heard>, sets: &Sets, sender: &Sender<Batch>) {
   let mut remote = Remote::default();
   loop {
     let wanted = remote.set(sets.try_iter());

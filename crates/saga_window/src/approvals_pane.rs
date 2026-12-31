@@ -64,12 +64,13 @@ impl SagaWindow {
   pub(crate) fn read_approvals(&mut self) {
     let now = epoch_millis();
     let known = self.listing.iter().filter_map(|(tab, _)| {
+      let state = self.states.get(tab)?;
       Some(Known {
         tab,
         run: self.runs.get(tab).copied().unwrap_or_default(),
-        view: self.states.get(tab)?.view.as_ref()?,
+        view: state.view.as_ref()?,
         requests: self.others.get(&tab.project).map_or(&[], Vec::as_slice),
-        worked: self.workers.get(tab).copied(),
+        worked: state.worked,
       })
     });
     self.waiting = approvals::waiting(known, now);

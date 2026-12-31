@@ -12,7 +12,7 @@ pub enum Start {
   ReleasedWithNoInput,
 }
 
-pub fn command(run: &str, start: Start, env: &[(&str, &OsStr)], cwd: Option<&str>) -> Command {
+pub fn command(run: &str, start: Start, env: &[(&str, &OsStr)]) -> Command {
   use std::os::unix::process::CommandExt;
   let mut command = Command::new("sh");
   match start {
@@ -22,9 +22,6 @@ pub fn command(run: &str, start: Start, env: &[(&str, &OsStr)], cwd: Option<&str
   };
   command.process_group(0);
   command.envs(env.iter().copied());
-  if let Some(cwd) = cwd {
-    command.current_dir(cwd);
-  }
   command
 }
 
@@ -136,18 +133,14 @@ mod tests {
   }
 
   #[test]
-  fn a_command_started_now_runs_at_once_with_its_environment_and_folder() {
-    let folder = std::env::temp_dir();
-    let command = command("echo \"$SPAWN_SEEN\"; pwd", Start::Now, &[("SPAWN_SEEN", OsStr::new("seen"))], folder.to_str());
+  fn a_command_started_now_runs_at_once_with_its_environment() {
+    let command = command("echo \"$SPAWN_SEEN\"", Start::Now, &[("SPAWN_SEEN", OsStr::new("seen"))]);
 
-    let (code, printed) = output_of(command, None);
-
-    assert_eq!(code, Some(0));
-    assert_eq!(printed, format!("seen\n{}\n", folder.canonicalize().unwrap().display()));
+    assert_eq!(output_of(command, None), (Some(0), String::from("seen\n")));
   }
 
   fn waited(run: &str, limit: u64) -> (Waited, std::time::Duration) {
-    let mut child = command(run, Start::Now, &[], None).stdout(Stdio::null()).spawn().unwrap();
+    let mut child = command(run, Start::Now, &[]).stdout(Stdio::null()).spawn().unwrap();
     let began = std::time::Instant::now();
     let waited = wait(&mut child, std::time::Duration::from_millis(limit), std::time::Duration::from_millis(10)).unwrap();
     (waited, began.elapsed())
@@ -210,7 +203,7 @@ mod tests {
   fn a_command_past_its_limit_still_tells_what_it_used() {
     let marker = std::env::temp_dir().join(format!("spawn-worked-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
-    let mut child = command(&format!("{BUSY}; touch '{}'; sleep 30", marker.display()), Start::Now, &[], None).spawn().unwrap();
+    let mut child = command(&format!("{BUSY}; touch '{}'; sleep 30", marker.display()), Start::Now, &[]).spawn().unwrap();
     while !marker.exists() {
       std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -253,7 +246,7 @@ mod tests {
 
   #[test]
   fn a_watch_reads_exit_grace_and_deadline_without_blocking() {
-    let mut child = command("exit 0", Start::Now, &[], None).spawn().unwrap();
+    let mut child = command("exit 0", Start::Now, &[]).spawn().unwrap();
     let watch = Watch::new(crate::process::now_millis(), std::time::Duration::from_secs(60), std::time::Duration::from_millis(100));
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert!(watch.newly_exited(None, &child));
@@ -269,7 +262,7 @@ mod tests {
 
   #[test]
   fn a_watch_past_its_deadline_stops_the_command_group() {
-    let mut child = command("sleep 5", Start::Now, &[], None).spawn().unwrap();
+    let mut child = command("sleep 5", Start::Now, &[]).spawn().unwrap();
     let watch = Watch::new(0, std::time::Duration::from_millis(1), std::time::Duration::ZERO);
 
     assert!(watch.stop_if_timed_out(&child));
@@ -280,7 +273,7 @@ mod tests {
   fn an_environment_value_keeps_bytes_that_are_not_utf8() {
     use std::os::unix::ffi::OsStrExt;
     let value = OsStr::from_bytes(b"dir-\xff");
-    let mut command = command("printf %s \"$SPAWN_BYTES\"", Start::Now, &[("SPAWN_BYTES", value)], None);
+    let mut command = command("printf %s \"$SPAWN_BYTES\"", Start::Now, &[("SPAWN_BYTES", value)]);
     command.stdout(Stdio::piped());
 
     let done = command.output().unwrap();
@@ -290,7 +283,7 @@ mod tests {
 
   #[test]
   fn a_released_command_runs_only_after_go_and_reads_the_rest_of_its_input() {
-    let (code, printed) = output_of(command("cat", Start::Released, &[], None), Some("go\nbrief\n"));
+    let (code, printed) = output_of(command("cat", Start::Released, &[]), Some("go\nbrief\n"));
 
     assert_eq!(code, Some(0));
     assert_eq!(printed, "brief\n");
@@ -298,7 +291,7 @@ mod tests {
 
   #[test]
   fn a_released_command_never_released_exits_125_without_running() {
-    let (code, printed) = output_of(command("echo ran", Start::Released, &[], None), Some(""));
+    let (code, printed) = output_of(command("echo ran", Start::Released, &[]), Some(""));
 
     assert_eq!(code, Some(125));
     assert_eq!(printed, "");
@@ -306,7 +299,7 @@ mod tests {
 
   #[test]
   fn a_released_command_with_no_input_reads_nothing_after_go() {
-    let (code, printed) = output_of(command("cat; echo done", Start::ReleasedWithNoInput, &[], None), Some("go\nleft over\n"));
+    let (code, printed) = output_of(command("cat; echo done", Start::ReleasedWithNoInput, &[]), Some("go\nleft over\n"));
 
     assert_eq!(code, Some(0));
     assert_eq!(printed, "done\n");
@@ -314,7 +307,7 @@ mod tests {
 
   #[test]
   fn every_command_leads_its_own_process_group() {
-    let (code, printed) = output_of(command("ps -o pgid= -p $$; echo $$", Start::Now, &[], None), None);
+    let (code, printed) = output_of(command("ps -o pgid= -p $$; echo $$", Start::Now, &[]), None);
 
     let ids: Vec<u32> = printed.lines().map(|line| line.trim().parse().unwrap()).collect();
     assert_eq!(code, Some(0));
@@ -325,7 +318,7 @@ mod tests {
   type Streamed = (std::process::Child, Arc<Mutex<Vec<u8>>>, Vec<std::thread::JoinHandle<()>>);
 
   fn streamed(run: &str) -> Streamed {
-    let mut child = command(run, Start::Now, &[], None).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = command(run, Start::Now, &[]).stdout(Stdio::piped()).spawn().unwrap();
     let mut output = child.stdout.take().unwrap();
     let gathered = Arc::new(Mutex::new(Vec::new()));
     let into = Arc::clone(&gathered);

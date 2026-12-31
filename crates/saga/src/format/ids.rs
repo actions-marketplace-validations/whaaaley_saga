@@ -23,7 +23,7 @@ fn stamped(path: &str, text: &str, known: &[String]) -> anyhow::Result<Option<St
   let taken: Vec<String> = written.chain(known.iter().cloned()).collect();
   let mut free = (1..).map(|number: usize| format!("c{}", number)).filter(|id| !taken.contains(id));
   let mut added = false;
-  for table in tables.iter_mut().filter(|table| !table.contains_key("milestone") && !table.contains_key("id")) {
+  for table in tables.iter_mut().filter(|table| !table.contains_key("id")) {
     let Some(id) = free.next() else { break };
     table.insert("id", toml_edit::value(id));
     added = true;

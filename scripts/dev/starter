@@ -26,7 +26,7 @@ refused() {
 
 for file in "$root"/library/chapters/*.toml; do
   name=$(basename "$file" .toml)
-  printf 'version = 1\nname = "Try"\n\n[[step]]\nlabel = "Try"\nsaga = "%s"\n' "$name" > sagas/try.toml
+  printf 'version = 1\nname = "Try"\n\n[[step]]\nlabel = "Try"\nkind = "feature"\nsaga = "%s"\n' "$name" > sagas/try.toml
   said=$(cargo run --quiet --manifest-path "$root/Cargo.toml" -p saga -- lint try 2>&1) || fail "saga refuses $name: $said"
   ! grep -q '^warning: ' <<< "$said" || fail "saga warns of $name: $said"
 done
@@ -180,3 +180,5 @@ committed || fail "the commit chapter stays shut with nothing left to commit"
 echo second > file
 ! committed || fail "the commit chapter opens on work not committed yet"
 grep -q '^ M file$' "$work/said" || fail "the commit chapter does not name what is left to commit"
+
+"$root"/scripts/dev/settings

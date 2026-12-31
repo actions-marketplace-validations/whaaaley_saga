@@ -3,19 +3,19 @@ use crate::components::agent_sidebar::Prepared;
 use crate::components::tabs::TabState;
 use crate::notices;
 use crate::notices::{HeardPoll, Polled, RunKey};
-use crate::parse::{Run, View};
+use crate::parse::{Status, View};
 use crate::sign_off::{SignOff, SignOffs};
 use crate::system;
-use crate::{loops, parse, sign_off, socket, version, watch};
+use crate::{loops, parse, sign_off, socket, version};
+use saga_format::status as form;
+pub(crate) use saga_format::status::State as Lifecycle;
+use saga_format::status::Worked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub(crate) const USAGE: &str = "usage: saga-window [--all | -a] [-C <dir>]... [--tab <saga> [--show <step|chapter:k|milestone:k>]] [<project>...] | saga-window --preview <saga> | saga-window --version";
+pub(crate) const USAGE: &str = "usage: saga-window | saga-window [--tab <saga> [--show <step|chapter:k>]] <project>... | saga-window --version";
 
 pub(crate) fn projects(args: &[String]) -> Result<Vec<PathBuf>, String> {
-  if args.is_empty() {
-    return Ok(system::here());
-  }
   let mut found = Vec::new();
   for arg in args {
     let project = PathBuf::from(arg);
@@ -31,7 +31,6 @@ pub(crate) fn projects(args: &[String]) -> Result<Vec<PathBuf>, String> {
 pub(crate) enum Row {
   Step(usize),
   Chapter(usize),
-  Milestone(usize),
 }
 
 impl Row {
@@ -39,27 +38,22 @@ impl Row {
     match self {
       Row::Step(number) => number.to_string(),
       Row::Chapter(number) => format!("chapter:{}", number),
-      Row::Milestone(number) => format!("milestone:{}", number),
     }
   }
 }
 
+/// What the window opens on: every started saga, or these projects alone.
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Launch {
   pub(crate) projects: Vec<PathBuf>,
   pub(crate) tab: Option<String>,
   pub(crate) show: Option<Row>,
-  pub(crate) all: bool,
-  pub(crate) add: bool,
-  pub(crate) socket: Option<PathBuf>,
-  pub(crate) preview: Option<String>,
 }
 
 fn row(written: &str) -> Option<Row> {
   let number = |text: &str| text.parse::<usize>().ok().filter(|&number| number > 0);
   match written.split_once(':') {
     Some(("chapter", text)) => number(text).map(Row::Chapter),
-    Some(("milestone", text)) => number(text).map(Row::Milestone),
     Some(_) => None,
     None => number(written).map(Row::Step),
   }
@@ -70,57 +64,33 @@ pub(crate) fn launch(args: &[String]) -> Result<Launch, String> {
   if args.iter().any(|word| word == "--version" || word == "-v") {
     return Err(usage());
   }
-  let (mut tab, mut show, mut all, mut add, mut rest, mut preview, mut socket) = (None, None, false, false, Vec::new(), None, None);
+  let (mut tab, mut show, mut rest) = (None, None, Vec::new());
   let mut words = args.iter();
   while let Some(word) = words.next() {
     match word.as_str() {
-      "--preview" if preview.is_none() => preview = Some(words.next().ok_or_else(usage)?.clone()),
-      "--preview" => return Err(usage()),
       "--tab" => tab = Some(words.next().ok_or_else(usage)?.clone()),
-      "--all" => all = true,
-      "-a" => add = true,
-      "--socket" => socket = Some(PathBuf::from(words.next().ok_or_else(usage)?)),
-      "-C" => rest.push(words.next().ok_or_else(usage)?.clone()),
       "--show" => show = Some(row(words.next().ok_or_else(usage)?).ok_or_else(usage)?),
+      flag if flag.starts_with('-') => return Err(usage()),
       _ => rest.push(word.clone()),
     }
   }
-  if show.is_some() && tab.is_none() {
-    return Err(usage());
-  }
-  if preview.is_some() && (tab.is_some() || all || !rest.is_empty()) {
-    return Err(usage());
-  }
-  if add && (tab.is_some() || all || preview.is_some()) {
+  if (show.is_some() && tab.is_none()) || (tab.is_some() && rest.is_empty()) {
     return Err(usage());
   }
   let projects = projects(&rest)?;
 
-  Ok(Launch {
-    projects,
-    tab,
-    show,
-    all,
-    add,
-    socket,
-    preview,
-  })
+  Ok(Launch { projects, tab, show })
 }
 
-pub(crate) fn added_tab<'a>(sagas: impl Iterator<Item = &'a SagaTab> + Clone, added: &[PathBuf]) -> Option<&'a SagaTab> {
-  added.iter().find_map(|project| sagas.clone().find(|tab| tab.project == *project))
-}
-
-pub(crate) fn launched_tab(projects: &[(PathBuf, Vec<Listed>)], saga: &str) -> Result<SagaTab, String> {
-  let found = projects.iter().find(|(_, listed)| listed.iter().any(|listed| listed.name == saga));
-  let (project, _) = found.ok_or_else(|| format!("no started saga {}", saga))?;
+pub(crate) fn launched_tab<'a>(projects: &'a [(PathBuf, Vec<form::Saga>)], saga: &str) -> Result<(SagaTab, &'a form::Saga), String> {
+  let named = |(project, sagas): &'a (PathBuf, Vec<form::Saga>)| Some((project, sagas.iter().find(|found| found.name == saga)?));
+  let (project, found) = projects.iter().find_map(named).ok_or_else(|| format!("no started saga {}", saga))?;
   let (project, saga) = (project.clone(), String::from(saga));
 
-  Ok(SagaTab { project, saga })
+  Ok((SagaTab { project, saga }, found))
 }
 
-pub(crate) fn listed_row(status: &str, row: Row) -> Result<(), String> {
-  let status = parse::parse_status(status);
+pub(crate) fn listed_row(status: &Status, row: Row) -> Result<(), String> {
   crate::list_rows::shown_item(&crate::list_rows::list_rows(&status.chapters, None), row).map(|_| ())
 }
 
@@ -158,23 +128,6 @@ impl Launching {
   }
 }
 
-#[derive(Debug, PartialEq, Clone, Copy, Default)]
-pub(crate) enum Lifecycle {
-  #[default]
-  Running,
-  Agent,
-  User,
-  Paused,
-  Held,
-  Complete,
-}
-
-impl Lifecycle {
-  pub(crate) fn complete(self) -> bool {
-    self == Lifecycle::Complete
-  }
-}
-
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) struct Listed {
   pub(crate) name: String,
@@ -182,29 +135,9 @@ pub(crate) struct Listed {
   pub(crate) run: u64,
 }
 
-pub(crate) fn listed(text: &str) -> Vec<Listed> {
-  let mut found = Vec::new();
-  for line in text.lines() {
-    let Some((head, run)) = line.rsplit_once(" run ") else { continue };
-    let Ok(run) = run.parse() else { continue };
-    let Some((name, state)) = head.rsplit_once(' ') else { continue };
-    let lifecycle = match state {
-      "running" => Lifecycle::Running,
-      "agent" => Lifecycle::Agent,
-      "user" => Lifecycle::User,
-      "paused" => Lifecycle::Paused,
-      "held" => Lifecycle::Held,
-      "complete" => Lifecycle::Complete,
-      _ => continue,
-    };
-    found.push(Listed { name: String::from(name), lifecycle, run });
-  }
-  found
-}
-
 pub(crate) fn saga_tab(tab: &SagaTab, view: Option<&View>) -> String {
   match view {
-    Some(View::Saga { status, .. }) if !status.name.is_empty() && crate::unstarted::previewed(&tab.saga).is_none() => status.name.clone(),
+    Some(View::Saga { status, .. }) if !status.name.is_empty() => status.name.clone(),
     _ => tab.saga.clone(),
   }
 }
@@ -290,24 +223,6 @@ pub(crate) fn read_apart<T: Send + 'static>(projects: Vec<PathBuf>, read: impl F
   received
 }
 
-pub(crate) fn reported_reads<T, R>(listed: Vec<T>, mut read: impl FnMut(T) -> R, report: &mut dyn FnMut(ReadLanded)) -> Vec<R> {
-  report(ReadLanded::List(listed.len()));
-  listed
-    .into_iter()
-    .map(|item| {
-      let done = read(item);
-      report(ReadLanded::Status);
-      done
-    })
-    .collect()
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum ReadLanded {
-  List(usize),
-  Status,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FirstRead {
   pub(crate) read: usize,
@@ -332,17 +247,13 @@ impl FirstRead {
     FirstRead { settled: true, ..self }
   }
 
-  pub(crate) fn progressed(self, landed: ReadLanded) -> FirstRead {
+  /// One more project was read.
+  pub(crate) fn progressed(self) -> FirstRead {
     if self.settled {
       return self;
     }
-    let total = match landed {
-      ReadLanded::List(sagas) => self.total + sagas,
-      ReadLanded::Status => self.total,
-    };
     FirstRead {
-      read: (self.read + 1).min(total),
-      total,
+      read: (self.read + 1).min(self.total),
       ..self
     }
   }
@@ -357,16 +268,6 @@ pub(crate) fn bar_share(read: usize, total: usize) -> f32 {
 
 pub(crate) fn failed_views<'a>(sagas: impl Iterator<Item = &'a SagaTab>, project: &Path, problem: &View) -> Vec<(SagaTab, View)> {
   sagas.filter(|tab| tab.project == project).map(|tab| (tab.clone(), problem.clone())).collect()
-}
-
-pub(crate) fn poll_commands(saga: &str) -> Vec<Vec<String>> {
-  let command = |words: &[&str]| words.iter().map(|word| String::from(*word)).collect();
-  vec![
-    command(&["status", "--steps", "--saga", saga]),
-    command(&["status", "--saga", saga]),
-    command(&["status", "--saga", saga, "--marks"]),
-    command(&["status", "--saga", saga, "--tokens"]),
-  ]
 }
 
 pub(crate) fn tab_name(project: &Path) -> String {
@@ -450,13 +351,6 @@ pub(crate) fn waits_on_user(project: &Project) -> bool {
   project.sign_off.is_some()
 }
 
-pub(crate) fn preview_tab_state(view: Option<&View>) -> TabState {
-  match view {
-    Some(View::Refused(_)) | Some(View::NotFound) => TabState::Problem,
-    _ => TabState::Unstarted,
-  }
-}
-
 pub(crate) fn tab_state(view: Option<&View>) -> TabState {
   match view {
     Some(View::Saga { state: Lifecycle::Complete, .. }) => TabState::Complete,
@@ -474,118 +368,105 @@ pub(crate) struct Project {
   pub(crate) failure: Option<String>,
   pub(crate) agent: Option<Prepared>,
   pub(crate) agent_failure: Option<String>,
-  pub(crate) sidebar_off: bool,
+  pub(crate) worked: Option<Worked>,
 }
 
-#[derive(Debug, PartialEq, Clone)]
-pub(crate) struct AgentRead {
-  pub(crate) printed: String,
-  pub(crate) prepared: Option<Prepared>,
-}
-
-pub(crate) fn agent_read(run: Run, past: bool, project: &std::path::Path) -> Result<AgentRead, String> {
-  match run {
-    Run::Exited { code: 0, stdout, .. } => Ok(AgentRead {
-      prepared: agent_sidebar::prepare(&stdout, past, project),
-      printed: stdout,
-    }),
-    Run::Exited { stderr, .. } => Err(stderr.lines().next().unwrap_or_default().to_string()),
-    Run::Failed(reason) => Err(reason),
-    Run::NotFound => Err(String::from("Saga not found")),
+/// The log of the agent at work, or of the step chosen.
+pub(crate) fn log_of(view: &View, step: Option<usize>) -> Option<&form::Log> {
+  let View::Saga { status, .. } = view else { return None };
+  match step {
+    None => status.log.as_ref(),
+    Some(step) => status.chapters.iter().find(|line| line.number == step)?.log.as_ref(),
   }
 }
 
-pub(crate) fn poll(sagas: &[PathBuf], projects: &[PathBuf], selected: &HashMap<SagaTab, usize>, report: &(dyn Fn(ReadLanded) + Sync)) -> (Vec<Polled>, Vec<HeardPoll>) {
-  let mut results = Vec::new();
-  let mut heard = Vec::new();
-  let read = |project: &Path| poll_project(sagas, project, selected, report);
-  let deliver = |_: &Path, (result, heard_project)| {
-    results.push(result);
-    heard.push(heard_project);
+/// Reads what an agent printed. The first line of its file only repeats who it is, which `saga status --json` tells with how it stands.
+pub(crate) fn agent_read(log: Option<&form::Log>, past: bool, project: &Path) -> Result<Option<Prepared>, String> {
+  let Some(log) = log else { return Ok(None) };
+  let read = match std::fs::read(&log.path) {
+    Ok(read) => read,
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    Err(error) => return Err(format!("cannot read {}: {}", log.path.display(), error)),
   };
-  read_each(projects, read, deliver);
-  (results, heard)
+  let read = String::from_utf8_lossy(&read);
+  let said = read.split_once('\n').map_or("", |(_, said)| said);
+  let stands = match log.ended {
+    Some(ended) => format!("ended {} {} {}", log.started, ended, log.outcome.as_deref().unwrap_or_default()),
+    None => format!("running {}", log.started),
+  };
+  Ok(agent_sidebar::prepare(&format!("{}\n{}\n{}", log.agent, stands.trim_end(), said), past, project))
 }
 
-fn poll_project(sagas: &[PathBuf], project: &Path, selected: &HashMap<SagaTab, usize>, report: &(dyn Fn(ReadLanded) + Sync)) -> (Polled, HeardPoll) {
-  let project = &project.to_path_buf();
-  {
-    let polled_list = socket::holds_current_saga(project).then(|| parse::output(parse::run(sagas, project, &crate::parse::list_command())));
-    let listing_read = !matches!(polled_list, Some(Err(_)));
-    let listing = match polled_list {
-      Some(Ok((_, text))) => text,
-      _ => String::new(),
-    };
-    let mut views = Vec::new();
-    let mut heard_runs = Vec::new();
-    let current: Vec<Listed> = listed(&listing).into_iter().filter(|saga| version::is_listed(project, &saga.name)).collect();
-    let status_read = |saga: Listed| {
-      let commands = poll_commands(&saga.name);
-      let saga_view = parse::view(parse::run(sagas, project, &commands[0]), parse::run(sagas, project, &commands[1]), parse::run(sagas, project, &commands[2]));
-      let saga_view = parse::with_tokens(saga_view, parse::run(sagas, project, &commands[3]));
-      (saga, saga_view)
-    };
-    for (saga, saga_view) in reported_reads(current, status_read, &mut |landed| report(landed)) {
-      let cursor = format!("{}:0", saga.run);
-      let read = || notices::events_read(parse::run(sagas, project, &[String::from("status"), String::from("--saga"), saga.name.clone(), String::from("--events-after"), cursor]));
-      let events = matches!(saga_view, View::Saga { .. }).then(read).flatten();
-      let tab = SagaTab {
-        project: project.clone(),
-        saga: saga.name.clone(),
+pub(crate) fn report_command() -> [String; 2] {
+  ["status", "--json"].map(String::from)
+}
+
+/// The files each saga of a project is read from, by its name.
+pub(crate) type Inputs = HashMap<String, Vec<PathBuf>>;
+
+/// All that one reading of a project tells the window.
+pub(crate) struct ProjectRead {
+  pub(crate) polled: Polled,
+  pub(crate) heard: HeardPoll,
+  pub(crate) inputs: Inputs,
+}
+
+pub(crate) fn read_project(sagas: &[PathBuf], project: &Path, known: Inputs, selected: &HashMap<SagaTab, usize>) -> ProjectRead {
+  let holds = socket::holds_current_saga(project);
+  let read = if holds { parse::report(parse::run(sagas, project, &report_command())) } else { Ok(form::Report::default()) };
+  let report = match read {
+    Ok(report) => report,
+    Err(problem) => {
+      return ProjectRead {
+        polled: (project.to_path_buf(), Err(problem)),
+        heard: (project.to_path_buf(), None),
+        inputs: known,
       };
-      let chosen = selected.get(&tab).copied();
-      heard_runs.push((RunKey { tab, run: saga.run }, events));
-      let requests = socket::project_requests(project);
-      let asked = sign_off::sign_offs(&saga.name, &saga_view, &requests);
-      let agent_command = crate::sidebar::agent_command(&saga.name, chosen);
-      let agent = matches!(saga_view, View::Saga { .. }).then(|| agent_read(parse::run(sagas, project, &agent_command), false, std::path::Path::new(project)));
-      let signing: Vec<usize> = asked.iter().map(|asked| asked.number).collect();
-      let list = |number: usize| crate::screens::listed(parse::run(sagas, project, &crate::screens::screens_command(&saga.name, number)));
-      let run = format!("{}\0{}\0{}", project.display(), saga.name, saga.run);
-      let screens = crate::screens::step_screens(&run, crate::screens::shown_steps(&saga_view, &signing), list);
-      let waiting = SignOffs {
-        sign_off: asked.into_iter().next(),
-        agent,
-        agent_step: chosen,
-        screens,
-        looped: loops::is_loop(project, &saga.name),
-      };
-      views.push((saga, saga_view, waiting));
     }
-    ((project.clone(), Ok(views)), (project.clone(), listing_read.then_some(heard_runs)))
+  };
+  let requests = socket::project_requests(project);
+  let sagas: Vec<form::Saga> = report.sagas.into_iter().filter(|saga| version::is_listed(project, &saga.name)).collect();
+  let mut views = Vec::new();
+  let mut heard = Vec::new();
+  for saga in &sagas {
+    let view = parse::view(saga);
+    let tab = SagaTab {
+      project: project.to_path_buf(),
+      saga: saga.name.clone(),
+    };
+    let events = if saga.error.is_none() { notices::events_read(std::fs::read(&saga.history), saga.run) } else { None };
+    let chosen = selected.get(&tab).copied();
+    let waiting = SignOffs {
+      sign_off: sign_off::sign_offs(&saga.name, &view, &requests).into_iter().next(),
+      agent: saga.error.is_none().then(|| agent_read(log_of(&view, chosen), false, project)),
+      agent_step: chosen,
+      screens: crate::screens::shown(&view),
+      looped: loops::is_loop(project, &saga.name),
+      worked: saga.worked,
+    };
+    heard.push((RunKey { tab, run: saga.run }, events));
+    let listed = Listed {
+      name: saga.name.clone(),
+      lifecycle: saga.state,
+      run: saga.run,
+    };
+    views.push((listed, view, waiting));
+  }
+  ProjectRead {
+    polled: (project.to_path_buf(), Ok(views)),
+    heard: (project.to_path_buf(), Some(heard)),
+    inputs: updated_inputs(known, &sagas),
   }
 }
 
-pub(crate) type Inputs = HashMap<(PathBuf, String), Vec<PathBuf>>;
-
-pub(crate) fn updated_inputs(inputs: Inputs, project: &Path, listed: &[String], reads: &[(String, i32, String)]) -> Inputs {
-  let mut found = inputs;
-  found.retain(|(owner, name), _| owner != project || listed.contains(name));
-  for (name, code, stdout) in reads {
-    let paths: Vec<PathBuf> = stdout.lines().filter(|line| line.starts_with('/')).map(PathBuf::from).collect();
-    let key = (project.to_path_buf(), name.clone());
-    let old = found.get(&key).cloned().unwrap_or_default();
-    found.insert(key, watch::inputs_after(&old, &paths, *code));
-  }
-  found
-}
-
-pub(crate) fn poll_with_inputs(sagas: &[PathBuf], projects: &[PathBuf], inputs: Inputs, selected: &HashMap<SagaTab, usize>, report: &(dyn Fn(ReadLanded) + Sync)) -> (Vec<(Polled, HeardPoll)>, Inputs) {
-  let (results, heard) = poll(sagas, projects, selected, report);
-  let mut found = inputs;
-  for (project, runs) in &heard {
-    let Some(runs) = runs else { continue };
-    let listed: Vec<String> = runs.iter().map(|(key, _)| key.tab.saga.clone()).collect();
-    let mut reads = Vec::new();
-    for name in &listed {
-      let command = [String::from("status"), String::from("--saga"), name.clone(), String::from("--inputs")];
-      if let Run::Exited { code: code @ (0 | 2), stdout, .. } = parse::run(sagas, project, &command) {
-        reads.push((name.clone(), code, stdout));
-      }
-    }
-    found = updated_inputs(found, project, &listed, &reads);
-  }
-  (results.into_iter().zip(heard).collect(), found)
+/// A saga that can't be read keeps the files it was read from before, so that a change in any of them reads it again.
+pub(crate) fn updated_inputs(mut known: Inputs, sagas: &[form::Saga]) -> Inputs {
+  let files = |saga: &form::Saga| {
+    let before = known.remove(&saga.name).filter(|_| saga.error.is_some()).unwrap_or_default();
+    let fresh: Vec<PathBuf> = saga.inputs.iter().filter(|path| !before.contains(path)).cloned().collect();
+    (saga.name.clone(), [before, fresh].concat())
+  };
+  sagas.iter().map(files).collect()
 }
 
 pub(crate) fn bar_shown(tabs: usize) -> bool {
@@ -638,49 +519,6 @@ mod tests {
   }
 
   #[test]
-  fn a_readable_preview_s_tab_draws_no_icon_and_a_refused_one_its_warning() {
-    let refused = View::Refused(String::from("no saga"));
-    assert_eq!(
-      [preview_tab_state(None), preview_tab_state(Some(&refused)), preview_tab_state(Some(&View::NotFound))],
-      [TabState::Unstarted, TabState::Problem, TabState::Problem]
-    );
-  }
-
-  #[test]
-  fn the_reader_reports_its_list_and_each_finished_status_before_the_last_status_is_released() {
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let (sent, reported) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-      let read = |k: usize| {
-        if k == 2 {
-          let _ = held.recv();
-        }
-        k
-      };
-      reported_reads(vec![1, 2], read, &mut |landed| {
-        let _ = sent.send(landed);
-      })
-    });
-    let wait = std::time::Duration::from_secs(5);
-
-    let before_release = (reported.recv_timeout(wait).ok(), reported.recv_timeout(wait).ok());
-    let _ = release.send(());
-    let last = reported.recv_timeout(wait).ok();
-
-    assert_eq!((before_release, last, reader.join().ok()), ((Some(ReadLanded::List(2)), Some(ReadLanded::Status)), Some(ReadLanded::Status), Some(vec![1, 2])));
-  }
-
-  #[test]
-  fn a_list_grows_the_total_and_each_status_read_advances_the_count_while_another_is_pending() {
-    let first = FirstRead { read: 0, total: 2, settled: false };
-
-    let listed = first.progressed(ReadLanded::List(2));
-    let one_status = listed.progressed(ReadLanded::Status);
-
-    assert_eq!(((listed.read, listed.total), (one_status.read, one_status.total), one_status.reading()), ((1, 4), (2, 4), true));
-  }
-
-  #[test]
   fn the_bar_fills_to_the_share_of_reads_done() {
     assert_eq!((bar_share(9, 20), bar_share(0, 0), bar_share(20, 20)), (0.45, 0., 1.));
   }
@@ -702,17 +540,17 @@ mod tests {
 
   #[test]
   fn a_project_landing_counts_one_more_read() {
-    assert_eq!(FirstRead { read: 2, total: 5, settled: false }.progressed(ReadLanded::Status), FirstRead { read: 3, total: 5, settled: false });
+    assert_eq!(FirstRead { read: 2, total: 5, settled: false }.progressed(), FirstRead { read: 3, total: 5, settled: false });
   }
 
   #[test]
   fn a_landing_after_every_project_was_read_counts_no_further() {
-    assert_eq!(FirstRead { read: 5, total: 5, settled: false }.progressed(ReadLanded::Status), FirstRead { read: 5, total: 5, settled: false });
+    assert_eq!(FirstRead { read: 5, total: 5, settled: false }.progressed(), FirstRead { read: 5, total: 5, settled: false });
   }
 
   #[test]
   fn a_read_after_the_first_one_ended_shows_no_reading_text() {
-    let done = FirstRead { read: 1, total: 2, settled: false }.progressed(ReadLanded::Status).progressed(ReadLanded::Status);
+    let done = FirstRead { read: 1, total: 2, settled: false }.progressed().progressed();
 
     assert_eq!(done.settle().loading(), None);
   }
@@ -736,10 +574,7 @@ mod tests {
   #[test]
   fn a_cached_poll_replays_no_agent_read() {
     let sign_offs = SignOffs {
-      agent: Some(Ok(AgentRead {
-        printed: String::from("old log"),
-        prepared: None,
-      })),
+      agent: Some(Ok(None)),
       ..SignOffs::default()
     };
     let listed = Listed {
@@ -757,10 +592,7 @@ mod tests {
   #[test]
   fn a_replayed_cache_gives_its_agent_read_once() {
     let sign_offs = SignOffs {
-      agent: Some(Ok(AgentRead {
-        printed: String::from("old log"),
-        prepared: None,
-      })),
+      agent: Some(Ok(None)),
       ..SignOffs::default()
     };
     let listed = Listed {
@@ -822,113 +654,9 @@ mod tests {
 
   #[test]
   fn a_settled_first_read_shows_no_progress_whatever_events_land_after_it() {
-    let settled = FirstRead { read: 2, total: 5, settled: false }.settle().progressed(ReadLanded::List(3));
+    let settled = FirstRead { read: 2, total: 5, settled: false }.settle().progressed();
 
     assert_eq!((settled.loading(), settled.reading()), (None, false));
-  }
-
-  #[test]
-  fn a_poll_reports_its_list_and_then_each_saga_status_it_read() {
-    let project = std::env::temp_dir().join(format!("saga-poll-report-{}", std::process::id()));
-    std::fs::create_dir_all(project.join(".saga/state")).unwrap();
-    std::fs::write(project.join(".saga/state/run.toml"), "saga = \"run.toml\"\n").unwrap();
-    std::fs::write(project.join("run.toml"), "version = 1\nname = \"Run\"\n").unwrap();
-    let saga = fixtures::program(&project, "#!/bin/sh\n[ \"$2\" = --list ] && echo 'run running run 1' && exit 0\nexit 2\n");
-    let landed = std::sync::Mutex::new(Vec::new());
-
-    let _ = poll_with_inputs(&[saga], std::slice::from_ref(&project), Inputs::new(), &HashMap::new(), &|read| landed.lock().unwrap().push(read));
-    let _ = std::fs::remove_dir_all(&project);
-
-    assert_eq!(landed.into_inner().unwrap(), vec![ReadLanded::List(1), ReadLanded::Status]);
-  }
-
-  #[test]
-  fn a_poll_lists_the_screens_of_a_passed_user_step() {
-    let project = std::env::temp_dir().join(format!("saga-poll-screens-{}", std::process::id()));
-    std::fs::create_dir_all(project.join(".saga/state")).unwrap();
-    std::fs::write(project.join(".saga/state/run.toml"), "saga = \"run.toml\"\n").unwrap();
-    std::fs::write(project.join("run.toml"), "version = 1\nname = \"Run\"\n").unwrap();
-    let script = [
-      "#!/bin/sh",
-      "case \"$*\" in",
-      "  'status --list') echo 'run complete run 1' ;;",
-      "  'status --steps --saga run') printf 'Run\\nchapter 1: Only\\n  passed  1. Show it\\n'; exit 0 ;;",
-      "  'status --saga run --marks') echo 'run 1 user_review' ;;",
-      "  'status --saga run --screens 1') echo /p/.saga/screens/shown.png ;;",
-      "  'status --saga run') echo 'Run: complete' ;;",
-      "  *) exit 0 ;;",
-      "esac",
-    ];
-    let saga = fixtures::program(&project, &(script.join("\n") + "\n"));
-
-    let (polled, _) = poll(&[saga], std::slice::from_ref(&project), &HashMap::new(), &|_| {});
-    let _ = std::fs::remove_dir_all(&project);
-
-    let Ok(views) = &polled[0].1 else { panic!("the poll read no saga") };
-    let screens: Vec<(usize, Vec<PathBuf>)> = views[0].2.screens.iter().map(|(number, shown)| (*number, shown.iter().map(|screen| screen.path.clone()).collect())).collect();
-    assert_eq!(screens, vec![(1, vec![PathBuf::from("/p/.saga/screens/shown.png")])]);
-  }
-
-  #[test]
-  fn a_project_holding_no_current_saga_polls_as_an_empty_listing() {
-    let project = std::env::temp_dir().join(format!("saga-poll-old-{}", std::process::id()));
-    std::fs::create_dir_all(project.join(".saga/state")).unwrap();
-    std::fs::write(project.join(".saga/state/run.toml"), "saga = \"run.toml\"\n").unwrap();
-    std::fs::write(project.join("run.toml"), "name = \"Run\"\n").unwrap();
-
-    let (polled, _) = poll(&[], std::slice::from_ref(&project), &HashMap::new(), &|_| {});
-    let _ = std::fs::remove_dir_all(&project);
-
-    assert_eq!(polled.len(), 1);
-    assert!(matches!(&polled[0].1, Ok(views) if views.is_empty()));
-  }
-
-  #[test]
-  fn a_failed_inputs_read_keeps_the_earlier_inputs_and_an_unlisted_saga_drops_its() {
-    let project = PathBuf::from("/p");
-    let mut inputs = Inputs::new();
-    inputs.insert((project.clone(), String::from("plan")), vec![PathBuf::from("/p/sagas/plan.toml")]);
-    inputs.insert((project.clone(), String::from("gone")), vec![PathBuf::from("/p/sagas/gone.toml")]);
-    let reads = [(String::from("plan"), 2, String::from("/p/sagas/plan.toml\n/far/later.toml\nsaga: cannot read /far/later.toml\n"))];
-
-    let found = updated_inputs(inputs, &project, &[String::from("plan")], &reads);
-
-    let plan = vec![PathBuf::from("/p/sagas/plan.toml"), PathBuf::from("/far/later.toml")];
-    assert_eq!(found, Inputs::from([((project, String::from("plan")), plan)]));
-  }
-
-  #[test]
-  fn the_replacement_is_given_every_watched_project_in_order() {
-    let projects = vec![std::path::PathBuf::from("/a"), std::path::PathBuf::from("/b c")];
-
-    assert_eq!(sign_off::restart_arguments(false, None, &projects), vec![std::ffi::OsString::from("/a"), std::ffi::OsString::from("/b c")]);
-  }
-
-  #[test]
-  fn the_replacement_of_a_window_on_every_project_watches_every_project() {
-    let projects = vec![std::path::PathBuf::from("/a")];
-
-    assert_eq!(
-      sign_off::restart_arguments(true, Some(Path::new("/run/w.sock")), &projects),
-      ["--all", "--socket", "/run/w.sock", "/a"].map(std::ffi::OsString::from)
-    );
-  }
-
-  #[test]
-  fn a_saga_every_command_refuses_keeps_its_tab() {
-    let project = std::env::temp_dir().join(format!("saga-poll-refused-{}", std::process::id()));
-    std::fs::create_dir_all(project.join(".saga/state")).unwrap();
-    std::fs::write(project.join(".saga/state/run.toml"), "saga = \"run.toml\"\n").unwrap();
-    std::fs::write(project.join("run.toml"), "version = 1\nname = \"Run\"\n").unwrap();
-    let script = ["#!/bin/sh", "case \"$*\" in", "  'status --list') echo 'run agent run 1' ;;", "  *) echo 'cannot read run.toml' >&2; exit 2 ;;", "esac"];
-    let saga = fixtures::program(&project, &(script.join("\n") + "\n"));
-
-    let (polled, _) = poll(&[saga], std::slice::from_ref(&project), &HashMap::new(), &|_| {});
-    let _ = std::fs::remove_dir_all(&project);
-
-    let Ok(views) = &polled[0].1 else { panic!("the poll read no saga") };
-    assert_eq!(views.len(), 1);
-    assert!(matches!(views[0].1, View::Refused(_)));
   }
 
   #[test]
@@ -1078,20 +806,6 @@ mod tests {
   }
 
   #[test]
-  fn a_poll_reads_the_steps_the_block_the_marks_and_the_tokens_of_each_listed_saga() {
-    let expected = ["status --steps --saga plan", "status --saga plan", "status --saga plan --marks", "status --saga plan --tokens"];
-
-    let commands: Vec<String> = super::poll_commands("plan").iter().map(|command| command.join(" ")).collect();
-
-    assert_eq!(commands, expected);
-  }
-
-  #[test]
-  fn a_list_line_naming_no_known_state_is_skipped() {
-    assert_eq!(super::listed("plan asleep run 1\n"), Vec::new());
-  }
-
-  #[test]
   fn a_tab_waits_on_the_user_only_while_it_holds_a_question() {
     let project = |sign_off| super::Project {
       view: None,
@@ -1101,7 +815,7 @@ mod tests {
       failure: None,
       agent: None,
       agent_failure: None,
-      sidebar_off: false,
+      worked: None,
     };
 
     assert!(super::waits_on_user(&project(Some(fixtures::review_sign_off()))));
@@ -1117,11 +831,6 @@ mod tests {
     assert!(matches!(states, [super::TabState::Complete, super::TabState::Problem, super::TabState::Running]));
   }
 
-  #[test]
-  fn an_empty_list_reads_as_no_saga() {
-    assert_eq!(super::listed(""), Vec::new());
-  }
-
   fn plan_tab() -> super::SagaTab {
     super::SagaTab {
       project: PathBuf::from("/work/saga"),
@@ -1134,17 +843,6 @@ mod tests {
     let view = fixtures::polled("Ship the window\n  active  1. Ship it\n", "Ship the window: running step 1 of 1\n");
 
     assert_eq!(super::saga_tab(&plan_tab(), Some(&view)), "Ship the window");
-  }
-
-  #[test]
-  fn a_preview_tab_keeps_its_preview_name() {
-    let view = fixtures::polled("Ship the window\n  active  1. Ship it\n", "Ship the window: running step 1 of 1\n");
-    let tab = super::SagaTab {
-      saga: crate::unstarted::tab_saga("plan"),
-      ..plan_tab()
-    };
-
-    assert_eq!(super::saga_tab(&tab, Some(&view)), "preview: plan");
   }
 
   #[test]
@@ -1190,8 +888,8 @@ mod tests {
   }
 
   #[test]
-  fn no_projects_means_the_current_directory() {
-    assert_eq!(projects(&[]), Ok(vec![PathBuf::from(".")]));
+  fn no_projects_means_every_started_saga() {
+    assert_eq!(projects(&[]), Ok(Vec::new()));
   }
 
   #[test]
@@ -1223,39 +921,36 @@ mod tests {
   }
 
   #[test]
-  fn a_window_shows_only_its_projects_unless_all_is_given() {
-    assert!(!launch(&words("src")).unwrap().all);
-    assert!(launch(&words("--all src")).unwrap().all);
+  fn with_no_word_it_opens_on_every_saga() {
+    assert_eq!(launch(&[]).unwrap().projects, Vec::<PathBuf>::new());
   }
 
   #[test]
-  fn dash_c_names_a_project_as_a_bare_path_does_and_needs_its_folder() {
-    let launch_c = launch(&words("-C src -C .")).unwrap();
-
-    assert_eq!(launch_c.projects, vec![PathBuf::from("src"), PathBuf::from(".")]);
-    assert!(launch(&words("-C")).is_err());
+  fn a_flag_it_does_not_know_and_a_tab_with_no_project_are_refused_with_the_usage() {
+    for line in ["--all", "-a src", "-C src", "--preview plan", "--socket /run/w.sock", "--tab w"] {
+      assert_eq!(launch(&words(line)).err(), Some(String::from(USAGE)), "{}", line);
+    }
   }
 
   #[test]
   fn tab_and_show_name_the_saga_and_the_row_in_any_order_with_the_projects() {
-    let launch = launch(&words("--show milestone:11 src --tab window-backbone")).unwrap();
+    let launch = launch(&words("--show chapter:11 src --tab window-backbone")).unwrap();
 
     let tab = Some(String::from("window-backbone"));
 
-    assert_eq!((launch.projects, launch.tab, launch.show), (vec![PathBuf::from("src")], tab, Some(Row::Milestone(11))));
+    assert_eq!((launch.projects, launch.tab, launch.show), (vec![PathBuf::from("src")], tab, Some(Row::Chapter(11))));
   }
 
   #[test]
-  fn show_takes_a_step_number_a_chapter_or_a_milestone() {
-    assert_eq!(launch(&words("--tab w --show 698")).unwrap().show, Some(Row::Step(698)));
-    assert_eq!(launch(&words("--tab w --show chapter:103")).unwrap().show, Some(Row::Chapter(103)));
-    assert_eq!(launch(&words("--tab w --show milestone:1")).unwrap().show, Some(Row::Milestone(1)));
+  fn show_takes_a_step_number_or_a_chapter() {
+    assert_eq!(launch(&words("--tab w --show 698 src")).unwrap().show, Some(Row::Step(698)));
+    assert_eq!(launch(&words("--tab w --show chapter:103 src")).unwrap().show, Some(Row::Chapter(103)));
   }
 
   #[test]
   fn a_show_row_of_any_other_form_is_refused_with_the_usage() {
-    for row in ["0", "chapter:", "milestone:x", "row:3", "-1"] {
-      let refused = launch(&words(&format!("--tab w --show {}", row))).unwrap_err();
+    for row in ["0", "chapter:", "chapter:x", "milestone:1", "row:3", "-1"] {
+      let refused = launch(&words(&format!("src --tab w --show {}", row))).unwrap_err();
 
       assert!(refused.contains(USAGE), "{}", row);
     }
@@ -1263,40 +958,11 @@ mod tests {
 
   #[test]
   fn a_shown_row_is_written_back_as_show_takes_it() {
-    for written in ["698", "chapter:103", "milestone:11"] {
-      let show = launch(&words(&format!("--tab w --show {}", written))).unwrap().show.unwrap();
+    for written in ["698", "chapter:103"] {
+      let show = launch(&words(&format!("src --tab w --show {}", written))).unwrap().show.unwrap();
 
       assert_eq!(show.written(), written);
     }
-  }
-
-  #[test]
-  fn preview_names_the_saga_to_show_before_it_starts() {
-    let launch = launch(&words("--preview export")).unwrap();
-
-    assert_eq!((launch.preview, launch.projects, launch.tab, launch.all), (Some(String::from("export")), vec![PathBuf::from(".")], None, false));
-  }
-
-  #[test]
-  fn preview_with_no_saga_twice_or_beside_another_choice_of_tab_or_project_is_refused_with_the_usage() {
-    for line in [
-      "--preview",
-      "--preview a --preview b",
-      "--preview a --tab w",
-      "--preview a --tab w --show 3",
-      "--preview a --all",
-      "--preview a -C src",
-      "--preview a src",
-    ] {
-      let refused = launch(&words(line)).unwrap_err();
-
-      assert!(refused.contains(USAGE), "{}", line);
-    }
-  }
-
-  #[test]
-  fn the_usage_names_preview() {
-    assert!(USAGE.contains("--preview <saga>"));
   }
 
   #[test]
@@ -1310,28 +976,191 @@ mod tests {
     assert!(launch(&words("--tab w --show")).unwrap_err().contains(USAGE));
   }
 
-  #[test]
-  fn a_launched_tab_is_in_the_first_project_listing_its_saga_and_an_unlisted_one_is_refused() {
-    let (lifecycle, run) = (Lifecycle::Running, 1);
-    let listing = |name: &str| vec![Listed { name: String::from(name), lifecycle, run }];
-    let projects = vec![(PathBuf::from("/first"), listing("other")), (PathBuf::from("/second"), listing("plan")), (PathBuf::from("/third"), listing("plan"))];
+  fn named(name: &str) -> form::Saga {
+    form::Saga {
+      name: String::from(name),
+      ..form::Saga::default()
+    }
+  }
 
-    assert_eq!(launched_tab(&projects, "plan"), Ok(fixtures::tab("/second", "plan")));
+  #[test]
+  fn a_launched_tab_is_in_the_first_project_with_its_saga_and_an_unknown_one_is_refused() {
+    let projects = ["/first other", "/second plan", "/third plan"]
+      .map(|line| line.split_once(' ').unwrap_or_default())
+      .map(|(project, saga)| (PathBuf::from(project), vec![named(saga)]));
+
+    assert_eq!(launched_tab(&projects, "plan"), Ok((fixtures::tab("/second", "plan"), &named("plan"))));
     assert_eq!(launched_tab(&projects, "gone"), Err(String::from("no started saga gone")));
   }
 
-  const SHOWN_STATUS: &str = "Window\nmilestone 2: Release\nchapter 3: Export\n  passed  1. Write it\n  active  2. Ship it\n";
+  /// A project with the saga `run`, whose `saga` prints this.
+  fn project(name: &str, printed: &str, code: i32) -> (PathBuf, PathBuf) {
+    let project = fixtures::socket_folder(name);
+    std::fs::create_dir_all(project.join(".saga/state")).unwrap();
+    std::fs::write(project.join(".saga/state/run.toml"), "saga = \"run.toml\"\n").unwrap();
+    std::fs::write(project.join("run.toml"), "version = 1\nname = \"Run\"\n").unwrap();
+    std::fs::write(project.join("printed"), printed).unwrap();
+    let script = format!("#!/bin/sh\n[ \"$*\" = 'status --json' ] && cat '{}' && exit {}\nexit 9\n", project.join("printed").display(), code);
+    let saga = fixtures::program(&project, &script);
+    (project, saga)
+  }
+
+  fn read_of(name: &str, sagas: Vec<form::Saga>, chosen: Option<usize>) -> ProjectRead {
+    let report = form::Report { sagas, ..form::Report::default() };
+    let (project, saga) = project(name, &serde_json::to_string(&report).unwrap(), 0);
+    let selected = chosen.map(|step| (fixtures::tab(&project.to_string_lossy(), "run"), step)).into_iter().collect();
+    let read = read_project(&[saga], &project, Inputs::new(), &selected);
+    let _ = std::fs::remove_dir_all(&project);
+    read
+  }
+
+  fn only(read: ProjectRead) -> (Listed, View, SignOffs) {
+    let (_, Ok(mut views)) = read.polled else { panic!("nothing was read") };
+    assert_eq!(views.len(), 1);
+    views.remove(0)
+  }
+
+  #[test]
+  fn one_reading_of_a_project_gives_its_saga_with_its_pictures_its_events_and_who_worked() {
+    let folder = fixtures::socket_folder("read-history");
+    std::fs::write(folder.join("run.log"), "6 1 10 Saga started\n7 1 20 Saga started\n7 2 30 Step 1 passed: Show it\n7 3 40 Step 2 pas").unwrap();
+    let step = form::Step {
+      number: 1,
+      state: form::StepState::Passed,
+      pictures: vec![PathBuf::from("/p/shown.png")],
+      ..form::Step::default()
+    };
+    let worked = Some(form::Worked { at: 5, until: 9 });
+    let saga = form::Saga {
+      run: 7,
+      state: Lifecycle::Agent,
+      history: folder.join("run.log"),
+      inputs: vec![PathBuf::from("/p/run.toml")],
+      chapters: vec![form::Chapter {
+        steps: vec![step],
+        ..form::Chapter::default()
+      }],
+      worked,
+      ..named("run")
+    };
+
+    let read = read_of("read-whole", vec![saga, named("elsewhere")], None);
+    let _ = std::fs::remove_dir_all(&folder);
+
+    let events: Vec<(u64, u64)> = read.heard.1.iter().flatten().flat_map(|(_, events)| events.iter().flatten()).map(|event| (event.seq, event.at)).collect();
+    assert_eq!(events, [(1, 20), (2, 30)]);
+    assert_eq!(read.inputs.get("run").cloned(), Some(vec![PathBuf::from("/p/run.toml")]));
+    let (listed, _, waiting) = only(read);
+    assert_eq!((listed.name.as_str(), listed.run, listed.lifecycle), ("run", 7, Lifecycle::Agent));
+    assert_eq!((waiting.worked, waiting.agent), (worked, Some(Ok(None))));
+    assert_eq!(waiting.screens.iter().map(|(number, screens)| (*number, screens.len())).collect::<Vec<_>>(), [(1, 1)]);
+  }
+
+  #[test]
+  fn a_saga_that_can_not_be_read_keeps_its_tab_with_the_reason() {
+    let error = Some(String::from("no chapter tdd"));
+
+    let (_, view, waiting) = only(read_of("read-refused", vec![form::Saga { error, ..named("run") }], None));
+
+    assert_eq!((view, waiting.agent), (View::Refused(String::from("no chapter tdd")), None));
+  }
+
+  #[test]
+  fn a_project_whose_sagas_can_not_be_asked_for_keeps_its_tabs_and_its_files() {
+    let (project, saga) = project("read-failed", "", 2);
+    let known = Inputs::from([(String::from("run"), vec![PathBuf::from("/p/run.toml")])]);
+
+    let read = read_project(&[saga], &project, known.clone(), &HashMap::new());
+    let _ = std::fs::remove_dir_all(&project);
+
+    assert!(matches!(read.polled.1, Err(View::Refused(_))) && read.heard.1.is_none());
+    assert_eq!(read.inputs, known);
+  }
+
+  #[test]
+  fn a_project_with_no_saga_the_window_reads_asks_nothing_and_shows_none() {
+    let (project, _) = project("read-old", "", 0);
+    std::fs::write(project.join("run.toml"), "name = \"Run\"\nversion = 9\n").unwrap();
+
+    let read = read_project(&[], &project, Inputs::new(), &HashMap::new());
+    let _ = std::fs::remove_dir_all(&project);
+
+    assert_eq!(read.polled.1, Ok(Vec::new()));
+  }
+
+  #[test]
+  fn a_saga_that_can_not_be_read_keeps_its_earlier_files_and_one_that_is_gone_drops_its() {
+    let files = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+    let known = ["plan", "whole", "gone"].map(|name| (String::from(name), files(&["/p/a.toml", "/p/b.toml"])));
+    let read = |name: &str, error: Option<&str>| form::Saga {
+      error: error.map(String::from),
+      inputs: files(&["/p/a.toml", "/far/c.toml"]),
+      ..named(name)
+    };
+
+    let found = updated_inputs(Inputs::from(known), &[read("plan", Some("cannot read c.toml")), read("whole", None)]);
+
+    let expected = [("plan", files(&["/p/a.toml", "/p/b.toml", "/far/c.toml"])), ("whole", files(&["/p/a.toml", "/far/c.toml"]))];
+    assert_eq!(found, Inputs::from(expected.map(|(name, paths)| (String::from(name), paths))));
+  }
+
+  #[test]
+  fn an_agent_s_log_reads_under_the_header_saga_gives_it_and_a_missing_one_shows_none() {
+    let folder = fixtures::socket_folder("agent-log");
+    std::fs::write(folder.join("run.log"), "reviewer step 2: Review it\nrun: started 5 reviewer round 1\nReading it\n").unwrap();
+    let log = |name: &str, ended: Option<u64>| form::Log {
+      path: folder.join(name),
+      agent: String::from("reviewer step 2: Review it, whole"),
+      started: 5,
+      ended,
+      outcome: ended.map(|_| String::from("approved")),
+    };
+
+    let read = |log: &form::Log| {
+      agent_read(Some(log), false, Path::new("/p"))
+        .unwrap()
+        .map(|read| (read.run.title.clone(), read.run.running, read.run.ended, read.run.outcome.clone(), read.run.printed.lines().count()))
+    };
+    let found = [read(&log("run.log", None)), read(&log("run.log", Some(9))), read(&log("gone.log", None))];
+    let unreadable = agent_read(Some(&log("", None)), false, Path::new("/p"));
+    let _ = std::fs::remove_dir_all(&folder);
+
+    let title = || String::from("Review it, whole");
+    assert_eq!(found, [Some((title(), true, None, None, 4)), Some((title(), false, Some(9), Some(String::from("approved")), 4)), None]);
+    assert!(unreadable.is_err_and(|problem| problem.starts_with("cannot read ")));
+    assert_eq!(agent_read(None, false, Path::new("/p")), Ok(None));
+  }
+
+  #[test]
+  fn a_chosen_step_shows_its_own_log_and_none_chosen_the_one_under_way() {
+    let log = |path: &str| {
+      Some(form::Log {
+        path: PathBuf::from(path),
+        ..form::Log::default()
+      })
+    };
+    let mut saga = crate::shorthand::saga(fixtures::AT_2, fixtures::ON_2, "", "");
+    saga.log = log("/p/now.log");
+    saga.chapters[0].steps[0].log = log("/p/one.log");
+    let view = parse::view(&saga);
+
+    let path = |step| log_of(&view, step).map(|log| log.path.clone());
+    assert_eq!([path(None), path(Some(1)), path(Some(2))], [Some(PathBuf::from("/p/now.log")), Some(PathBuf::from("/p/one.log")), None]);
+    assert_eq!(log_of(&View::NoSaga, None), None);
+  }
+
+  const SHOWN_STATUS: &str = "Window\nchapter 3: Export\n  passed  1. Write it\n  active  2. Ship it\n";
 
   #[test]
   fn a_row_the_saga_holds_is_accepted_before_the_window_opens() {
-    for row in [Row::Step(2), Row::Chapter(3), Row::Milestone(2)] {
-      assert_eq!(listed_row(SHOWN_STATUS, row), Ok(()), "{:?}", row);
+    for row in [Row::Step(2), Row::Chapter(3)] {
+      assert_eq!(listed_row(&crate::shorthand::status(SHOWN_STATUS), row), Ok(()), "{:?}", row);
     }
   }
 
   #[test]
   fn a_row_the_saga_does_not_hold_is_refused_before_the_window_opens() {
-    assert_eq!(listed_row(SHOWN_STATUS, Row::Step(9)), Err(String::from("holds no step 9")));
+    assert_eq!(listed_row(&crate::shorthand::status(SHOWN_STATUS), Row::Step(9)), Err(String::from("holds no step 9")));
   }
 
   #[test]
@@ -1364,7 +1193,7 @@ mod tests {
 
   #[test]
   fn a_version_flag_beside_any_other_word_is_refused_even_where_a_value_goes() {
-    for args in ["--preview --version", "--preview -v", "--tab --version", "-C -v", "--tab work --show --version", ". --version", "-v -v"] {
+    for args in ["--tab --version", "--tab -v", "--tab work --show --version", ". --version", "-v -v"] {
       assert_eq!(launch(&words(args)).err(), Some(String::from(USAGE)), "{}", args);
     }
   }
@@ -1511,7 +1340,7 @@ mod tests {
       run: 7,
     };
     let reopened = View::Saga {
-      status: parse::parse_status(fixtures::AT_2).into(),
+      status: crate::shorthand::status(fixtures::AT_2).into(),
       current: None,
       state: Lifecycle::User,
     };

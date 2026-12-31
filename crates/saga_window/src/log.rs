@@ -97,12 +97,8 @@ pub(crate) fn said(event: &str) -> Option<Said> {
   if let Some(step) = event.strip_prefix("Findings answered on step ") {
     return line(Kind::Answered, Some(Row::Step(step.parse().ok()?)), String::from("Fixed what the review found"));
   }
-  if let Some(rest) = event.strip_prefix("Chapter ") {
-    let (chapter, label) = numbered(rest, " passed: ")?;
-    return line(Kind::Chapter, Some(Row::Chapter(chapter)), label);
-  }
-  let (milestone, label) = numbered(event.strip_prefix("Milestone ")?, " passed: ")?;
-  line(Kind::Chapter, Some(Row::Milestone(milestone)), label)
+  let (chapter, label) = numbered(event.strip_prefix("Chapter ")?, " passed: ")?;
+  line(Kind::Chapter, Some(Row::Chapter(chapter)), label)
 }
 
 pub(crate) fn step_of(chapters: &[ChapterLine], about: Option<Row>) -> Option<usize> {
@@ -114,7 +110,6 @@ pub(crate) fn step_of(chapters: &[ChapterLine], about: Option<Row>) -> Option<us
   match about {
     Some(Row::Step(number)) => Some(number),
     Some(Row::Chapter(number)) => last_from(&|line| line.group.as_ref().map(|(at, _, _)| *at == number)),
-    Some(Row::Milestone(number)) => last_from(&|line| line.milestone.as_ref().map(|(at, _)| *at == number)),
     None => chapters.last().map(|line| line.number),
   }
 }

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 /// What a hook's command printed on a piped standard output, or what went wrong, for a sentence that begins with the hook.
 pub(crate) fn run(hook: &str, input: Option<&Sent>, env: &[(&str, &OsStr)], output: Stdio, limit: Limit) -> Result<String, String> {
-  let mut command = spawn::command(hook, spawn::Start::Now, env, None);
+  let mut command = spawn::command(hook, spawn::Start::Now, env);
   command.stdout(output).stderr(Stdio::piped());
   if input.is_some() {
     command.stdin(Stdio::piped());

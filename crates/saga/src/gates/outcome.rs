@@ -1,10 +1,9 @@
 use crate::format::include;
-use crate::format::saga::{Check, Saga};
-use crate::gates::check::Launched;
-use crate::gates::{after, check, end, keys, review};
+use crate::format::saga::Saga;
+use crate::gates::{check, end, keys, review};
 use crate::output::warn;
 use crate::progression::machine::{self, Event, Progression};
-use crate::progression::types::{Attempt, Gate, Judged, Receipt, State};
+use crate::progression::types::{Attempt, Finding, Gate, Judged, Receipt, State};
 use crate::requests::pin;
 use crate::state::{history, runners, store};
 use lib::process;
@@ -12,22 +11,21 @@ use lib::process;
 pub(crate) enum Answer {
   Approve,
   Reject(String),
+  /// A review's rejection with what it found.
+  Found(Vec<Finding>),
   Escalate(String),
   Nothing,
 }
 
-pub(crate) fn issue(name: &str, saga: &Saga, state: State, gate: Gate, check: &Check, counted: bool) -> anyhow::Result<(String, Launched)> {
+pub(crate) fn issue(name: &str, saga: &Saga, state: State, gate: Gate, run: &str, counted: bool) -> anyhow::Result<(String, std::process::Child)> {
   let state = store::with_checkpoint(name, state)?;
   let checkpoint = match gate {
     Gate::When => store::when_checkpoint(name, machine::since(saga, &state))?,
     _ => state.checkpoint.clone().unwrap_or_default(),
   };
   let id = keys::fresh_id()?;
-  let launched = check::launch(check, &checkpoint, false)?;
-  let runner = match &launched {
-    Launched::Command { child } => process::identity(child.id()),
-    Launched::Path { .. } => None,
-  };
+  let launched = check::launch(run, &checkpoint)?;
+  let runner = process::identity(launched.id());
   if let Some(runner) = &runner {
     runners::record_runner(name, runner)?;
   }
@@ -62,22 +60,10 @@ pub(crate) fn attempt(saga: &Saga, state: &State, gate: Gate, id: &str) -> anyho
     held: None,
     unquoted: None,
     asked_for_quotes: false,
-    wrote: false,
   })
 }
 
-/// Every run of a gate ends here, also one whose own `saga go` was stopped, so the hook of its agent starts here.
 pub(crate) fn settle_attempt(name: &str, stored: State, attempt: Attempt, answer: Answer, unshown: bool) -> anyhow::Result<Receipt> {
-  let ran = after::Ran {
-    agent: after::agent_of(&attempt),
-    step: step_of(&stored, &attempt),
-  };
-  let receipt = settle_answer(name, stored, attempt, answer, unshown)?;
-  after::start(name, ran, receipt.passed.is_some());
-  Ok(receipt)
-}
-
-fn settle_answer(name: &str, stored: State, attempt: Attempt, answer: Answer, unshown: bool) -> anyhow::Result<Receipt> {
   let cleared = machine::without_attempt(stored.clone(), &attempt.hash);
   let read = include::read_saga(&stored.saga);
   if !attempt.reviewer.is_empty() && attempt.reviewer != review::reviewer_set() {
@@ -97,11 +83,11 @@ fn settle_answer(name: &str, stored: State, attempt: Attempt, answer: Answer, un
   };
   let answered = match (attempt.gate, &answer) {
     (Gate::Review, Answer::Approve) => "approved",
-    (Gate::Review, Answer::Reject(_)) => "rejected",
+    (Gate::Review, Answer::Reject(_) | Answer::Found(_)) => "rejected",
     (Gate::Review, Answer::Escalate(_)) => "escalated",
     _ => "",
   };
-  let cap = review::round_cap()?;
+  let cap = crate::config::load()?.round_cap();
   let event = match attempt.gate {
     Gate::Review => Event::Reviewed { answer, cap },
     Gate::When => Event::Asked { answer, cap },
@@ -194,7 +180,7 @@ pub(crate) fn recover(name: &str, stored: State) -> anyhow::Result<()> {
         stored = machine::with_attempt(stored, &attempt.hash, |running| running.judged = attempt.judged.clone())
           .ok_or(keys::NO_GATE)
           .map_err(anyhow::Error::msg)?;
-        let unshown = matches!(&answer, Answer::Reject(reason) if reason != review::INTERRUPTED);
+        let unshown = matches!(&answer, Answer::Found(_)) || matches!(&answer, Answer::Reject(reason) if reason != review::INTERRUPTED);
         (answer, unshown)
       }
       None => return Ok(()),

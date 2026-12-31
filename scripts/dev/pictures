@@ -25,11 +25,9 @@ project() {
   mkdir -p "$work/$1/.saga/sagas" "$work/$1/.saga/chapters"
   cd "$work/$1"
   git init -q
-  cat > .saga/config.toml << 'TOML'
-[saga]
-kinds = { feature = "green", bugfix = "red", design = "blue" }
+  cat >> "$XDG_CONFIG_HOME/saga/config.toml" << TOML
 
-[saga.hooks]
+[project."$PWD".saga.hooks]
 read = "sh .saga/review.sh"
 issues = "cat .saga/issues.jsonl"
 TOML

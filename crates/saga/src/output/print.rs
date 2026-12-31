@@ -1,8 +1,8 @@
-use crate::features;
+use crate::config;
 use crate::format::saga::{Chapter, Check, Saga};
 use crate::gates::{outcome, router};
 use crate::output::message::{self, Block, Guide, Message};
-use crate::output::wording::{Said, Wording};
+use crate::output::wording::Said;
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::point;
 use crate::progression::types::{Judged, Refused, Reply, State, Stopped};
@@ -70,7 +70,6 @@ impl Shown<'_> {
   fn first(&self, decision: &Decision) -> String {
     let words = match decision {
       Decision::Stop(Stop::Complete) => String::from("complete"),
-      Decision::Stop(Stop::Held) => format!("stopped by the user at {}", self.place()),
       Decision::Stop(Stop::Paused) => format!("paused at {}", self.place()),
       Decision::Stop(Stop::Asks) => format!("stopped at {}, for the user", self.place()),
       Decision::Stop(Stop::Until(_)) => format!("waiting at {}", self.place()),
@@ -85,7 +84,7 @@ impl Shown<'_> {
   }
 
   fn builds(&self) -> anyhow::Result<bool> {
-    Ok(matches!(self.working().map(|working| &working.check), Some(Check::Build { .. })) && features::enabled(features::BUILDER)?)
+    Ok(matches!(self.working().map(|working| &working.check), Some(Check::Build { .. })) && config::load()?.hook("write").is_some())
   }
 
   pub(crate) fn stop_words(&self, seen: &Seen) -> anyhow::Result<Option<String>> {
@@ -105,7 +104,7 @@ impl Shown<'_> {
       Stop::Stuck(why) => Some(format!("stuck: {}", self.stuck(why))),
       Stop::Asks => seen.question.as_ref().map(|question| format!("sign-off: {}", question.title)),
       Stop::Until(at) => Some(format!("waits until {}", Moment::at(*at).written())),
-      Stop::Held | Stop::Paused | Stop::Complete => None,
+      Stop::Paused | Stop::Complete => None,
     })
   }
 
@@ -128,7 +127,6 @@ impl Shown<'_> {
       Decision::InFlight => Said::Running,
       Decision::Ready(_) => Said::Ready,
       Decision::Stop(Stop::Complete) => Said::Complete,
-      Decision::Stop(Stop::Held) => Said::StoppedByTheUser,
       Decision::Stop(Stop::Paused) => Said::Paused,
       Decision::Stop(Stop::Asks) => Said::AsksTheUser,
       Decision::Stop(Stop::Until(_)) => Said::WaitsUntil,
@@ -145,34 +143,9 @@ impl Shown<'_> {
     }
   }
 
-  /// What the step itself says comes next. Only a stop the agent works on has it.
-  fn own_next(&self, said: Said) -> Option<Wording> {
-    match said {
-      Said::CheckFailed | Said::FixFailed => self.written(false),
-      Said::ReviewRejected | Said::Fix | Said::UserRejected => self.written(true),
-      _ => None,
-    }
-  }
-
-  fn written(&self, rejected: bool) -> Option<Wording> {
-    let chapter = self.chapter()?;
-    let own = self.working()?.texts.next.clone();
-    let dirty = chapter.texts.next_dirty.clone();
-    let reviews = matches!(chapter.check, Check::Verdict { .. }) && !chapter.by_user;
-    match (reviews, self.state.fixing()) {
-      (true, None) => dirty,
-      (true, Some(_)) => own.or(dirty.filter(|_| rejected)),
-      _ => own,
-    }
-  }
-
   pub(crate) fn block(&self, seen: &Seen) -> anyhow::Result<Block> {
     let running = self.state.running().as_ref().map(|attempt| {
-      let after = match (self.state.held.is_some(), self.state.paused) {
-        (true, _) => " (stops after it, by the user)",
-        (false, true) => " (pauses after it)",
-        (false, false) => "",
-      };
+      let after = if self.state.paused.is_some() { " (pauses after it)" } else { "" };
       format!("{}{}", outcome::gate_word(attempt.gate), after)
     });
     let working = self.working();
@@ -220,7 +193,7 @@ impl Shown<'_> {
     let name = shell_quoted(self.name);
     let go = if store::started()?.len() > 1 { format!("saga go --saga {}", name) } else { String::from("saga go") };
     let said = self.said(decision);
-    Ok(Guide::of(said, &[("go", &go), ("name", &name)], self.own_next(said).as_ref()))
+    Ok(Guide::of(said, &[("go", &go), ("name", &name)]))
   }
 
   pub(crate) fn left(&self, seen: &Seen, (passes, wakes): (Vec<String>, bool), rules: &Rules) -> anyhow::Result<Block> {
@@ -257,7 +230,7 @@ pub(crate) fn print_answered(name: &str, saga: &Saga, state: &State) -> anyhow::
 }
 
 pub(crate) fn hint_lines(said: Said) -> Vec<String> {
-  message::render(&Message::Hint(Guide::of(said, &[("go", "saga go")], None)))
+  message::render(&Message::Hint(Guide::of(said, &[("go", "saga go")])))
 }
 
 pub(crate) fn print_lines(lines: Vec<String>) {

@@ -194,9 +194,6 @@ pub(super) fn long_saga(steps: usize) -> (String, String, String) {
   for step in 1..=steps {
     let chapter = step.div_ceil(STEPS_A_CHAPTER);
     if step % STEPS_A_CHAPTER == 1 {
-      if chapter % 10 == 1 {
-        let _ = writeln!(status, "milestone {}: Milestone {}", chapter / 10 + 1, chapter / 10 + 1);
-      }
       let _ = writeln!(status, "chapter {} / feature green: Add part {} of the export, from its contract to its commit", chapter, chapter);
       if chapter > 1 {
         let _ = writeln!(status, "    needs {}", chapter - 1);

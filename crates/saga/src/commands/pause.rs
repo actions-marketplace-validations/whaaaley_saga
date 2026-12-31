@@ -6,7 +6,7 @@ use crate::output::print::{self, Shown};
 use crate::output::texts::NO_SAGA;
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::point;
-use crate::progression::types::State;
+use crate::progression::types::Attempt;
 use crate::requests::question;
 use crate::state::{history, owners, store};
 
@@ -22,7 +22,7 @@ pub(crate) fn named(chosen: Option<String>) -> anyhow::Result<String> {
   }
 }
 
-pub(crate) fn stop(chosen: Option<String>, by_user: bool) -> Outcome {
+pub(crate) fn pause(chosen: Option<String>) -> Outcome {
   let name = named(chosen)?;
   let _lock = store::lock()?;
   edit::keep(&name)?;
@@ -32,32 +32,21 @@ pub(crate) fn stop(chosen: Option<String>, by_user: bool) -> Outcome {
     Decision::Stop(Stop::Asks) => return Err(anyhow::anyhow!("{} already waits for the user", name)),
     _ => {}
   }
-  let was = if by_user { state.held.is_some() } else { state.paused };
-  let state = match by_user {
-    true => State {
-      held: state.held.or_else(|| Some(lib::process::now_millis())),
-      ..state
-    },
-    false => machine::paused(state, true),
-  };
+  let was = state.paused.is_some();
+  let state = machine::paused(state);
   history::record(&machine::pause_event(&saga, &state).filter(|_| !was).into_iter().collect::<Vec<_>>());
   store::write_state(&name, &state)?;
   let shown = Shown { name: &name, saga: &saga, state: &state };
   let block = shown.block(&shown.seen())?;
-  let first = match state.running() {
-    Some(attempt) => {
-      let stops = if by_user { "stops" } else { "pauses" };
-      format!("{}: {} once the {} of step {} finishes", saga.name, stops, outcome::gate_word(attempt.gate), state.at(&saga) + 1)
-    }
-    None => block.first,
-  };
+  let pauses = |attempt: &Attempt| format!("{}: pauses once the {} of step {} finishes", saga.name, outcome::gate_word(attempt.gate), state.at(&saga) + 1);
+  let first = state.running().as_ref().map_or(block.first, pauses);
   let guide: Option<Guide> = block.guide;
   print::print_block(Block { first, guide, ..Block::default() });
   Ok(0)
 }
 
 /// Sets, moves or takes away the chapter after which the saga pauses by itself.
-pub(crate) fn after(chosen: Option<String>, chapter: &str, by_user: bool) -> Outcome {
+pub(crate) fn after(chosen: Option<String>, chapter: &str) -> Outcome {
   let name = named(chosen)?;
   let _lock = store::lock()?;
   edit::keep(&name)?;
@@ -65,11 +54,11 @@ pub(crate) fn after(chosen: Option<String>, chapter: &str, by_user: bool) -> Out
   anyhow::ensure!(!state.complete(), "{} is complete", name);
   let (state, event, said) = match chapter {
     "none" => {
-      let (state, event) = point::taken_away(state, by_user)?;
+      let (state, event) = point::taken_away(state);
       (state, event, String::from("no pause point"))
     }
     _ => {
-      let (state, point, event) = point::set(&name, &saga, state, chapter, by_user)?;
+      let (state, point, event) = point::set(&name, &saga, state, chapter)?;
       (state, event, format!("pauses after chapter {}, step {}: {}", point.chapter, point.step, point.label))
     }
   };
@@ -86,7 +75,7 @@ pub(crate) fn resume(chosen: Option<String>) -> Outcome {
   let _lock = store::lock()?;
   edit::keep(&name)?;
   let (saga, state) = store::load(&name)?;
-  anyhow::ensure!(state.held.is_some() || state.paused, "{} is not stopped", name);
+  anyhow::ensure!(state.paused.is_some(), "{} is not paused", name);
   let step = state.at(&saga) + 1;
   let running = state.running().is_some();
   history::record(&(!running).then(|| format!("Resumed at step {}", step)).into_iter().collect::<Vec<_>>());

@@ -1,9 +1,10 @@
 use crate::Outcome;
 use crate::commands::registry;
 use crate::format::projects;
-use crate::progression::machine::APPROVED_FOR_THE_USER;
+use crate::progression::machine::{self, APPROVED_FOR_THE_USER};
 use crate::state::{history, store};
 use lib::counts::{compact, counted};
+use saga_format::history::{history_line, whole_lines};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -200,7 +201,7 @@ pub(super) fn chapters(events: &[(u64, String)]) -> Vec<Chapter> {
     open.waited += waiting.take().map_or(0, |asked| begun.saturating_sub(asked));
     waiting = waits(text).then_some(*at);
     last = *at;
-    open.rejected |= text.starts_with("Review rejected on step ");
+    open.rejected |= text.starts_with(machine::REJECTED);
     open.runs.extend(run);
     if let Some((number, title)) = done {
       open.close(number, Some(title), *at);
@@ -306,7 +307,7 @@ fn told(chapter: &Chapter) -> Vec<String> {
 
 fn by_run(text: &str) -> BTreeMap<u64, Events> {
   let mut runs: BTreeMap<u64, Events> = BTreeMap::new();
-  for (run, _, at, event) in history::whole_lines(text).filter_map(history::history_line) {
+  for (run, _, at, event) in whole_lines(text).filter_map(history_line) {
     runs.entry(run).or_default().push((at, String::from(event)));
   }
   runs

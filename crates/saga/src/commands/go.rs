@@ -1,9 +1,9 @@
 use crate::Outcome;
-use crate::commands::edit;
-use crate::format::saga::{Check, Saga};
+use crate::commands::{edit, remind, worked};
+use crate::format::saga::Saga;
 use crate::gates::drive::{Gates, Live, Manner};
 use crate::gates::outcome::Answer;
-use crate::gates::{after, attempt, build, check, outcome, review};
+use crate::gates::{attempt, build, check, outcome, review};
 use crate::output::message::{self, Block, Message};
 use crate::output::print::{self, Shown};
 use crate::output::{texts, warn};
@@ -20,7 +20,6 @@ use anyhow::Context;
 use lib::folders::{self, Folders};
 use lib::process;
 use saga_format::stream::{EventLog, Press};
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,6 +35,9 @@ const WAIT_SETTLE: Duration = Duration::from_millis(50);
 const RUNNING_POLL: Duration = Duration::from_millis(200);
 
 const IN_FLIGHT_LIMIT: Duration = Duration::from_secs(if folders::TELLS_CLOSED { 5 } else { 1 });
+
+/// Names the run the window shows, in the environment of the `saga go` a press starts.
+const SEEN_RUN: &str = "SAGA_RUN";
 
 struct Ran {
   name: String,
@@ -53,7 +55,10 @@ struct Ran {
 pub(crate) fn go(chosen: Option<String>) -> Outcome {
   if let Some(name) = chosen {
     store::check_started(&name)?;
-    return tell(&drive(&Real::default(), &name, Mode::Named, true)?);
+    return match std::env::var(SEEN_RUN) {
+      Ok(run) => pressed(&name, run),
+      Err(_) => tell(&drive(&Real::default(), &name, Mode::Named, true)?),
+    };
   }
   let names = store::started()?;
   anyhow::ensure!(!names.is_empty(), texts::NO_SAGA);
@@ -68,19 +73,12 @@ pub(crate) fn go(chosen: Option<String>) -> Outcome {
   Ok(code)
 }
 
-pub(crate) fn carry_on(name: &str) -> Outcome {
-  store::check_started(name)?;
-  report(&drive(&Real::default(), name, Mode::Driving, false)?)
-}
-
-/// Answers the stop of the run a button showed, and leaves it to the saga's own driver to tell its agent.
-pub(crate) fn again(name: &str, run: &str) -> Outcome {
-  store::check_started(name)?;
-  let gates = Real {
-    run: Some(String::from(run)),
-    ..Real::default()
-  };
-  report(&drive(&gates, name, Mode::Named, false)?)
+/// Drives the run a button showed, and leaves it to the saga's own driver to tell its agent.
+fn pressed(name: &str, run: String) -> Outcome {
+  let gates = Real { run: Some(run), ..Real::default() };
+  let ran = drive(&gates, name, Mode::Named, false)?;
+  print::print_block(ran.block);
+  Ok(if ran.stop.agent() { 2 } else { 0 })
 }
 
 /// Prints a run to the agent, whose driver then never tells it of the same completion.
@@ -92,10 +90,6 @@ fn tell(ran: &Ran) -> Outcome {
     note_told(&path, &[ran])?;
   }
   Ok(code)
-}
-
-fn report(ran: &Ran) -> Outcome {
-  print_ran(ran).map(|(code, _)| code)
 }
 
 fn print_ran(ran: &Ran) -> anyhow::Result<(i32, bool)> {
@@ -192,7 +186,6 @@ fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<
 struct Real {
   session: Option<String>,
   run: Option<String>,
-  paused_by_edit: Cell<bool>,
 }
 
 impl Real {
@@ -214,12 +207,8 @@ impl Gates for Real {
   fn load(&self, name: &str) -> anyhow::Result<(Saga, State)> {
     check::check_run(name, self.run.as_deref())?;
     owners::guard(self.session.as_ref().and_then(|_| owners::owner(name)).as_deref(), self.session.as_deref())?;
-    self.paused_by_edit.set(edit::keep(name)?);
+    edit::keep(name)?;
     store::load(name)
-  }
-
-  fn just_paused(&self) -> bool {
-    self.paused_by_edit.get()
   }
 
   fn wait(&self, guard: fs::File, name: &str) {
@@ -245,12 +234,9 @@ impl Gates for Real {
     history::record(&events);
   }
 
-  fn hooked(&self) -> bool {
-    after::runs()
-  }
-
-  fn wait_for_hook(&self) {
-    after::wait();
+  fn unchanged(&self, name: &str, state: &State) -> bool {
+    let rejected = remind::last_event(name, state, |event| event.starts_with(machine::REJECTED));
+    rejected.ok().flatten().is_some_and(|at| !worked::changed_since(at))
   }
 
   fn shows(&self, name: &str) -> anyhow::Result<()> {
@@ -274,21 +260,19 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
   let gate = prepared.as_ref().map_or(Gate::Check, |_| Gate::Build);
   let counted = manner.answering || prepared.is_some();
   let _lease = review::take_driver_lease(name)?;
-  let (id, launched) = outcome::issue(name, saga, state, gate, &working.check, counted)?;
-  let commanded = matches!(working.check, Check::Command { .. } | Check::Build { .. });
+  let run = working.check.run().context("this step has no check saga runs")?;
+  let (id, launched) = outcome::issue(name, saga, state, gate, run, counted)?;
   let log = match prepared {
-    None if commanded => Log::begin(name, "check", number, &working.title, None, place.map(|(entry, inner)| (entry, inner, round)), manner.chained),
-    _ => Log::none(),
+    None => Log::begin(name, "check", number, &working.title, None, place.map(|(entry, inner)| (entry, inner, round)), manner.chained),
+    Some(_) => Log::none(),
   };
   drop(guard);
-  let pid = launched.pid();
+  let pid = launched.id();
   let answer = match prepared {
-    Some(prepared) => build::build_then_check(prepared, name, &id, launched, (&working.check, &rules))?,
+    Some(prepared) => build::build_then_check(prepared, name, &id, launched, (run, &rules))?,
     None => {
-      let answer = check::run_runner(launched, &working.check, &log, &rules);
-      if commanded {
-        log.end(check_outcome(&answer));
-      }
+      let answer = check::run_runner(launched, run, &log, &rules);
+      log.end(check_outcome(&answer));
       answer
     }
   };
@@ -296,23 +280,16 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
 }
 
 fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answering): (&str, bool), rules: &Rules) -> anyhow::Result<(String, Option<usize>)> {
-  let asked = Check::Command {
-    run: String::from(run),
-    output: None,
-    cwd: None,
-  };
   let _lease = review::take_driver_lease(name)?;
-  let (id, launched) = outcome::issue(name, saga, state, Gate::When, &asked, answering)?;
+  let (id, launched) = outcome::issue(name, saga, state, Gate::When, run, answering)?;
   drop(guard);
-  let pid = launched.pid();
+  let pid = launched.id();
   settled(name, &id, pid, check::ask(launched, run, rules))
 }
 
-fn settled(name: &str, id: &str, pid: Option<u32>, answer: Answer) -> anyhow::Result<(String, Option<usize>)> {
+fn settled(name: &str, id: &str, pid: u32, answer: Answer) -> anyhow::Result<(String, Option<usize>)> {
   let guard = store::lock()?;
-  if let Some(pid) = pid {
-    runners::forget_runner(&guard, name, pid);
-  }
+  runners::forget_runner(&guard, name, pid);
   let receipt = attempt::settle(&guard, name, id, answer)?;
   Ok((receipt.outcome, receipt.passed))
 }
@@ -781,7 +758,8 @@ mod tests {
     let on = |stops: &[Stop]| stops.iter().map(Waits::on).fold(Waits::default(), Waits::with);
 
     assert_eq!(on(&[Stop::Until(9), Stop::Asks, Stop::Until(4), Stop::Paused]), Waits { user: true, until: Some(4) });
-    assert_eq!(on(&[Stop::Paused, Stop::Complete]), Waits::default());
+    assert_eq!(on(&[Stop::Paused, Stop::Complete]), Waits { user: true, until: None });
+    assert_eq!(on(&[Stop::Complete]), Waits::default());
   }
 
   #[test]

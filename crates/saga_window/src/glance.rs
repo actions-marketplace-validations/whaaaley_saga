@@ -1,47 +1,13 @@
 use crate::components::tabs::TabState;
 use crate::loops;
 use crate::parse::{self, Current, View};
-use crate::tabs::{Lifecycle, SagaTab};
+use crate::tabs::Lifecycle;
 use lib::local_time::Moment;
-use std::collections::HashMap;
-use std::path::Path;
-
-#[derive(Debug, PartialEq, Clone, Copy)]
-pub(crate) struct Worked {
-  pub(crate) at: u64,
-  pub(crate) until: u64,
-}
-
-pub(crate) type Workers = HashMap<SagaTab, Worked>;
+pub(crate) use saga_format::status::Worked;
 
 pub(crate) const WORKED_STEP: std::time::Duration = std::time::Duration::from_secs(60);
 
-pub(crate) const WORKED_COMMAND: [&str; 2] = ["status", "--worked"];
-
 pub(crate) const REMIND_COMMAND: &str = "remind";
-
-pub(crate) fn worked_lines(text: &str) -> Vec<(String, Worked)> {
-  let line = |line: &str| {
-    let (head, until) = line.rsplit_once(" until ")?;
-    let (name, at) = head.rsplit_once(" worked ")?;
-    Some((
-      String::from(name),
-      Worked {
-        at: at.parse().ok()?,
-        until: until.parse().ok()?,
-      },
-    ))
-  };
-  text.lines().filter_map(line).collect()
-}
-
-pub(crate) fn landed(workers: &mut Workers, project: &Path, text: &str) {
-  workers.retain(|tab, _| tab.project != project);
-  workers.extend(worked_lines(text).into_iter().map(|(saga, worked)| {
-    let project = project.to_path_buf();
-    (SagaTab { project, saga }, worked)
-  }));
-}
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub(crate) enum Mood {
@@ -104,10 +70,9 @@ pub(crate) fn glance(view: Option<&View>, asked: bool, worked: Option<Worked>, n
     Lifecycle::Complete => None,
     _ if asked => said(Mood::Waits, String::from("Waits for you")),
     Lifecycle::User => said(Mood::Waits, String::from("Waits for you")),
-    Lifecycle::Paused => said(Mood::Paused, String::from("Paused")),
-    Lifecycle::Held => match worked {
-      Some(since) => said(Mood::Paused, format!("Stopped by you, {}", parse::ago(now.saturating_sub(since.at) / 1000))),
-      None => said(Mood::Paused, String::from("Stopped by you")),
+    Lifecycle::Paused => match worked {
+      Some(since) => said(Mood::Paused, format!("Paused, {}", parse::ago(now.saturating_sub(since.at) / 1000))),
+      None => said(Mood::Paused, String::from("Paused")),
     },
     Lifecycle::Running => match next_at(current.as_deref(), now) {
       Some(text) => said(Mood::Rests, text),
@@ -169,7 +134,7 @@ mod tests {
     let running = |gate: &str| text(&format!("running step 2 of 3\nrunning: {gate}"), minutes(200, 15));
 
     assert_eq!(running("check"), Some((Mood::Gate, String::from("Checking step 2"))));
-    assert_eq!(running("check (stops after it, by the user)"), Some((Mood::Gate, String::from("Checking step 2"))));
+    assert_eq!(running("check (pauses after it)"), Some((Mood::Gate, String::from("Checking step 2"))));
     assert_eq!(running("review"), Some((Mood::Gate, String::from("Reviewing step 2"))));
     assert_eq!(running("build"), Some((Mood::Gate, String::from("Building step 2"))));
     assert_eq!(running("when"), Some((Mood::Gate, String::from("On step 2"))));
@@ -180,8 +145,8 @@ mod tests {
     let worked = minutes(1, 15);
 
     assert_eq!(text("stopped at step 2 of 3, for the user", worked), Some((Mood::Waits, String::from("Waits for you"))));
-    assert_eq!(text("paused at step 2 of 3", worked), Some((Mood::Paused, String::from("Paused"))));
-    assert_eq!(text("stopped by the user at step 2 of 3", minutes(5, 0)), Some((Mood::Paused, String::from("Stopped by you, 5m ago"))));
+    assert_eq!(text("paused at step 2 of 3", None), Some((Mood::Paused, String::from("Paused"))));
+    assert_eq!(text("paused at step 2 of 3", minutes(5, 0)), Some((Mood::Paused, String::from("Paused, 5m ago"))));
     let asked = glance(Some(&shown(FOR_THE_AGENT)), true, worked, NOW);
     assert_eq!(asked.map(|glance| glance.mood), Some(Mood::Waits));
   }
@@ -205,17 +170,5 @@ mod tests {
       assert_eq!(waits(&format!("{day} {time}")), Some((Mood::Rests, format!("Next at {time}"))));
     }
     assert_eq!(waits("2020-12-08 09:05"), Some((Mood::Rests, String::from("Next at Dec 8, 09:05"))));
-  }
-
-  #[test]
-  fn a_project_s_new_times_replace_all_its_old_ones_and_no_other_project_s() {
-    let mut workers = Workers::new();
-    landed(&mut workers, Path::new("/a"), "plan worked 5 until 9\ngone worked 1 until 2\n");
-    landed(&mut workers, Path::new("/b"), "plan worked 7 until 8\n");
-    landed(&mut workers, Path::new("/a"), "plan worked 6 until 10\nplan worked soon until 3\n");
-
-    let mut found: Vec<(String, u64)> = workers.iter().map(|(tab, worked)| (tab.project.display().to_string(), worked.at)).collect();
-    found.sort();
-    assert_eq!(found, [(String::from("/a"), 6), (String::from("/b"), 7)]);
   }
 }

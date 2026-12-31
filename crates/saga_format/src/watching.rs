@@ -6,7 +6,6 @@ pub const WINDOWS_SOCKET: &str = "saga-window-windows.sock";
 pub enum Ask {
   Watch(PathBuf),
   Done(PathBuf),
-  Taken,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -15,9 +14,6 @@ pub enum Event {
   Joined,
   Changed { folder: PathBuf, name: String },
   Lost,
-  Sent(PathBuf),
-  All,
-  Preview { project: PathBuf, saga: String },
 }
 
 fn escaped(text: &str) -> String {
@@ -50,15 +46,11 @@ pub fn ask_line(ask: &Ask) -> Option<String> {
   let (word, folder) = match ask {
     Ask::Watch(folder) => ("watch", folder),
     Ask::Done(folder) => ("done", folder),
-    Ask::Taken => return Some(String::from("taken")),
   };
   folder.to_str().filter(|folder| folder.starts_with('/')).map(|folder| format!("{} {}", word, escaped(folder)))
 }
 
 pub fn ask_of(line: &str) -> Option<Ask> {
-  if line == "taken" {
-    return Some(Ask::Taken);
-  }
   match line.split_once(' ')? {
     ("watch", folder) => path_of(folder).map(Ask::Watch),
     ("done", folder) => path_of(folder).map(Ask::Done),
@@ -72,10 +64,7 @@ pub fn event_line(event: &Event) -> Option<String> {
     Event::Ready => Some(String::from("ready")),
     Event::Joined => Some(String::from("joined")),
     Event::Lost => Some(String::from("lost")),
-    Event::All => Some(String::from("all")),
     Event::Changed { folder, name } => Some(format!("changed {}\t{}", written(folder)?, escaped(name))),
-    Event::Sent(project) => Some(format!("sent {}", written(project)?)),
-    Event::Preview { project, saga } => Some(format!("preview {}\t{}", written(project)?, escaped(saga))),
   }
 }
 
@@ -84,20 +73,13 @@ pub fn event_of(line: &str) -> Option<Event> {
     "ready" => return Some(Event::Ready),
     "joined" => return Some(Event::Joined),
     "lost" => return Some(Event::Lost),
-    "all" => return Some(Event::All),
     _ => {}
   }
-  let (word, rest) = line.split_once(' ')?;
-  if word == "sent" {
-    return path_of(rest).map(Event::Sent);
-  }
-  let (path, field) = rest.split_once('\t')?;
-  let (path, field) = (path_of(path)?, unescaped(field)?);
-  match word {
-    "changed" => Some(Event::Changed { folder: path, name: field }),
-    "preview" => Some(Event::Preview { project: path, saga: field }),
-    _ => None,
-  }
+  let (folder, name) = line.strip_prefix("changed ")?.split_once('\t')?;
+  Some(Event::Changed {
+    folder: path_of(folder)?,
+    name: unescaped(name)?,
+  })
 }
 
 #[cfg(test)]
@@ -114,20 +96,13 @@ mod tests {
       folder: path(folder),
       name: String::from(name),
     };
-    let preview = Event::Preview {
-      project: path("/a b"),
-      saga: String::from("sagas/one.toml"),
-    };
     let lines = [
       (Event::Ready, "ready"),
       (Event::Joined, "joined"),
       (Event::Lost, "lost"),
-      (Event::All, "all"),
       (changed("/a b", "c.log"), "changed /a b\tc.log"),
       (changed("/a", ""), "changed /a\t"),
       (changed("/a\tb\\c\nd", "e\tf"), "changed /a\\tb\\\\c\\nd\te\\tf"),
-      (Event::Sent(path("/a b")), "sent /a b"),
-      (preview, "preview /a b\tsagas/one.toml"),
     ];
 
     for (event, line) in lines {
@@ -138,7 +113,7 @@ mod tests {
 
   #[test]
   fn each_request_is_written_as_its_line_and_read_back() {
-    for (ask, line) in [(Ask::Watch(path("/a b")), "watch /a b"), (Ask::Done(path("/a\\n")), "done /a\\\\n"), (Ask::Taken, "taken")] {
+    for (ask, line) in [(Ask::Watch(path("/a b")), "watch /a b"), (Ask::Done(path("/a\\n")), "done /a\\\\n")] {
       assert_eq!(ask_line(&ask).as_deref(), Some(line));
       assert_eq!(ask_of(line), Some(ask));
     }
@@ -149,7 +124,7 @@ mod tests {
     for line in ["", "watch", "watch a", "look /a", "done /a\\x", "watch /a\\"] {
       assert_eq!(ask_of(line), None, "{:?}", line);
     }
-    for line in ["", "readyy", "changed /a", "changed a\tb", "sent a", "sent /a\\x", "told /a\tb"] {
+    for line in ["", "readyy", "changed /a", "changed a\tb", "changed /a\\x\tb", "told /a\tb", "all"] {
       assert_eq!(event_of(line), None, "{:?}", line);
     }
   }
@@ -160,7 +135,6 @@ mod tests {
     use std::os::unix::ffi::OsStrExt;
     let odd = PathBuf::from(std::ffi::OsStr::from_bytes(b"/a\xff"));
 
-    assert_eq!(event_line(&Event::Sent(odd.clone())), None);
     assert_eq!(event_line(&Event::Changed { folder: odd.clone(), name: String::new() }), None);
     assert_eq!(ask_line(&Ask::Watch(odd)), None);
     assert_eq!(ask_line(&Ask::Watch(PathBuf::from("."))), None);

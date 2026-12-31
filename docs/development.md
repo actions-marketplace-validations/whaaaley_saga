@@ -57,7 +57,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | --- | --- |
 | `Cargo.toml` | the workspace: its four crates and the dependencies, edition and version they share |
 | `crates/saga/src/main.rs` | the CLI's entry, routing each command to its module |
-| `crates/saga/src/commands/` | one module per command, such as `start`, `go`, `stop`, `accept` and `init` |
+| `crates/saga/src/commands/` | one module per command, such as `start`, `go`, `pause`, `accept` and `init` |
 | `crates/saga/src/format/` | the saga file: reading it, splicing its includes and linting it |
 | `crates/saga/src/requests/` | the user's requests and the saga's hash |
 | `crates/saga/src/gates/` | the gates: command checks, reviews, builds and outcomes |
@@ -66,7 +66,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/saga/src/output/` | what commands print, and in `wording.rs` the one way from `prompts.toml` to an agent |
 | `crates/saga_window/src/` | the window, built as `saga-window`, with its reusable pieces in `crates/saga_window/src/components/` |
 | `crates/saga_window/src/preview/` | the window preview, built as `saga-window-preview` from `window_preview.rs`: its component list, each component's states, and the made-up sagas they draw |
-| `crates/saga_format/src/` | the facts both binaries read about files on disk: the project registry's path and the saga format version |
+| `crates/saga_format/src/` | what both binaries share: the project registry's path, the saga format version, the form of `saga status --json` and a line of the history log |
 | `crates/lib/src/` | the parts that know nothing of saga, as [the architecture](architecture.md#code-that-knows-nothing-of-saga) lists |
 | `assets/` | the window's bundled files: the Inter and JetBrains Mono fonts in `fonts/`, and Phosphor's icons in `icons/`, some moved by a fraction of a pixel to draw sharp, beside the spinner |
 | `crates/saga_window/assets/` | the window's sounds in `sounds/`, [the app icon](window.md#the-app-icon) at each size in `app-icon/`, and what puts it into a launcher in `launcher/` |
@@ -91,7 +91,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `scripts/check test` | runs every test |
 | `scripts/check cov` | runs every test with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), and lists each changed line no test runs |
 
-`scripts/check test` ends with `scripts/dev/starter`, which copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
+`scripts/check test` ends with `scripts/dev/starter`. It has `scripts/dev/settings` compare the table of settings in docs/config.md with the code. It also copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
 
 One test calls real models, so no check runs it. Run it after a change to the reviewer's brief or to how saga asks again. It names each read hook to try on a line of its own, best with less capable models, and says how often the first answer was complete, and how often asking again completed one that wasn't:
 

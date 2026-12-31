@@ -1,15 +1,8 @@
 use crate::style::{AMBER, LINE_RATIO, MUTED, RED};
 use gpui::{Div, InteractiveElement, ParentElement, Styled, div, px, rgb};
+use saga_format::finding::{Harm, Marks, unmarked};
 
 const MARKS_SIZE: f32 = 12.;
-const HARMS: [&str; 3] = ["high", "medium", "low"];
-const LEVELS: [&str; 3] = ["certain", "likely", "doubtful"];
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Marks {
-  pub harm: String,
-  pub level: String,
-}
 
 /// The number or the word saga puts before a finding, and the finding.
 fn numbered(line: &str) -> (&str, &str) {
@@ -20,44 +13,38 @@ fn numbered(line: &str) -> (&str, &str) {
   line.split_at(start)
 }
 
-/// A finding without the harm and level saga opens it with, and those two. Only saga's own words there count.
+/// A finding without the harm and level saga opens it with, and those two.
 pub(crate) fn split(line: &str) -> (String, Option<Marks>) {
   let (number, rest) = numbered(line);
-  let opened = HARMS.iter().flat_map(|harm| LEVELS.map(|level| (*harm, level))).find_map(|(harm, level)| {
-    let words = rest.strip_prefix(&format!("{} harm, {}: ", harm, level))?;
-    let marks = Marks {
-      harm: String::from(harm),
-      level: String::from(level),
-    };
-    Some((format!("{}{}", number, words), Some(marks)))
-  });
-  opened.unwrap_or_else(|| (String::from(line), None))
+  let (marks, words) = unmarked(rest);
+  (format!("{}{}", number, words), marks)
 }
 
-fn harm_color(harm: &str) -> u32 {
+fn harm_color(harm: Harm) -> u32 {
   match harm {
-    "high" => RED,
-    "medium" => AMBER,
-    _ => MUTED,
+    Harm::High => RED,
+    Harm::Medium => AMBER,
+    Harm::Low => MUTED,
   }
 }
 
-pub(crate) fn marks_line(marks: &Marks) -> Div {
-  let harm = div().debug_selector(|| String::from("finding-harm")).text_color(rgb(harm_color(&marks.harm))).child(format!("{} harm", marks.harm));
-  let level = div().debug_selector(|| String::from("finding-level")).child(marks.level.clone());
+pub(crate) fn marks_line(marks: Marks) -> Div {
+  let harm = div().debug_selector(|| String::from("finding-harm")).text_color(rgb(harm_color(marks.harm))).child(format!("{} harm", marks.harm.name()));
+  let level = div().debug_selector(|| String::from("finding-level")).child(marks.level.name());
   let line = div().flex().flex_wrap().gap_x_3().text_size(px(MARKS_SIZE)).line_height(px(MARKS_SIZE * LINE_RATIO)).text_color(rgb(MUTED));
   line.child(harm).child(level)
 }
 
 pub(crate) fn finding(line: &str) -> Div {
   let (words, marks) = split(line);
-  div().flex().flex_col().child(div().child(words)).children(marks.as_ref().map(marks_line))
+  div().flex().flex_col().child(div().child(words)).children(marks.map(marks_line))
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
   use gpui::{IntoElement, point, size};
+  use saga_format::finding::Level;
 
   #[test]
   fn a_finding_s_marks_leave_its_words_as_the_reviewer_wrote_them() {
@@ -65,10 +52,7 @@ mod tests {
     for number in ["1. ", "12. ", "skipped: ", ""] {
       let read = split(&format!("{}medium harm, certain: {}", number, words));
 
-      let marks = Marks {
-        harm: String::from("medium"),
-        level: String::from("certain"),
-      };
+      let marks = Marks { harm: Harm::Medium, level: Level::Certain };
       assert_eq!(read, (format!("{}{}", number, words), Some(marks)));
     }
   }
@@ -82,7 +66,7 @@ mod tests {
 
   #[test]
   fn each_harm_has_its_own_color() {
-    assert_eq!(HARMS.map(harm_color), [RED, AMBER, MUTED]);
+    assert_eq!([Harm::High, Harm::Medium, Harm::Low].map(harm_color), [RED, AMBER, MUTED]);
   }
 
   #[gpui::test]

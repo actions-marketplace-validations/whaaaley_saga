@@ -52,21 +52,16 @@ impl Place {
     command
   }
 
-  fn sending(&self, args: &[&str]) -> std::thread::JoinHandle<Output> {
-    let mut command = self.command(args);
-    std::thread::spawn(move || command.stdin(Stdio::null()).output().unwrap())
-  }
-
   fn run(&self, args: &[&str]) -> Output {
     self.command(args).stdin(Stdio::null()).output().unwrap()
   }
 
-  fn watch(&self, args: &[&str]) -> Watch {
-    Watch::spawn(self.command(&[&["watch"], args].concat()))
+  fn watch(&self) -> Watch {
+    Watch::spawn(self.command(&["watch"]))
   }
 
-  fn ready(&self, args: &[&str]) -> Watch {
-    let watch = self.watch(args);
+  fn ready(&self) -> Watch {
+    let watch = self.watch();
     assert_eq!(watch.next(), "ready");
     watch
   }
@@ -110,11 +105,6 @@ impl Watch {
   fn until(&self, wanted: &str) {
     let ends = Instant::now() + PATIENCE;
     while self.lines.recv_timeout(ends.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("no {:?}", wanted)) != wanted {}
-  }
-
-  fn take(&mut self, wanted: &str) {
-    assert_eq!(self.next(), wanted);
-    self.ask("taken");
   }
 
   fn quiet(&self) {
@@ -163,7 +153,7 @@ fn words(output: &Output) -> String {
 #[test]
 fn a_changed_file_is_told_by_its_folder_and_name() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   let folder = place.at("project");
   watch.ask(&format!("watch {}", folder.display()));
   watch.settle(&place.at("probe"));
@@ -181,7 +171,7 @@ fn a_changed_file_is_told_by_its_folder_and_name() {
 #[test]
 fn nothing_is_told_while_nothing_changes() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   watch.ask(&format!("watch {}", place.at("project").display()));
   watch.settle(&place.at("probe"));
 
@@ -191,7 +181,7 @@ fn nothing_is_told_while_nothing_changes() {
 #[test]
 fn a_folder_that_comes_later_is_told_and_then_watched() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   let folder = place.at("project/one/two");
   watch.ask(&format!("watch {}", folder.display()));
   watch.settle(&place.at("probe"));
@@ -206,7 +196,7 @@ fn a_folder_that_comes_later_is_told_and_then_watched() {
 #[test]
 fn a_folder_no_longer_asked_for_is_told_no_more() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   let folder = place.at("project");
   watch.ask(&format!("watch {}", folder.display()));
   watch.ask(&format!("done {}", folder.display()));
@@ -220,7 +210,7 @@ fn a_folder_no_longer_asked_for_is_told_no_more() {
 #[test]
 fn a_tab_a_newline_and_a_backslash_in_a_path_stay_on_one_line() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   let folder = place.at("project/a\tb\\c\nd");
   fs::create_dir(&folder).unwrap();
   let asked = format!("{}/a\\tb\\\\c\\nd", place.at("project").display());
@@ -235,7 +225,7 @@ fn a_tab_a_newline_and_a_backslash_in_a_path_stay_on_one_line() {
 #[test]
 fn a_line_it_cannot_read_ends_it() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
 
   watch.ask("look here");
 
@@ -250,7 +240,7 @@ fn a_line_it_cannot_read_ends_it() {
 #[test]
 fn closing_its_input_ends_it_and_frees_the_socket() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   assert!(place.socket().exists());
   assert_eq!(fs::metadata(place.socket()).unwrap().permissions().mode() & 0o077, 0);
 
@@ -259,92 +249,39 @@ fn closing_its_input_ends_it_and_frees_the_socket() {
 }
 
 #[test]
-fn a_second_start_hands_its_project_over_and_ends() {
+fn a_second_start_ends_and_leaves_the_first() {
   let place = Place::new();
-  let mut first = place.ready(&["--all"]);
+  let first = place.ready();
 
-  let mut second = place.watch(&["../other"]);
+  let mut second = place.watch();
 
-  first.take(&format!("sent {}", place.at("other").display()));
   assert_eq!(second.next(), "joined");
   assert_eq!(second.ended().0, 0);
+  first.quiet();
   assert!(place.socket().exists());
 }
 
 #[test]
-fn a_second_start_with_no_project_asks_for_every_saga() {
+fn saga_window_leaves_the_window_open_on_windows_the_only_one() {
   let place = Place::new();
-  let mut first = place.ready(&["."]);
+  let watch = place.ready();
 
-  let mut second = place.watch(&["--all"]);
+  let ran = place.run(&["window"]);
 
-  first.take("all");
-  assert_eq!(second.next(), "joined");
-  assert_eq!(second.ended().0, 0);
-}
-
-#[test]
-fn saga_window_joins_the_window_open_on_windows() {
-  let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
-  let (project, other) = (format!("sent {}", place.at("project").display()), format!("sent {}", place.at("other").display()));
-  let joins: [(&[&str], &[&str]); 5] = [
-    (&["window", "../other", "."], &[&other, &project]),
-    (&["window"], &[&project]),
-    (&["window", "-C", "../other"], &[&other]),
-    (&["window", "-a", "../other"], &[&other]),
-    (&["window", "--all"], &["all"]),
-  ];
-
-  for (args, told) in joins {
-    let sent = place.sending(args);
-    for line in told {
-      watch.take(line);
-    }
-    let sent = sent.join().unwrap();
-    assert_eq!((sent.status.code(), words(&sent).as_str()), (Some(0), ""), "{:?}", args);
-  }
-}
-
-#[test]
-fn saga_window_waits_until_the_window_has_taken_every_project() {
-  let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
-
-  let sent = place.sending(&["window", "../other", "."]);
-  watch.take(&format!("sent {}", place.at("other").display()));
-  assert_eq!(watch.next(), format!("sent {}", place.at("project").display()));
+  assert_eq!((ran.status.code(), words(&ran).as_str()), (Some(0), ""));
   watch.quiet();
-  assert!(!sent.is_finished());
-
-  watch.ask("taken");
-  assert_eq!(sent.join().unwrap().status.code(), Some(0));
 }
 
 #[test]
-fn a_preview_reaches_the_window_open_on_windows() {
+fn saga_window_and_watch_take_no_word() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
 
-  let sent = place.sending(&["window", "--preview", "sagas/one.toml"]);
+  for args in [["window", "--all"], ["window", "-a"], ["window", "."], ["window", "--tab"], ["watch", "--all"], ["watch", "."]] {
+    let ran = place.run(&args);
 
-  watch.take(&format!("preview {}\tsagas/one.toml", place.at("project").display()));
-  let sent = sent.join().unwrap();
-  assert_eq!(sent.status.code(), Some(0), "{}", words(&sent));
-}
-
-#[test]
-fn a_tab_asked_for_by_name_never_goes_to_the_window_on_windows() {
-  let place = Place::new();
-  let watch = place.ready(&[]);
-
-  for args in [&["window", "--tab", "one"][..], &["window", "-C"]] {
-    let ran = place.run(args);
-
-    assert_eq!(ran.status.code(), Some(2), "{}", words(&ran));
-    assert!(words(&ran).contains("saga-window not found"), "{}", words(&ran));
+    assert_eq!(ran.status.code(), Some(2), "{args:?}");
+    assert!(words(&ran).contains("usage: saga"), "{}", words(&ran));
   }
-  watch.quiet();
 }
 
 #[test]
@@ -360,23 +297,21 @@ fn with_no_window_on_windows_saga_window_looks_for_the_linux_one() {
 #[test]
 fn a_socket_left_by_a_killed_one_is_replaced() {
   let place = Place::new();
-  let mut killed = place.ready(&["--all"]);
+  let mut killed = place.ready();
   killed.child.kill().unwrap();
   killed.child.wait().unwrap();
   assert!(place.socket().exists());
 
-  let mut watch = place.ready(&["--all"]);
+  let _watch = place.ready();
 
-  let sent = place.sending(&["window"]);
-  watch.take(&format!("sent {}", place.at("project").display()));
-  assert_eq!(sent.join().unwrap().status.code(), Some(0));
+  assert_eq!(place.run(&["window"]).status.code(), Some(0));
 }
 
 #[test]
 fn without_a_runtime_folder_it_holds_no_socket() {
   let place = Place::new();
-  let mut first = place.command(&["watch", "--all"]);
-  let mut second = place.command(&["watch", "--all"]);
+  let mut first = place.command(&["watch"]);
+  let mut second = place.command(&["watch"]);
   first.env_remove("XDG_RUNTIME_DIR");
   second.env_remove("XDG_RUNTIME_DIR");
 
@@ -386,23 +321,12 @@ fn without_a_runtime_folder_it_holds_no_socket() {
   assert!(!place.socket().exists());
 }
 
-#[test]
-fn a_project_that_is_no_folder_is_refused() {
-  let place = Place::new();
-
-  let ran = place.run(&["watch", "nowhere"]);
-
-  assert_eq!(ran.status.code(), Some(2));
-  assert!(words(&ran).contains("nowhere is not a folder"), "{}", words(&ran));
-  assert!(!place.socket().exists());
-}
-
 // A Mac's disk refuses such a name.
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn a_name_that_is_not_utf_8_is_told_as_the_folder_alone() {
   let place = Place::new();
-  let mut watch = place.ready(&["--all"]);
+  let mut watch = place.ready();
   let folder = place.at("project");
   watch.ask(&format!("watch {}", folder.display()));
   watch.settle(&place.at("probe"));
@@ -417,7 +341,7 @@ fn another_file_in_the_socket_s_place_is_left_and_refused() {
   let place = Place::new();
   fs::write(place.socket(), "mine").unwrap();
 
-  let ran = place.run(&["watch", "--all"]);
+  let ran = place.run(&["watch"]);
 
   assert_eq!(ran.status.code(), Some(2));
   assert!(words(&ran).contains("cannot share a window through"), "{}", words(&ran));

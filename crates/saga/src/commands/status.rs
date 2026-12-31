@@ -1,45 +1,39 @@
-use crate::commands::stop;
-use crate::format::saga::{Chapter, Check, Saga};
-use crate::format::{include, lint, version};
-use crate::gates::{build, outcome, review, router};
+use crate::Outcome;
+use crate::commands::report;
+use crate::format::saga::Saga;
+use crate::format::version;
+use crate::gates::outcome;
 use crate::output::message::{self, Guide, Message};
 use crate::output::print::{self, Seen, Shown};
 use crate::output::texts::NO_SAGA;
 use crate::output::wording::Said;
 use crate::progression::machine::{self, Decision, Stop};
-use crate::progression::point;
-use crate::progression::types::{Active, Finding, Judged, State};
+use crate::progression::types::State;
 use crate::requests::question;
-use crate::state::agents::Spent;
-use crate::state::{agents, history, owners, signed, store};
-use crate::{Outcome, features, usage};
-use anyhow::Context;
-use std::fs;
+use crate::state::{owners, store};
+use saga_format::status as form;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum View {
   Blocks,
   Steps,
-  Marks,
-  Tokens,
 }
 
-pub(crate) fn word(decision: &Decision) -> &'static str {
+pub(crate) fn standing(decision: &Decision) -> form::State {
   match decision {
-    Decision::Ready(_) | Decision::InFlight | Decision::Stop(Stop::Until(_)) => "running",
-    Decision::Stop(Stop::Asks) => "user",
-    Decision::Stop(Stop::Held) => "held",
-    Decision::Stop(Stop::Paused) => "paused",
-    Decision::Stop(Stop::Complete) => "complete",
-    Decision::Stop(_) => "agent",
+    Decision::Ready(_) | Decision::InFlight | Decision::Stop(Stop::Until(_)) => form::State::Running,
+    Decision::Stop(Stop::Asks) => form::State::User,
+    Decision::Stop(Stop::Paused) => form::State::Paused,
+    Decision::Stop(Stop::Complete) => form::State::Complete,
+    Decision::Stop(_) => form::State::Agent,
   }
 }
 
-fn code(words: &[&str]) -> i32 {
-  if words.iter().any(|word| matches!(*word, "running" | "agent" | "paused")) {
+fn code(states: &[form::State]) -> i32 {
+  if states.iter().any(|state| matches!(state, form::State::Running | form::State::Agent)) {
     return 1;
   }
-  if words.iter().any(|word| matches!(*word, "user" | "held")) { 3 } else { 0 }
+  if states.iter().any(|state| matches!(state, form::State::User | form::State::Paused)) { 3 } else { 0 }
 }
 
 pub(crate) fn status(chosen: Option<String>, view: View) -> Outcome {
@@ -58,14 +52,14 @@ fn view_all(names: &[String], view: View) -> Outcome {
   Ok(code(&view_words(names, view)?))
 }
 
-fn view_words(names: &[String], view: View) -> anyhow::Result<Vec<&'static str>> {
+fn view_words(names: &[String], view: View) -> anyhow::Result<Vec<form::State>> {
   let mut words = Vec::new();
   for (index, name) in names.iter().enumerate() {
     let (saga, state) = store::load(name)?;
     let state = outcome::as_it_stands(name, state);
     let shown = Shown { name, saga: &saga, state: &state };
     let seen = shown.seen();
-    if index > 0 && matches!(view, View::Blocks | View::Steps) {
+    if index > 0 {
       println!();
     }
     match view {
@@ -73,27 +67,10 @@ fn view_words(names: &[String], view: View) -> anyhow::Result<Vec<&'static str>>
         print::print_block(shown.block(&seen)?);
       }
       View::Steps => print_steps(&shown, &seen)?,
-      View::Marks => print_marks(&saga, name)?,
-      View::Tokens => print_tokens(&shown),
     }
-    words.push(word(&seen.decision));
+    words.push(standing(&seen.decision));
   }
   Ok(words)
-}
-
-fn print_tokens(shown: &Shown) {
-  let (saga, state) = (shown.saga, shown.state);
-  let under_way = state.running().as_ref().map(|_| (state.at(saga) + 1, state.rejected() + 1));
-  let runs = agents::runs(shown.name);
-  let numbered = runs.iter().filter_map(|run| {
-    let (entry, inner) = run.place();
-    Some((machine::index_of(saga, entry, inner)? + 1, run))
-  });
-  let mut numbered: Vec<(usize, &Spent)> = numbered.filter(|(step, run)| under_way != Some((*step, run.round())) || !run.said_nothing()).collect();
-  numbered.sort_by_key(|(step, run)| (*step, run.round(), run.agent()));
-  for (step, run) in numbered {
-    println!("{} {} {} {} {} {}", step, run.round(), run.agent(), run.new, run.cached, run.model.as_deref().unwrap_or(agents::UNNAMED));
-  }
 }
 
 pub(crate) fn session(session: &str) -> Outcome {
@@ -130,14 +107,14 @@ fn unfinished(session: &str) -> anyhow::Result<Vec<String>> {
   let mut names = Vec::new();
   for name in store::started()?.into_iter().filter(|name| owners::owner(name).as_deref() == Some(session)) {
     let (saga, state) = store::load(&name)?;
-    if word(&question::decision(&saga, &state)) != "complete" {
+    if standing(&question::decision(&saga, &state)) != form::State::Complete {
       names.push(name);
     }
   }
   Ok(names)
 }
 
-fn session_here(session: &str, names: Vec<String>) -> anyhow::Result<Vec<&'static str>> {
+fn session_here(session: &str, names: Vec<String>) -> anyhow::Result<Vec<form::State>> {
   let (mine, others): (Vec<String>, Vec<String>) = names.into_iter().partition(|name| owners::drives(name, session));
   let words = view_words(&mine, View::Blocks)?;
   let owned: Vec<(String, String)> = others.into_iter().filter_map(|name| owners::owner(&name).map(|owner| (name, owner))).collect();
@@ -155,67 +132,9 @@ fn session_here(session: &str, names: Vec<String>) -> anyhow::Result<Vec<&'stati
   Ok(words)
 }
 
-/// The text the step under way sends, made as the gate itself makes it, so the user reads it before an agent does.
-pub(crate) fn brief(chosen: Option<String>) -> Outcome {
-  let name = stop::named(chosen)?;
-  let (saga, state) = store::load(&name)?;
-  let state = outcome::as_it_stands(&name, state);
-  anyhow::ensure!(!state.complete(), "{} is complete", name);
-  let chapter = &saga.chapter[state.at(&saga)];
-  let working = state.fixing().map_or(chapter, |index| &chapter.steps[index]);
-  let sent = match &working.check {
-    Check::Verdict { .. } if !working.by_user || machine::stands_in(&saga, &state) => Some(review::preview(&name, &saga, &state)?),
-    Check::Build { .. } if features::enabled(features::BUILDER)? => Some(build::brief(&saga, &state)?),
-    _ => None,
-  };
-  match sent {
-    Some(sent) => print!("{}", sent.ended()),
-    None => println!("step {} of {} sends nothing: {}", state.at(&saga) + 1, name, router::describe(&working.check, working.by_user)),
-  }
-  Ok(0)
-}
-
 pub(crate) fn listed() -> anyhow::Result<Vec<String>> {
   let project = std::env::current_dir()?;
   Ok(store::started()?.into_iter().filter(|name| version::is_listed(&project, name)).collect())
-}
-
-pub(crate) fn list() -> Outcome {
-  for name in listed()? {
-    let Ok(stored) = store::read_state(&name) else { continue };
-    let word = match store::load(&name) {
-      Ok((saga, state)) => word(&question::decision(&saga, &state)),
-      Err(_) => "agent",
-    };
-    println!("{} {} run {}", name, word, stored.run);
-  }
-  Ok(0)
-}
-
-pub(crate) fn preview(view: Option<&str>, saga: &str) -> Outcome {
-  let path = include::resolve_saga(saga)?;
-  if view == Some("--inputs") {
-    return print_inputs(&path);
-  }
-  let read = include::read_saga(&path)?;
-  if view == Some("--marks") {
-    print_marks(&read, &include::stem(&path))?;
-    return Ok(0);
-  }
-  println!("{}", read.name);
-  print_listing(&read, &machine::fresh(), &[]);
-  let mut lines = lint::warnings(&read, &[]);
-  lines.extend(print::hint_lines(Said::NotStarted));
-  print::print_lines(lines);
-  Ok(0)
-}
-
-pub(crate) fn print_marks(saga: &Saga, name: &str) -> anyhow::Result<()> {
-  let builder = crate::features::enabled(crate::features::BUILDER)?;
-  for (index, chapter) in saga.chapter.iter().enumerate() {
-    println!("{} {} {}", name, index + 1, router::gate_name(chapter, builder));
-  }
-  Ok(())
 }
 
 pub(crate) fn passed_places(saga: &Saga, state: &State) -> Vec<usize> {
@@ -228,220 +147,94 @@ pub(crate) fn passed_places(saga: &Saga, state: &State) -> Vec<usize> {
   passed
 }
 
-pub(crate) fn inputs(chosen: Option<String>) -> Outcome {
-  let Some(name) = chosen else { return Err(anyhow::Error::msg(usage())) };
-  store::check_started(&name)?;
-  let state = store::read_state(&name)?;
-  print_inputs(&state.saga)
-}
-
-pub(crate) fn print_inputs(path: &str) -> Outcome {
-  include::tried_inputs();
-  let read = include::read_saga(path);
-  let here = std::env::current_dir().and_then(fs::canonicalize).with_context(|| "cannot read the working folder")?;
-  for path in include::tried_inputs() {
-    println!("{}", fs::canonicalize(&path).unwrap_or_else(|_| here.join(&path)).display());
-  }
-  read?;
-  for input in crate::config::inputs() {
-    println!("{}", input.display());
-  }
-  Ok(0)
-}
-
-pub(crate) fn agent_output(chosen: Option<String>, step: Option<&str>) -> Outcome {
-  let Some(name) = chosen else { return Err(anyhow::Error::msg(usage())) };
-  store::check_started(&name)?;
-  if !crate::features::window_enabled(crate::features::SIDEBAR)? {
-    println!("sidebar off");
-    return Ok(0);
-  }
-  let Some(step) = step else {
-    print!("{}", agents::output(&name));
-    return Ok(0);
-  };
-  let (saga, _) = store::load(&name)?;
-  let place = step.parse::<usize>().ok().and_then(|number| machine::place_of(&saga, number.checked_sub(1)?));
-  let Some((entry, inner)) = place else {
-    return Err(anyhow::anyhow!("no step {} in {}", step, name));
-  };
-  print!("{}", agents::kept_output(&name, &entry, inner));
-  Ok(0)
-}
-
-pub(crate) fn screens(chosen: Option<String>, step: &str) -> Outcome {
-  let (Some(name), Ok(number)) = (chosen, step.parse::<usize>()) else { return Err(anyhow::Error::msg(usage())) };
-  store::check_started(&name)?;
-  let (saga, state) = store::load(&name)?;
-  let index = number.checked_sub(1).filter(|index| signed::place(&saga, *index).is_some());
-  let index = index.with_context(|| format!("{} holds no step {}", name, number))?;
-  let here = std::env::current_dir().and_then(fs::canonicalize).with_context(|| "cannot read the working folder")?;
-  let found = signed::kept(&name, &saga, &state, index).unwrap_or_else(|| signed::listed(&saga, &state, index));
-  for path in found {
-    println!("{}", here.join(path).display());
-  }
-  Ok(0)
-}
-
-pub(crate) fn events(chosen: Option<String>, cursor: &str) -> Outcome {
-  let Some(name) = chosen else { return Err(anyhow::Error::msg(usage())) };
-  store::check_started(&name)?;
-  let parsed = cursor.split_once(':').and_then(|(run, seq)| Some((run.parse::<u64>().ok()?, seq.parse::<usize>().ok()?)));
-  let Some((run, after)) = parsed else {
-    return Err(anyhow::anyhow!("{} is not a <run>:<seq> cursor", cursor));
-  };
-  let state = store::read_state(&name)?;
-  anyhow::ensure!(state.run == run, "{} was restarted since run {}; it acts on no other run", name, run);
-  for (seq, at, event) in history::events_after(&name, &state, after)? {
-    println!("{} {} {}", seq, at, event);
-  }
-  Ok(0)
-}
-
 fn print_steps(shown: &Shown, seen: &Seen) -> anyhow::Result<()> {
   println!("{}", shown.saga.name);
-  let stop = shown.stop_words(seen)?.map(|stop| format!("    {:<8} {}", "stop", stop));
-  let asks = seen.question.as_ref().map(|question| format!("    {:<8} sign-off {}", "asks", question.id));
-  let lines: Vec<String> = stop.into_iter().chain(asks).collect();
-  print_listing(shown.saga, shown.state, &lines);
+  let stop = shown.stop_words(seen)?.map(|stop| row("stop", &stop));
+  let asks = seen.question.as_ref().map(|question| row("asks", &format!("sign-off {}", question.id)));
+  let stands: Vec<String> = stop.into_iter().chain(asks).collect();
+  if let Some(runs) = &shown.saga.runs {
+    println!("    runs {}", runs);
+  }
+  for chapter in report::chapters(shown.saga, shown.state)? {
+    print::print_lines(heading(&chapter));
+    for step in &chapter.steps {
+      print::print_lines(step_lines(step, &stands));
+    }
+  }
   if seen.decision == Decision::Stop(Stop::Complete) {
     println!("complete");
   }
   Ok(())
 }
 
-pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
-  if let Some(runs) = &saga.runs {
-    println!("    runs {}", runs);
+fn row(label: &str, text: &str) -> String {
+  format!("    {:<8} {}", label, text)
+}
+
+fn heading(chapter: &form::Chapter) -> Vec<String> {
+  let Some(number) = chapter.number else { return Vec::new() };
+  let mut lines = vec![format!("chapter {} / {} {}: {}", number, chapter.kind, chapter.color, chapter.label)];
+  lines.extend(chapter.began.map(|began| format!("    began {}", began)));
+  if !chapter.needs.is_empty() {
+    lines.push(format!("    needs {}", chapter.needs.join(", ")));
   }
-  let passed = passed_places(saga, state);
-  let mut labeled = 0;
-  let mut milestones = 0;
-  let chapter_of: Vec<usize> = saga
-    .entries
-    .iter()
-    .scan(0, |seen, entry| {
-      *seen += usize::from(entry.group.is_some());
-      Some(*seen)
-    })
-    .collect();
-  let pauses = state.point.as_ref().and_then(|point| point::standing(saga, point));
-  for entry in &saga.entries {
-    let active = state.active.as_ref().filter(|active| active.entry == entry.id);
-    let aside = state.aside.as_ref().filter(|aside| aside.active.entry == entry.id && aside.reply.is_none());
-    if let Some(label) = &entry.milestone {
-      milestones += 1;
-      println!("milestone {}: {}", milestones, label);
-    }
-    if let Some(group) = &entry.group {
-      labeled += 1;
-      match &entry.kind {
-        Some((kind, color)) => println!("chapter {} / {} {}: {}", labeled, kind, color, group),
-        None => println!("chapter {}: {}", labeled, group),
-      }
-      if let Some(began) = state.began.iter().find(|began| began.id == entry.id) {
-        println!("    began {}", began.at);
-      }
-      if entry.written && !entry.needs.is_empty() {
-        let named: Vec<String> = entry
-          .needs
-          .iter()
-          .map(|need| match saga.entries.iter().position(|found| &found.id == need).map(|at| chapter_of[at]) {
-            Some(0) | None => format!("id:{}", need),
-            Some(number) => number.to_string(),
-          })
-          .collect();
-        println!("    needs {}", named.join(", "));
-      }
-      if pauses.as_ref().and_then(|point| point.through.last()) == Some(&entry.id) {
-        println!("    pauses");
-      }
-    }
-    for (index, chapter) in saga.chapter.iter().enumerate().skip(entry.first).take(entry.count) {
-      let inner = index - entry.first;
-      let why = machine::why_skipped(state, &entry.id, inner);
-      let label = match active {
-        _ if why.is_some() => "skipped",
-        _ if passed.contains(&index) => "passed",
-        Some(found) if inner == found.inner => "active",
-        _ if aside.is_some_and(|aside| aside.active.inner == inner) => "waiting",
-        _ => "locked",
-      };
-      println!("  {:<7} {}. {}{}", label, index + 1, chapter.title, round_suffix(saga, state, index, label));
-      print::print_lines(why.map(|why| format!("    {:<8} {}", "reason", why)).into_iter().collect());
-      if label == "active" {
-        print_fixes(chapter, state);
-        print::print_lines(stop.to_vec());
-      }
-      for round in state.kept.iter().filter(|round| machine::index_of(saga, &round.id, round.inner) == Some(index)) {
-        print_round(round.round, round.by_user, &round.findings);
-        print_skipped(&round.judged);
-        print_worked(round.fixes.iter().map(|fix| (fix.done, &fix.title)));
-      }
-      let here = |active: &&Active| active.entry == entry.id && active.inner == inner && !active.findings.is_empty();
-      if let Some(active) = state.under_way().find(here) {
-        print_round(active.rejected, active.by_user, &active.findings);
-        print_skipped(&active.judged);
-        if label != "active" {
-          let ran = active.fixing.unwrap_or(active.fixes.len());
-          print_worked(active.fixes.iter().enumerate().map(|(place, title)| (place < ran, title)));
-        }
-      }
-    }
+  if chapter.pauses {
+    lines.push(String::from("    pauses"));
+  }
+  lines
+}
+
+fn step_lines(step: &form::Step, stands: &[String]) -> Vec<String> {
+  let label = match step.state {
+    form::StepState::Passed => "passed",
+    form::StepState::Active => "active",
+    form::StepState::Waiting => "waiting",
+    form::StepState::Skipped => "skipped",
+    form::StepState::Locked => "locked",
+  };
+  let mut lines = vec![format!("  {:<7} {}. {}{}", label, step.number, step.title, round_suffix(step))];
+  lines.extend(step.reason.iter().map(|why| row("reason", why)));
+  lines.extend(step.fixes.iter().map(|fix| row(fix_label(fix.state), &fix.title)));
+  if step.state == form::StepState::Active {
+    lines.extend_from_slice(stands);
+  }
+  for round in &step.rounds {
+    lines.push(format!("    round {}{}", round.number, if round.by_user { " / user" } else { "" }));
+    let findings = round
+      .findings
+      .iter()
+      .enumerate()
+      .map(|(number, finding)| (if finding.answered { "answered" } else { "open" }, format!("{}. {}", number + 1, finding.text)));
+    let skipped = round.skipped.iter().enumerate().map(|(number, skipped)| ("skipped", format!("{}. {}: {}", number + 1, skipped.finding, skipped.reason)));
+    let fixes = round.fixes.iter().map(|fix| (fix_label(fix.state), fix.title.clone()));
+    lines.extend(findings.chain(skipped).chain(fixes).map(|(label, text)| format!("  {}", row(label, &text))));
+  }
+  lines
+}
+
+fn fix_label(state: form::FixState) -> &'static str {
+  match state {
+    form::FixState::Done => "done",
+    form::FixState::Active => "active",
+    form::FixState::Locked => "locked",
+    form::FixState::Stopped => "stopped",
   }
 }
 
-fn print_worked<'a>(fixes: impl Iterator<Item = (bool, &'a String)>) {
-  for (done, title) in fixes {
-    println!("      {:<8} {}", if done { "done" } else { "stopped" }, title);
+fn round_suffix(step: &form::Step) -> String {
+  if step.round == 1 && !ends_like_rounds(&step.title) {
+    return String::new();
+  }
+  if step.state == form::StepState::Active {
+    format!(" (round {})", step.round)
+  } else {
+    format!(" ({} rounds)", step.round)
   }
 }
 
-fn print_skipped(judged: &Judged) {
-  for (number, skipped) in judged.skipped.iter().enumerate() {
-    println!("      skipped  {}. {}: {}", number + 1, skipped.finding, skipped.reason);
-  }
-}
-
-pub(crate) fn print_round(round: usize, by_user: bool, findings: &[Finding]) {
-  println!("    round {}{}", round, if by_user { " / user" } else { "" });
-  for (number, finding) in findings.iter().enumerate() {
-    let label = if finding.answered { "answered" } else { "open" };
-    println!("      {:<8} {}. {}", label, number + 1, finding.text);
-  }
-}
-
-pub(crate) fn round_suffix(saga: &Saga, state: &State, index: usize, label: &str) -> String {
-  let forced = ends_like_rounds(&saga.chapter[index].title);
-  if label == "active" {
-    if state.rejected() == 0 && !forced {
-      return String::new();
-    }
-    return format!(" (round {})", state.rejected() + 1);
-  }
-  let found = state.rounds.iter().find(|record| machine::index_of(saga, &record.id, record.inner) == Some(index));
-  match found {
-    Some(record) => format!(" ({} rounds)", record.rounds),
-    None if forced => String::from(" (1 rounds)"),
-    None => String::new(),
-  }
-}
-
-pub(crate) fn ends_like_rounds(text: &str) -> bool {
+fn ends_like_rounds(text: &str) -> bool {
   let Some((_, suffix)) = text.rsplit_once(" (") else { return false };
   let Some(inside) = suffix.strip_suffix(')') else { return false };
   let counted = inside.strip_prefix("round ").or_else(|| inside.strip_suffix(" rounds"));
   counted.is_some_and(|count| count.parse::<usize>().is_ok())
-}
-
-fn print_fixes(chapter: &Chapter, state: &State) {
-  let Some(running) = state.fixing() else { return };
-  for (index, step) in chapter.steps.iter().enumerate() {
-    let label = match index.cmp(&running) {
-      std::cmp::Ordering::Less => "done",
-      std::cmp::Ordering::Equal => "active",
-      std::cmp::Ordering::Greater => "locked",
-    };
-    println!("    {:<8} {}", label, step.title);
-  }
 }
