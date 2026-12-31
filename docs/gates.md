@@ -43,6 +43,8 @@ It opens only when its condition holds, never on a failure.
 | agent builder gate | Saga, once the builder `hooks.write` runs has ended | a one-time unlock id issued to the check's runner | the runner presents it when the step's check exits 0 after the builder |
 | user gate | the user | the id of the question the stop asks | the window's Accept or Reject runs `saga accept --id <id>` or `saga reject --id <id> <reason>` |
 
+### One lock for all gates
+
 All gates share one lock interface, read from one gate router in `crates/saga/src/gates/`, so each is as hard to get past as the others:
 
 1. Saga takes the gate's lock and issues a one-time id, storing only its hash.
@@ -57,10 +59,15 @@ All gates share one lock interface, read from one gate router in `crates/saga/sr
 A command gate is a `command_succeed` step.
 
 - A run, as [`saga go`](commands.md#saga-go) states, runs the check itself, under the gate's lock for the whole run.
+
 - The check runs as its own process group, bounded by [`check_limit`](config.md#rules). A timed-out check rejects with `check timed out` rather than counting as a failing exit.
+
 - A check that times out leaves nothing running: saga stops its group and every process it started, also one that made a group of its own, as `timeout` does. The same holds for a reviewer or a builder past its limit.
+
 - Every result, pass or fail, goes through the unlock.
+
 - A check ends when its command exits. Saga stops any process the command left running in its group, so a background process never holds the check open.
+
 - A check can read saga but never change it: every command that writes a saga exits 2 with `a check cannot change a saga` from inside a check.
 
 ## User gates
@@ -82,6 +89,8 @@ The brief gains one line after its first, which tells the reviewer it answers fo
 | `reject` with any finding that stands | the findings go to the agent, and the `saga go` after it fixes them asks the reviewer again |
 | `escalate` | the step asks the user, with the reviewer's reason |
 | no answer, a time out, no `hooks.read` command set, or a rejection that reaches the round cap | the step asks the user, with that as the reason |
+
+#### What it leaves to you
 
 - A step left to the user, and a step the user has answered once, stays the user's: the reviewer is never asked about it again. So it never approves what the user rejected.
 - A step with `check = { gate = "user_review", user_only = true }` always asks the user. Put it on anything that cannot be undone. `user_only` on any other gate makes the saga invalid.
@@ -113,6 +122,8 @@ hooks.read = "via claude --read-only"
 - Saga creates that folder, and clears it whenever the saga starts over.
 - The starter set's reviewers do not use it. Via keeps their conversation for the project, in a folder of its own.
 - `SAGA_REVIEW_DIR` sits outside the project rather than in the tree the agent under review edits, so the agent never writes the reviewer's session.
+
+#### When no reviewer can be named
 
 When no reviewer can be named, a run reaching the step stops before issuing any id:
 
@@ -166,10 +177,15 @@ The text `saga init` writes names no place to start reading, such as `git diff -
 Before each review, saga writes what changed to a changes file, one for each repository, in `.saga/review/<saga>/`, so a reviewer that cannot run git still sees all of it. The brief names each file by its path from the project folder.
 
 - The repositories are those in `.saga/repos`, one `<path> [<base>]` a line, its path relative to the project folder and holding no space. Without that file, or with an empty one, it is the repository the project is in. A project in none gets no file.
+
 - Each file holds the list of files not committed, then every edit and new file not committed, then every commit not pushed, `HEAD --not --remotes`, newest first. A commit on any remote branch counts as pushed. A file git ignores is left out.
+
 - `<base>` names a commit to start from instead, as `<base>..HEAD`.
+
 - A repository with no remote and no `<base>` gives no commits, and the file says so.
+
 - When git fails for any of them, the review does not start: saga exits 2 with `cannot read the changes of <path>` and git's reason. The files never pass a failure off as no changes.
+
 - Saga never changes a repository's index or files to do this, and clears the folder before it writes.
 
 ### The answer
@@ -192,6 +208,8 @@ The reviewer prints its reply on standard output and ends it with one JSON line,
 - a `reject` left with no finding is presented as `escalate` with `the reviewer rejected without findings`, so a reject never records a blank finding.
 - The answer is the last line that is not blank, parsed with serde_json against one schema. JSON quoted earlier in the reply never counts.
 - When the reviewer exits, saga reads that line once its output ends, or `OUTPUT_GRACE`, set in `crates/saga/src/gates/check.rs`, after the exit when a child it left still holds the output open.
+
+#### When the answer can't be read
 
 Anything else is no answer: text, a code fence after the JSON line, a JSON line that does not parse, one naming another id, a verdict, level or harm saga does not know, a missing key or an extra one, or a finding with a blank part. Saga then [asks again](#asking-again):
 
@@ -221,6 +239,8 @@ The brief lists the points, and the reviewer's JSON line answers each one, also 
 | `checked` | what the reviewer opened or ran for it |
 | `found` | what it found, also when that is nothing |
 
+#### When an answer is missing
+
 An answer is complete once every point the step lists has both `checked` and `found`, neither of them blank. Saga sees that they are there, not that they are true.
 When a point has no such answer, saga asks again:
 
@@ -229,11 +249,18 @@ When a point has no such answer, saga asks again:
 3. It repeats this until every point has an answer. Then the verdict counts, a `reject` with its findings and an `approve` as a pass.
 4. Once saga has [asked as often as it may](#asking-again), it stops. The step is [stuck](commands.md#stuck-steps) with `no answer to <points>`, and the findings so far after it, which the agent tells the user. They stay [open under the step](commands.md#kept-rounds) too, where you read them with harm and level. It never passes.
 
+#### Rules for asking again
+
 - Asking again is no review round, so it takes nothing from the round cap. All of it is within the one `agent_limit` of the review. When that passes after a first reply, the step is stuck in the same way.
+
 - A follow-up whose reply can't be read counts as one that answered nothing.
+
 - An `escalate` needs no answers, since the step is stuck anyway.
+
 - A quote saga can't find goes back first, as [Which findings stand](#which-findings-stand) states, and the points after it.
+
 - An answer to a point the step doesn't list is passed over, and so is every answer to a step that lists none.
+
 - Under the output of the run that decided the review, saga writes each answer to the agent log, `saga: answer: <point>: <checked>; <found>`, in the order of the step's points. A finding from an earlier reply follows as `saga: kept: <finding>`. The window draws both under the result.
 
 ### Asking again
@@ -272,6 +299,8 @@ A reviewer shows its evidence, so a finding that cites a line that is not there,
 | `level` | how sure the reviewer is, never how much the finding matters |
 | `harm` | what the problem would do if the finding is right, never how sure the reviewer is |
 
+#### How sure, and how much harm
+
 | Level | When the reviewer picks it |
 | --- | --- |
 | `certain` | the quoted lines alone show it, to anyone reading them beside the rule |
@@ -284,9 +313,14 @@ A reviewer shows its evidence, so a finding that cites a line that is not there,
 | `medium` | some case misbehaves or misleads, or a promised test or document is missing |
 | `low` | nobody using it would notice: wording, style or tidiness |
 
+#### Who reads these words
+
 - The reviewer learns these words from the brief in [`prompts.toml`](config.md#prompts). Saga itself reads only the six keys and the values in the two tables.
+
 - An agent reads a finding as one line, `<at>: <problem> (rule: <rule>)`, a newline inside a part joined into a space. That goes for the working agent, a builder and the next review's brief.
+
 - You read the same line after `<harm> harm, <level>: `, in the window, the [history log](window.md#the-history-log) and the agent log.
+
 - Findings stand in the order of the code everywhere: by the path as the reviewer wrote it, then by the first line, and two at one place as the reviewer gave them. So a number means the same finding to the agent and to you, and tells the agent nothing of the harm.
 
 ### Which findings stand
@@ -298,9 +332,14 @@ Only findings that stand reach the agent. A finding stands when its reviewer can
 3. A finding whose quote is still not found is skipped, its reason `the quoted lines are not in <file>`, unless `unproven_findings` says `send`. When the follow-up gives no answer, the first answer counts and its findings with no quote found are skipped so.
 4. Every other one stands and sends the step back, a `doubtful` one and one of `low` harm too. The agent settles each by the code.
 
+#### When none stands
+
 - A step none of whose findings stand passes, as an approval does, and the output says how many were skipped.
+
 - Under the output of the run that decided it, saga writes one line in the agent log for each skipped finding, `saga: skipped: <finding>: <reason>`. The reviewer's own answer above keeps each finding whole.
+
 - `review timed out` and `review interrupted` are saga's own words, not a reviewer's finding, so they always stand.
+
 - A review another command takes over, as [Reviews](commands.md#reviews) states, skips only the findings already skipped. Nobody is left to ask about a quote, so each of the others stands, unless saga had asked this reviewer for its quotes before: then one whose quote is still not found is skipped as in a watched review.
 
 ## Agent builder gates
@@ -320,6 +359,8 @@ hooks.write = 'opencode run "$(cat)"'
 - After a failed build `{failed}` holds the reason of that stop with its last lines under it, as many as `shown_lines` says, or `builder timed out`. The first build of a step or of a fix doesn't, also when a `when` or another check of that step failed before.
 - On a fix step `{findings}` holds one `<k>. <finding>` per open finding of the review the fix answers.
 - While it runs, `saga status` prints `running: build` for the step, and every command that would change its entry exits 2 with `a build of step <n> is running; wait for it to finish`, as a running check refuses.
+
+### How a build ends
 
 The check alone decides:
 
@@ -411,6 +452,9 @@ A reviewer or builder can report what it spent, by printing one line that is a J
 
 - A token line is one launch's cost: each run saga starts prints at most one, counting only what that run spent, never a session's running total. A round's count is the sum of its launches, and a resumed session's earlier launches are never counted again.
 - `output` is the part of `new` the agent wrote, and `calls` how often the run asked its model. [`saga status --costs`](commands.md#what-the-work-costs) shows both.
+
+#### An agent's running total
+
 - An agent that knows only its session's running total prints these two lines instead, and saga works out what the run spent:
 
   ```text
@@ -419,20 +463,34 @@ A reviewer or builder can report what it spent, by printing one line that is a J
   ```
 
   - Saga keeps the last total of each session and counts the difference, so the example adds 19 new and 11,040 cached after an earlier total of 1,571 and 9,472. The totals last past `saga end`, as the session does.
+
   - `turn <n>` says how many runs the session has had, this one included. On turn 1 the session has just begun, so its total counts in full. An agent that can't tell leaves `turn` out.
   - `, <n> output` and `, <n> calls` may be left out, each on its own, by an agent that can't tell. They count as 0 then.
-  - A session first seen later than turn 1, or with no turn, counts nothing for its first total, since saga can't tell what was spent before. The same holds for a total lower than the last one. The next total counts on from it.
+
+  - A session first seen later than turn 1, or with no turn, counts nothing for its first total, since saga can't tell what was spent before.
+
+    The same holds for a total lower than the last one. The next total counts on from it.
   - The session id is one word, on a line before the total. A total without one is only logged.
+
+#### Where the counts go
+
 - Saga parses it with serde_json against one schema: `tokens` holds those four keys and no other, each a whole number of at least 0, and the object holds nothing else. Any other line, a malformed one included, is only logged.
+
 - It adds them to the token count of the step's round under way, the round `saga status` prints. Saga keeps that in the saga's state for every run and follow-up of the round and never empties it. A check or builder run of a step with no review counts as round 1.
+
 - `saga status --json` holds one entry for each agent in each round, in the [`agents`](commands.md#--json) of a step, so a passed step keeps every round's.
   - `agent` is `reviewer` or `builder`, each counted apart. A follow-up adds to the entry of the agent it follows up.
+
   - `model` is the [name of its hook](config.md#hooks), whatever the agent prints.
     Without one it is the last model the agent [named](#the-model), and it is left out when it named none.
     Either keeps its spaces, a run of them as one.
+
   - A reviewer always has an entry, with 0 for both when it reported no tokens.
     A builder has one once it reported tokens or a model.
   - A round still running has none until its agent reports either.
+
+#### In the window
+
 - The window's step list shows each round's count beside that round's `round <k>` label under the step's title, after its [reviewer](#the-model), as `<new> new, <cached> cached`. It is in the palette's faint color, one step dimmer than the label's muted color and never faded by opacity.
 - Each number is written in thousands as `84k`, millions as `1.2M` past a million, or billions as `1.2B` past a billion. A round that reported none shows no count.
 
@@ -467,10 +525,15 @@ The window's sidebar draws the agent log, one round after another. [Run log](win
 ### Text
 
 - The window shows the agent's and the tools' text exactly as printed, never rewording, joining, trimming or restyling it. The agent's text is in JetBrains Mono.
+
 - It drops only the prefixes saga and the script add, and any terminal escape sequence or other control character but a tab, as a colored `cargo fmt --check` diff prints, which it never draws as text.
+
 - The agent's text and saga's lines wrap as the sidebar's prose does. A command line too long for the sidebar is cut off on screen alone.
+
 - A unified diff among the agent's lines draws as a diff, its rows unwrapped and scrolling sideways, as [Diffs](window.md#diffs) states. The agent's lines between two command bands form one run, and a diff is found within a run, so it never reaches across a command band.
+
 - A blank line among the agent's text draws at half a line's height, so a paragraph break spaces the text without spending a whole line. Blank lines before its first line or after its last draw nothing, so the text sits as far from a band above or below it as any other.
+
 - Consecutive rounds sit further apart than the lines within a round.
 
 ### A round's head row
@@ -482,9 +545,13 @@ The window's sidebar draws the agent log, one round after another. [Run log](win
 ### Commands and checks
 
 - A round's commands draw as one full-width band with no gap between them: each command after a `$` with its further lines under it, and `exit <code>` in red at the right of one that failed.
+
 - The command after `$` is colored as shell, by syntect's bundled shell syntax rather than tree-sitter, each scope mapped onto the same One Dark colors by its first part as a diff's captures are.
+
 - Its further lines, the agent's prose, saga's lines and a check's printed lines are never colored so, and no line of the agent's text is read as code.
+
 - A round whose `run: started` line names `check` has a head row reading `CHECK` in place of `ROUND <n>`, each round by its own kind, so a reviewer round before a check keeps `ROUND <n>`.
+
 - A check's command band holds its command alone. The lines it printed come after, in muted text on the sidebar's own background at its edge padding, then its `Result / <outcome>` bar, green when passed and red otherwise, with its duration at the bar's right.
 
 ### The result bar

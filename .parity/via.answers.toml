@@ -1,10 +1,4 @@
 [files]
-[files.".canon-shared/docs-lengths.toml"]
-
-[[files.".canon-shared/docs-lengths.toml".file]]
-why = "The rule on the three lengths comes to each project together with its docs in the new form, canon's first."
-verdict = "project"
-behavior = "which lengths canon check holds a project's docs to"
 [files.".canon-shared/edge-go.toml"]
 
 [[files.".canon-shared/edge-go.toml".file]]
@@ -238,7 +232,7 @@ verdict = "project"
 behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
 
 [[files."scripts/check".7eb61675d2e6]]
-why = "saga is Rust, so cargo fmt and clippy replace gofmt, vet and Go's linters, and loc.sh draws the size chart until it moves to stave"
+why = "saga is Rust, so cargo fmt and clippy replace gofmt, vet and Go's linters, and loc.sh has stave count and draw the charts"
 verdict = "project"
 behavior = "aligning would run Go's linters on Rust code and check no Rust; the chart part aligns once stave draws the charts"
 
@@ -353,7 +347,7 @@ behavior = "aligning would let a chapter saga cannot read reach the people who c
 [files."scripts/loc.sh"]
 
 [[files."scripts/loc.sh".file]]
-why = "loc.sh draws saga's size chart, a bar for each of its two programs, until its charts move to stave"
+why = "scripts/check is locked and calls loc.sh, so it stays as the one line that has stave count, draw and check"
 verdict = "project"
 behavior = "aligning now would leave the README's size chart unchecked"
 [files."scripts/screens"]

@@ -22,6 +22,8 @@ rule: never loosen a check, and leave saga accept and saga reject to the user
 next: <the one action to take>
 ```
 
+### Its words
+
 The words after each label come from `[agent]` in [`prompts.toml`](config.md#prompts), and those in this document are the ones `saga init` writes there. When more than one saga is started, `{go}` in them carries `--saga <name>`.
 
 | State | `hint:` | `next:` |
@@ -65,8 +67,7 @@ since your last answer:
 stop: review rejected
 prompt: Review the tests
 check: the reviewer approves
-finding: 1. crates/saga/src/search.rs:41: the empty query returns every step instead of none (rule: An empty query finds nothing)
-finding: 2. crates/saga/tests/cli.rs:880: the test asserts only the exit code (rule: A test covers what the step promises)
+finding: 1. crates/saga/src/search.rs:41: an empty query returns every step (rule: An empty query finds nothing)
 
 hint: going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix
 rule: never loosen a check, and leave saga accept and saga reject to the user
@@ -278,6 +279,8 @@ rule: never loosen a check, and leave saga accept and saga reject to the user
 next: <the stop's answer>
 ```
 
+### How its lines read
+
 - A prompt of several lines prints its first after `prompt: ` and each further line under it, indented by two spaces.
 - `<title>` is the step's `label`, or its prompt's first line.
 - The `since your last answer:` list is capped at 10 gates, with `and <k> more` after that.
@@ -447,11 +450,10 @@ chapter 1 / feature green: Search
     began 1797539398990
   passed  1. Write the contract for saga search (2 rounds)
     round 1 / codex (gpt-6)
-      answered 1. PLAN.md:12: says nothing of an empty query (rule: The contract covers every input)
+      answered 1. PLAN.md:12: no word on an empty query (rule: Cover every input)
   active  2. Show the user the results page
     stop     sign-off: Show the user the results page
     asks     sign-off 91b7c2d0e8a4f635
-  locked  3. Commit the work
 ```
 
 #### `saga status --json [--saga <name>]`
@@ -463,11 +465,26 @@ Everything saga knows of each started saga as one JSON object, for the window an
 What each chapter, step and run of the started run cost, in order. [What the work costs](commands.md#what-the-work-costs) says how to read it. Exit 0, or 2 when no saga of that name is started.
 
 ```text
-chapter 29: Correct token counts: 1h 4m, waited 41m, 25k new, 1.8M cached, 3k output, 10 calls of 179k
-  step 87: Review the reproducing tests: 9m, 25k new, 1.8M cached, 3k output, 10 calls of 179k
+chapter 29: Token counts: 1h 4m, waited 41m, 25k new, 1.8M cached, 3k output, 10 calls of 179k
+```
+
+Each step comes under it with its runs:
+
+```text
+  step 87: Review the tests: 9m, 25k new, 1.8M cached, 3k output, 10 calls of 179k
     reviewer rejected: 39s, 21k new, 1.4M cached, 2k output, 8 calls of 172k
     reviewer approved: 21s, 4k new, 410k cached, 1k output, 2 calls of 207k
+```
+
+A step for the user says how much of its time was waiting:
+
+```text
   step 88: Show the user the design: 55m, waited 41m
+```
+
+What has not passed yet comes last:
+
+```text
 under way: 12s, 1m CPU, 2.1 GB at most
   step 89: 12s, 1m CPU, 2.1 GB at most
     check check failed: 12s, 1m CPU, 2.1 GB at most

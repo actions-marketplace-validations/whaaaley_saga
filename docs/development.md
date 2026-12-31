@@ -41,15 +41,22 @@ It holds no code for any one agent harness. It keeps its own state, runs each ch
 ```sh
 cargo bench -p saga --bench compare -- get ~/compared    # download the pinned releases, and build saga
 cargo bench -p saga --bench compare -- table ~/compared  # try each row of the table
-cargo bench -p saga --bench compare -- run ~/compared    # measure time and memory, and draw the charts
+cargo bench -p saga --bench compare -- run ~/compared    # measure time and memory, and have stave draw the charts
 ```
 
 - Every step is a plain command, so no model is called and no key is needed. Each tool gets a home folder of its own inside the one you name.
+
 - `run` has [hyperfine](https://github.com/sharkdp/hyperfine) start each tool once to warm up, then `BENCH_RUNS` times, 10 by default. It then measures memory in runs of its own, each in a systemd scope, since hyperfine reads none.
-- Memory is the peak the kernel counts for the scope, which holds every process a tool starts and counts a page they share once. Fabro's server runs in its scope, and is already up when its time is taken. A program file that is already in the computer's file cache is not charged to the scope, so the figure is less than the sum of what each process maps. The timed runs come first, which puts every tool's program files there.
+
+- Memory is the peak the kernel counts for the scope, which holds every process a tool starts and counts a page they share once. Fabro's server runs in its scope, and is already up when its time is taken.
+
+- A program file that is already in the computer's file cache is not charged to the scope, so the figure is less than the sum of what each process maps. The timed runs come first, which puts every tool's program files there.
+
 - `run` refuses to start while the one-minute load is above 1.5, unless `BENCH_ANY_LOAD=1` is set.
+
 - `table` ends with an error when a tool starts no step of its trial, so a broken trial never reads as `no`.
-- To move to newer releases, change the versions at its top and the tags in `scripts/loc.sh`, run all three, and update the README's numbers.
+
+- To move to newer releases, change the versions at its top, and those of the size chart in `charts.json`. Then run all three and `scripts/loc.sh`, and update the README's numbers.
 
 ## Project structure
 
@@ -68,6 +75,11 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/saga_window/src/preview/` | the window preview, built as `saga-window-preview` from `window_preview.rs`: its component list, each component's states, and the made-up sagas they draw |
 | `crates/saga_format/src/` | what both binaries share: the project registry's path, the saga format version, the form of `saga status --json` and a line of the history log |
 | `crates/lib/src/` | the parts that know nothing of saga, as [the architecture](architecture.md#code-that-knows-nothing-of-saga) lists |
+
+### Beside the crates
+
+| Path | Holds |
+| --- | --- |
 | `assets/` | the window's bundled files: the Inter and JetBrains Mono fonts in `fonts/`, and Phosphor's icons in `icons/`, some moved by a fraction of a pixel to draw sharp, beside the spinner |
 | `crates/saga_window/assets/` | the window's sounds in `sounds/`, [the app icon](window.md#the-app-icon) at each size in `app-icon/`, and what puts it into a launcher in `launcher/` |
 | `library/` | the starter set of chapters and scripts a user copies, as [The starter set](sagas.md#the-starter-set) states. Of it saga holds only `prompts.toml` and `rules.toml`, for `saga init` to write out |
@@ -79,6 +91,8 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/saga_window/tests/windows.rs` | the window on Windows with saga inside WSL, which [CI](#in-ci) runs |
 | `rustfmt.toml` | the format settings, 240-column lines and two-space indents |
 | `.saga/` | the running saga's state, its lock, and its working files, kept out of git |
+
+### The order the tests run in
 
 `scripts/check test` runs the CLI's crate alone first and then the whole workspace, so the CLI never needs the window to build or pass.
 
@@ -93,7 +107,9 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 
 `scripts/check test` ends with `scripts/dev/starter`. It has `scripts/dev/settings` compare the table of settings in docs/config.md with the code. It also copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
 
-One test calls real models, so no check runs it. Run it after a change to the reviewer's brief or to how saga asks again. It names each read hook to try on a line of its own, best with less capable models, and says how often the first answer was complete, and how often asking again completed one that wasn't:
+One test calls real models, so no check runs it. Run it after a change to the reviewer's brief or to how saga asks again.
+
+It names each read hook to try on a line of its own, best with less capable models, and says how often the first answer was complete, and how often asking again completed one that wasn't:
 
 ```sh
 SAGA_REAL_REVIEWERS='<read hook>' cargo test -p saga --test real_reviewers -- --ignored --nocapture
@@ -128,12 +144,12 @@ Every push to `main` publishes a release. The workflow, which can also be starte
 3. **The archive jobs** check out that tag, build both programs, start them, and upload `saga-linux-x86_64.tar.gz`, `saga-macos-aarch64.tar.gz` and `saga-window-windows-x86_64.zip`.
 4. **The last job** waits for all three archives, then makes the release the latest one and moves the tag `v1` to it.
 
-The version:
+### The version
 
 - Cadence numbers it from the Conventional Commits since the newest `vX.Y.Z` tag. Before 1.0.0 a `feat` or a breaking change raises the minor version and anything else the patch.
 - The archive jobs build with `SAGA_VERSION` set to the tag, so each program prints that tag for `--version`. `Cargo.toml` keeps its workspace version, and no commit bumps it.
 
-The archives:
+### The archives
 
 - `scripts/ci/archive.sh` builds the Linux one in a Debian 12 container, so it runs wherever glibc is 2.36 or newer. It then starts both programs with `--version` in a clean Debian 12 and a clean Debian stable container, each holding only the libraries Install names, and fails before anything is uploaded when either does not start or prints another version.
 - `scripts/ci/build-archive.sh` builds the Mac one on the runner itself. `scripts/ci/pack.sh` packs both, and `scripts/ci/pack-windows.sh` the Windows one.
@@ -143,16 +159,23 @@ The archives:
   Each archive carries four: saga's own, the two fonts' and the icons'.
 - Each archive job keeps its `target` folder for the next release, so it compiles only what changed. A new Rust compiler starts it from nothing.
 
-Running it again:
+### Running it again
 
 - A release's tag is never moved or reused.
   A rerun of a released commit prints the same tag and publishes nothing new.
+
 - A rerun skips an archive already uploaded and replaces one left half uploaded, so it finishes the release, and a program and its release never name different tags.
+
 - For the second or two between cadence's release and that mark, the README's install commands get a 404. `whaaaley/saga@v1` tries its download again and gets past it.
+
 - When an archive fails, the latest release and `v1` stay at the one before.
   Rerun the failed job: once every archive is up, the last job moves both.
+
 - When marking the release before failed too, the latest release is the new one, with a program missing, while `v1` stays at the one before.
   The same rerun mends it, since the last job also goes on when its own release is the latest already.
+
 - A rerun of an older release moves neither, since a newer one is the latest.
+
+### Commit messages
 
 Each commit message is checked by the `commit-msg` hook in `.hooks/`: one Conventional Commits subject line of at most 72 characters, with no `Co-Authored-By`, generated-by or session lines.

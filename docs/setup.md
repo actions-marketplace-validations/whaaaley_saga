@@ -90,8 +90,11 @@ exec bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
 The saga config keeps naming the targets as above. What to know when you write yours:
 
 - **Wrap only the agent, never via.** The reviewer answers by printing its verdict as its reply's last line, which saga reads from via's output, so nothing inside the sandbox writes saga's state. The brief goes in on standard input and the reply comes back on standard output, so no file has to be shared either.
+
 - **The conversation still gets kept.** Via runs outside the sandbox and writes the id itself.
+
 - **Grant a file's folder, not the file.** To let the builder change `README.md`, list the folder it is in. Claude Code's Write tool saves to a temporary file beside the target and renames it over it, which fails on a file bound alone.
+
 - **Turn off Codex's own sandbox inside ours.** Codex wraps each shell command in a bubblewrap sandbox, which fails inside another when it cannot set up its files. In a Codex target's `argv`, change `--sandbox read-only` to `--sandbox danger-full-access`, since ours already confines it.
 
 Checked by running it with bubblewrap 0.12.0, Claude Code and Codex. With only `src/` writable, Claude's Write tool and its shell were both refused outside it, and Codex's edit tool was refused outside it.
@@ -142,6 +145,9 @@ For a file whose changes you want to approve, use [countersign](https://github.c
 Know its limits:
 
 - It doesn't stop the edit. The file changes, and the work is blocked wherever the check runs until you answer.
+
 - It guards files, not commands.
+
 - An agent running under your account could still answer for you, so it catches a shortcut, not an attack.
+
 - Don't guard a saga that adds its own chapters, such as a loop, or you will be asked about each one.

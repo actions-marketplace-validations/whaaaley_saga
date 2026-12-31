@@ -39,6 +39,8 @@ Each module of `crates/lib` has one subject. None names a saga, a step or a file
 `process`, `spawn` and `folders` are for Linux and a Mac.
 What differs between the two in `process` and `folders` stands in `linux.rs` and `mac.rs` in the folder of that name, which define the same functions, and a build compiles only its own.
 
+### When code moves here
+
 Code moves here once it has a subject of its own and nothing of saga in it. `watcher.rs` stays in `crates/saga_format`, since it knows where saga keeps its agent logs.
 
 ## Linux, Mac and Windows
