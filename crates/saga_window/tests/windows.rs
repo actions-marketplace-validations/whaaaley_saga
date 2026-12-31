@@ -214,7 +214,7 @@ fn the_window_works_with_saga_inside_wsl() {
   window.shot("changed");
 
   let (joined, said) = inside_with(&["bash", "-l"], r#"cd "$HOME/my work/two" && saga window"#);
-  assert!(joined && said.is_empty(), "saga window inside WSL failed: {said}");
+  assert!(joined && said == "Welcome back", "saga window inside WSL failed: {said}");
   println!("ok: saga window inside WSL leaves the open window the only one");
 
   second_start();
