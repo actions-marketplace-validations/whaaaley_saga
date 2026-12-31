@@ -38,7 +38,7 @@ use crate::go_to;
 use crate::go_to::Toward;
 use crate::grid::EDGE;
 use crate::icons;
-use crate::icons::{SEARCH_PATH, SMALL_ICON};
+use crate::icons::{LINE_ICON, SEARCH_PATH};
 use crate::issues::{Issue, Listing};
 use crate::list_rows::{LazyList, ListRow};
 use crate::log::{Log, LogList};
@@ -1542,7 +1542,7 @@ fn close_buttons() -> Vec<State> {
 fn marks() -> Vec<State> {
   let named = |glyph: AnyElement, name: &str| div().flex().items_center().gap_2().child(glyph).child(div().text_color(rgb(MUTED)).child(String::from(name)));
   let gates = state("Gates", COLUMN, None, move |_, _| {
-    let shown = [Mark::Check, Mark::Review, Mark::Build, Mark::User].map(|mark| named(chapter_row::mark_glyph(Some(mark), SMALL_ICON).into_any_element(), parse::mark_word(mark)));
+    let shown = [Mark::Check, Mark::Review, Mark::Build, Mark::User].map(|mark| named(chapter_row::mark_glyph(Some(mark), LINE_ICON).into_any_element(), parse::mark_word(mark)));
     padded().children(shown).into_any_element()
   });
   let tabs = state("Tab states", COLUMN, None, move |_, _| {

@@ -281,7 +281,7 @@ impl Render for Preview {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::icons::{BIG_ICON, SMALL_ICON};
+  use crate::icons::{BIG_ICON, LINE_ICON, SMALL_ICON, TINY_ICON};
   use gpui::{Modifiers, TestAppContext};
   use std::collections::HashSet;
 
@@ -299,13 +299,22 @@ mod tests {
   }
 
   #[test]
-  fn every_icon_is_drawn_through_the_two_sizes() {
+  fn every_icon_is_drawn_through_the_four_sizes() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = source_files(&folder).into_iter().filter(|path| !path.ends_with("icons.rs") && !path.ends_with("preview/mod.rs"));
     let own: Vec<_> = files.filter(|path| std::fs::read_to_string(path).unwrap().contains("svg()")).collect();
 
-    assert_eq!((BIG_ICON.pixels(), SMALL_ICON.pixels()), (16., 12.));
+    assert_eq!([BIG_ICON, LINE_ICON, SMALL_ICON, TINY_ICON].map(|size| size.pixels()), [16., 14., 12., 8.]);
     assert!(own.is_empty(), "{own:?} draws an icon past icons::icon");
+  }
+
+  #[test]
+  fn only_the_viewer_s_turned_arrow_is_painted_other_than_the_size_it_is_given() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let files = source_files(&folder).into_iter().filter(|path| !path.ends_with("preview/mod.rs"));
+    let changed: Vec<_> = files.filter(|path| std::fs::read_to_string(path).unwrap().contains("with_transformation(")).collect();
+
+    assert_eq!(changed, [folder.join("components/viewer.rs")]);
   }
 
   #[test]

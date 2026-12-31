@@ -14,7 +14,9 @@ use crate::components::tabs::TabState;
 use crate::grid;
 use crate::grid::{BAND_NUMBER, EDGE, ICON_COLUMN, ROW_TEXT, SLIM_ROW, STEP, STEP_ICON, STEP_TEXT, UNDER_TEXT};
 use crate::icons;
-use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, PAUSE_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH};
+use crate::icons::{
+  ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, LINE_ICON, PAUSE_FILL_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TINY_ICON, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH,
+};
 use crate::list_rows::{Header, ListRow, Need, NeedState, Skips};
 use crate::parse;
 use crate::parse::{ChapterLine, Label, Mark, Ran, Step, StepLabel};
@@ -126,7 +128,7 @@ fn narrow_line(chapter: &ChapterLine, pulsing: bool, columns: Columns, opened: b
     .child(number_column(chapter.number.to_string(), number, named("number")))
     .child(icon_column(icon(chapter, going), named("icon")))
     .child(text.debug_selector(|| named("text")))
-    .child(mark_glyph(chapter.mark, SMALL_ICON).ml(px(COLUMN_GAP)).debug_selector(|| named("mark")))
+    .child(mark_glyph(chapter.mark, LINE_ICON).ml(px(COLUMN_GAP)).debug_selector(|| named("mark")))
     .into_any_element()
 }
 
@@ -211,7 +213,7 @@ fn mark_column(mark: Option<Mark>, running: bool, width: f32, named: String) -> 
     .justify_end()
     .gap(px(MARK_GAP))
     .child(label)
-    .child(mark_glyph(mark, SMALL_ICON).debug_selector(move || named))
+    .child(mark_glyph(mark, LINE_ICON).debug_selector(move || named))
 }
 
 pub fn mark_meaning(mark: Mark) -> &'static str {
@@ -391,8 +393,10 @@ const PAUSES_HERE: &str = "Pauses after this";
 fn pause_icon(chapter: usize, pauses: &Pauses) -> AnyElement {
   let chosen = pauses.set == Some(chapter);
   let name = format!("pause-after-{chapter}");
-  let glyph = icons::icon(PAUSE_PATH, SMALL_ICON).text_color(rgb(if chosen { BLUE } else { MUTED }));
-  let mut icon = div().id(SharedString::from(name.clone())).debug_selector(move || name).flex_none().pl_3().child(glyph);
+  let glyph = icons::icon(PAUSE_FILL_PATH, TINY_ICON).text_color(rgb(if chosen { BLUE } else { MUTED }));
+  let glyph = glyph.debug_selector(|| format!("pause-glyph {PAUSE_FILL_PATH} {}", TINY_ICON.pixels()));
+  let place = div().size(px(BIG_ICON.pixels())).flex().items_center().justify_center().child(glyph);
+  let mut icon = div().id(SharedString::from(name.clone())).debug_selector(move || name).flex_none().pl_2().child(place);
   if !chosen {
     icon = icon.tooltip(|_, cx| hover_card(&format!("pause-after-words {PAUSE_HERE}"), vec![(String::from(PAUSE_HERE), TEXT)], cx));
   }

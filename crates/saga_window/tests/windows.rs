@@ -33,6 +33,7 @@ export XDG_RUNTIME_DIR=/run/user/0
 PATH="$HOME/bin of mine:$PATH"
 END
 : > /tmp/saga-calls
+/opt/saga/saga init < /dev/null
 for name in one two; do
   mkdir -p "$HOME/my work/$name/sagas"
   cd "$HOME/my work/$name"
