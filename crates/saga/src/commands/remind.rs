@@ -18,7 +18,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEFAULT_MINUTES: u64 = 60;
 
@@ -101,9 +101,11 @@ fn noted(note: &Path) -> Option<u64> {
   at.duration_since(UNIX_EPOCH).ok().map(|at| at.as_millis() as u64)
 }
 
+/// Dated by the clock the pauses are dated by, since the file system's own runs a little behind it.
 fn keep(note: &Path) -> anyhow::Result<()> {
   let folder = note.parent().unwrap_or(note);
-  fs::create_dir_all(folder).and_then(|_| fs::write(note, "")).with_context(|| format!("cannot write {}", note.display()))
+  let dated = |_| fs::File::create(note)?.set_modified(SystemTime::now());
+  fs::create_dir_all(folder).and_then(dated).with_context(|| format!("cannot write {}", note.display()))
 }
 
 /// Whose saga it is and its reminder, once it has stood still this long, noted as sent before anything runs.
@@ -144,7 +146,24 @@ fn last_event(name: &str, state: &State, is_it: impl Fn(&str) -> bool) -> anyhow
 
 #[cfg(test)]
 mod tests {
-  use super::is_untold;
+  use super::{is_untold, keep, noted};
+  use lib::process;
+  use std::fs;
+
+  #[test]
+  fn a_note_kept_after_a_pause_is_never_dated_before_it() {
+    let note = std::env::temp_dir().join(format!("saga-kept-note-{}", std::process::id()));
+
+    let early = (0..500).filter(|_| {
+      let paused = process::now_millis();
+      keep(&note).unwrap();
+      noted(&note) < Some(paused)
+    });
+    let early = early.count();
+    fs::remove_file(&note).unwrap();
+
+    assert_eq!(early, 0);
+  }
 
   #[test]
   fn a_pause_is_told_once_and_again_after_a_full_half_hour() {
