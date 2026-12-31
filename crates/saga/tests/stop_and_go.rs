@@ -2953,6 +2953,39 @@ mod evidence {
   }
 }
 
+#[test]
+fn a_program_s_warning_is_marked_in_the_log_and_the_agent_s_own_lines_are_not() {
+  let warned = "echo 'unknown model' >&2; echo '{\"tokens\": {\"new\": 3, \"cached\": 4}}' >&2\n";
+  let project = Project::new();
+  project.write("reviewer.sh", &format!("{}echo 'I read it.'\n{}", warned, REVIEWER));
+  project.write("builder.sh", &format!("cat > brief.txt\n{}echo 'I built it.'\n", warned));
+  project.start("ship", &saga_of("Ship", &[("Build it", "{ gate = \"agent_build\", run = \"exit 0\" }"), ("Judge it", REVIEW)]));
+
+  let ran = project.saga(&["go"]);
+
+  has(&ran.text, "Ship: complete\n");
+  for (step, said) in [("1", "I built it."), ("2", "I read it.")] {
+    let log = project.saga(&["status", "--saga", "ship", "--agent-output", "--step", step]).text;
+    has(&log, "\nstderr+ unknown model\n");
+    has(&log, &format!("\n{}\n", said));
+    has(&log, "\n{\"tokens\": {\"new\": 3, \"cached\": 4}}\n");
+  }
+}
+
+#[test]
+fn a_reviewer_who_quotes_a_marked_warning_is_not_logged_as_warning() {
+  let project = Project::new();
+  project.write("reviewer.sh", &format!("echo 'unknown model' >&2\necho 'stderr+ unknown model'\n{}", REVIEWER));
+  project.start("ship", &saga_of("Ship", &[("Judge it", REVIEW)]));
+
+  project.saga(&["go"]);
+
+  let log = project.saga(&["status", "--saga", "ship", "--agent-output", "--step", "1"]).text;
+  let warned = log.lines().filter(|line| *line == "stderr+ unknown model").count();
+  let quoted = log.lines().filter(|line| *line == " stderr+ unknown model").count();
+  assert_eq!((warned, quoted), (1, 1), "{}", log);
+}
+
 mod a_when {
   use super::*;
 
@@ -3003,6 +3036,30 @@ mod a_when {
     project.write("chapters/fix.toml", &saga(&[step("Fix it", "when = \"echo yes\"", PASS)]));
     project.write("sagas/ship.toml", text);
     project.saga(&["start", "ship"])
+  }
+
+  #[test]
+  fn a_when_whose_run_was_killed_is_asked_again_by_its_session_and_wakes_nobody() {
+    let project = Project::new();
+    project.start(
+      "ship",
+      &saga(&[step("Do it", &format!("when = \"echo asked >> asked.txt; {}; echo work\"", WAITS), r#"{ gate = "command_succeed", run = "touch did" }"#)]),
+    );
+    let mut running = project.spawn(&["go", "--saga", "ship", "--session", "s1"]);
+    assert!(eventually(|| project.root.join("asking").exists()), "the when never began");
+    running.child.kill().unwrap();
+    running.child.wait().unwrap();
+    project.write("ok", "");
+
+    let again = finished(project.spawn(&["go", "--session", "s1"]));
+
+    lacks(&again.text, "interrupted");
+    has(&again.text, "Ship: complete\n");
+    let told = events(&project).join("\n");
+    lacks(&told, "interrupted");
+    lacks(&told, "failed");
+    assert_eq!(fs::read_to_string(project.root.join("asked.txt")).unwrap(), "asked\nasked\n");
+    assert!(project.root.join("did").exists(), "the step was skipped");
   }
 
   #[test]
@@ -3318,7 +3375,7 @@ mod a_when {
   }
 
   #[test]
-  fn a_running_when_is_named_and_an_interrupted_one_is_a_failure() {
+  fn a_running_when_is_named_and_an_interrupted_one_counts_as_nothing() {
     let project = started(&[], &[step("One", &format!("when = \"{}\"", WAITS), PASS)]);
     let mut running = project.spawn(&["go", "--saga", "ship"]);
     assert!(eventually(|| project.root.join("asking").exists()));
@@ -3329,7 +3386,9 @@ mod a_when {
     running.child.wait().unwrap();
 
     has(&project.saga(&["stop", "--saga", "ship"]).text, "Ship: ");
-    has(&events(&project).join("\n"), "Check failed on step 1: when interrupted");
+    let told = events(&project).join("\n");
+    lacks(&told, "interrupted");
+    lacks(&told, "failed");
   }
 }
 

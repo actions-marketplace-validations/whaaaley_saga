@@ -726,6 +726,7 @@ What it shows:
   - A builder's model is never shown there.
   - The name takes at most two thirds of the footer. The text at its left gives way first, and each fades out where it is cut.
 - A line that names a model is never drawn, whichever agent printed it.
+- What an agent's own program printed to standard error, its `stderr+` lines, stands on a band of its own behind an amber `!`, in the muted color and whole, so a warning never reads as the agent's words.
 - With no log it reads `No agent has run yet. When a builder or reviewer works a step, its output streams here.` This is centered under its top bar in balanced lines of near equal width, as CSS's `text-wrap: balance` sets them. A tab that shows a refusal reads the same, so switching tabs never moves the list.
 - An `--agent-output` read that exits 2 keeps the lines last read and shows the command's first line of stderr above them, as a failed read of the list keeps its last state.
 

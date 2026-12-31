@@ -206,7 +206,11 @@ pub(crate) fn recover(name: &str, stored: State) -> anyhow::Result<()> {
       for runner in attempt.runner.iter().filter(|runner| process::holds_pid(runner)) {
         process::stop_tree(runner.pid);
       }
-      (Answer::Reject(format!("{} interrupted", gate_word(attempt.gate))), false)
+      let interrupted = format!("{} interrupted", gate_word(attempt.gate));
+      if attempt.gate == Gate::When {
+        return cancel(name, machine::without_attempt(stored, &attempt.hash), &attempt, interrupted).map(drop);
+      }
+      (Answer::Reject(interrupted), false)
     }
   };
   settle_attempt(name, stored, attempt, answer, unshown).map(drop)

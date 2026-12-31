@@ -503,7 +503,7 @@ fn launch(job: &Reviewing, log: &Log) -> anyhow::Result<Launched> {
   };
   let gathered = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
   let (ended, at_end) = std::sync::mpsc::channel::<()>();
-  let mut readers = vec![log.follow(tail(&errors_path)?, None)];
+  let mut readers = vec![log.follow_errors(tail(&errors_path)?, None)];
   let reader = log.follow(tail(output)?, Some(std::sync::Arc::clone(&gathered)));
   readers.push(std::thread::spawn(move || {
     let _ = reader.join();

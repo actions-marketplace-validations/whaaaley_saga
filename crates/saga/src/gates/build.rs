@@ -163,7 +163,7 @@ fn run_builder((builder, brief): (&str, &Sent), name: &str, hash: &str, log: &Lo
   let mut child = command.spawn().with_context(|| format!("could not start the builder `{}`", builder))?;
   let (printed, errors) = (Printed::default(), Printed::default());
   let output = child.stdout.take().map(|out| log.follow(out, Some(Arc::clone(&printed))));
-  let error_output = child.stderr.take().map(|err| log.follow(err, Some(Arc::clone(&errors))));
+  let error_output = child.stderr.take().map(|err| log.follow_errors(err, Some(Arc::clone(&errors))));
   let readers: Vec<_> = output.into_iter().chain(error_output).collect();
   let identity = process::identity(child.id());
   let guard = lock_without_hook()?;

@@ -67,6 +67,12 @@ struct ModelLine {
   model: String,
 }
 
+const WARNED: &str = "stderr+ ";
+
+fn counts(text: &str) -> bool {
+  model_line(text).is_some() || session_line(text).is_some() || token_line(text).is_some() || total_line(text).is_some()
+}
+
 fn model_line(text: &str) -> Option<String> {
   let named = serde_json::from_str::<ModelLine>(text).ok()?.model;
   let words: Vec<&str> = named.split_whitespace().collect();
@@ -407,12 +413,26 @@ impl Log {
     add_run(name, run, spent, None)
   }
 
-  pub(crate) fn follow<R: std::io::Read + Send + 'static>(&self, mut stream: R, into: Option<Arc<Mutex<Vec<u8>>>>) -> std::thread::JoinHandle<()> {
+  /// Follows the agent's own words. One that quotes a marked warning is set in by a space, so it never counts as one.
+  pub(crate) fn follow<R: std::io::Read + Send + 'static>(&self, stream: R, into: Option<Arc<Mutex<Vec<u8>>>>) -> std::thread::JoinHandle<()> {
+    self.follow_marked(stream, into, |line| if line.starts_with(WARNED.as_bytes()) { " " } else { "" })
+  }
+
+  /// Follows what an agent's own program prints beside the agent's words, but for the lines saga counts from.
+  pub(crate) fn follow_errors<R: std::io::Read + Send + 'static>(&self, stream: R, into: Option<Arc<Mutex<Vec<u8>>>>) -> std::thread::JoinHandle<()> {
+    self.follow_marked(stream, into, |line| if counts(&String::from_utf8_lossy(line)) { "" } else { WARNED })
+  }
+
+  pub(crate) fn follow_tool<R: std::io::Read + Send + 'static>(&self, stream: R, into: Option<Arc<Mutex<Vec<u8>>>>) -> std::thread::JoinHandle<()> {
+    self.follow_marked(stream, into, |_| "tool+ ")
+  }
+
+  fn follow_marked<R: std::io::Read + Send + 'static>(&self, mut stream: R, into: Option<Arc<Mutex<Vec<u8>>>>, mark: fn(&[u8]) -> &'static str) -> std::thread::JoinHandle<()> {
     let log = self.clone();
     std::thread::spawn(move || {
       let write = |line: &[u8]| {
         log.printed.fetch_add(1, Ordering::SeqCst);
-        if let Some(problem) = log.append(line) {
+        if let Some(problem) = log.append(&[mark(line).as_bytes(), line].concat()) {
           warn::warn(problem);
         }
       };
@@ -447,40 +467,6 @@ impl Log {
     if let Some(problem) = self.append(line.as_bytes()) {
       warn::warn(problem);
     }
-  }
-
-  pub(crate) fn follow_tool<R: std::io::Read + Send + 'static>(&self, mut stream: R, into: Option<Arc<Mutex<Vec<u8>>>>) -> std::thread::JoinHandle<()> {
-    let log = self.clone();
-    std::thread::spawn(move || {
-      let write = |line: &[u8]| {
-        log.printed.fetch_add(1, Ordering::SeqCst);
-        let mut prefixed = b"tool+ ".to_vec();
-        prefixed.extend_from_slice(line);
-        if let Some(problem) = log.append(&prefixed) {
-          warn::warn(problem);
-        }
-      };
-      let mut pending = Vec::new();
-      let mut chunk = [0u8; 4096];
-      while let Ok(count) = stream.read(&mut chunk) {
-        if count == 0 {
-          break;
-        }
-        if let Some(into) = &into
-          && let Ok(mut held) = into.lock()
-        {
-          held.extend_from_slice(&chunk[..count]);
-        }
-        pending.extend_from_slice(&chunk[..count]);
-        while let Some(at) = pending.iter().position(|byte| *byte == b'\n') {
-          let line: Vec<u8> = pending.drain(..=at).collect();
-          write(&line[..line.len() - 1]);
-        }
-      }
-      if !pending.is_empty() {
-        write(&pending);
-      }
-    })
   }
 
   pub(crate) fn end(&self, outcome: &str) {

@@ -99,6 +99,7 @@ fn round_row(round: &Round, spaced: bool, past: bool) -> AnyElement {
 pub(crate) enum Entry {
   Round(Round, bool, bool),
   Commands(Vec<Command>),
+  Warnings(Vec<String>),
   Diff(Vec<Row>),
   Text { line: String, top: bool, bottom: bool, past: bool },
   Result(Round),
@@ -161,6 +162,13 @@ fn commands_band(commands: &[Command]) -> AnyElement {
     div().flex().items_start().py_1().child(div().flex_none().pr_2().text_color(rgb(MUTED)).child("$")).child(lines)
   });
   div().px(px(EDGE)).py_1().bg(rgb(BAND)).text_color(rgb(TEXT)).flex().flex_col().children(rows).into_any_element()
+}
+
+fn warnings_band(warnings: &[String]) -> AnyElement {
+  let mark = div().debug_selector(|| String::from("warning-mark")).flex_none().pr_2().text_color(rgb(AMBER)).child("!");
+  let lines = warnings.iter().map(|line| div().whitespace_normal().child(line.clone()));
+  let lines = div().flex_1().min_w(px(0.)).flex().flex_col().children(lines);
+  div().px(px(EDGE)).py_2().bg(rgb(BAND)).text_color(rgb(MUTED)).flex().items_start().child(mark).child(lines).into_any_element()
 }
 
 fn outcome_color(outcome: &str) -> u32 {
@@ -293,6 +301,10 @@ fn round_view(round: Round, into: &mut Log, project: &Path) {
       Item::Commands(commands) => {
         agent_text(std::mem::take(&mut text), into, project);
         into.push(Entry::Commands(commands.clone()));
+      }
+      Item::Warnings(warnings) => {
+        agent_text(std::mem::take(&mut text), into, project);
+        into.push(Entry::Warnings(warnings.clone()));
       }
     }
   }
@@ -503,6 +515,7 @@ pub(crate) fn draw_at(entry: &Entry, index: usize, scroll: &gpui::ScrollHandle) 
   let drawn = match entry {
     Entry::Round(round, spaced, past) => round_row(round, *spaced, *past),
     Entry::Commands(commands) => commands_band(commands),
+    Entry::Warnings(warnings) => warnings_band(warnings),
     Entry::Diff(rows) => diff_block::diff_block(rows, EDGE, MONO_SIZE * MONO_ADVANCE, &format!("diff-{index}"), scroll),
     Entry::Result(round) => result(round, round.result.clone()),
     Entry::Text { line, top, bottom, past } => {
@@ -695,6 +708,17 @@ mod tests {
     for red in ["rejected", "escalated", "check timed out"] {
       assert_eq!(outcome_color(red), RED, "{}", red);
     }
+  }
+
+  #[test]
+  fn a_program_s_warnings_stand_apart_from_the_agent_s_text() {
+    let lines = ["run: started 1000", "stderr+ unknown model", "stderr+ using it anyway", "I read the diff.", "run: ended 2000 approved"];
+
+    let shown = format!("{:?}", entries(&lines.map(String::from), Path::new("/p")));
+
+    assert!(shown.contains(r#"Warnings(["unknown model", "using it anyway"])"#), "{}", shown);
+    assert!(shown.contains(r#"Text { line: "I read the diff.""#), "{}", shown);
+    assert!(!shown.contains("stderr+"), "{}", shown);
   }
 
   #[test]
@@ -950,6 +974,32 @@ mod tests {
 
     let drawn = ["answer-point-Security: permissions", "answer-text-Security: permissions", "answer-point-Security: \"secrets\""].map(|part| cx.debug_bounds(part).is_some());
     assert_eq!(drawn, [true; 3]);
+  }
+
+  #[gpui::test]
+  fn a_warning_is_drawn_on_a_band_of_its_own_and_the_agent_s_text_on_none(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    let lines = ["run: started 1000", "I read the diff.", "stderr+ unknown model"].map(String::from);
+    let drawn = entries(&lines, Path::new("/p"));
+    cx.draw(point(px(0.), px(0.)), size(px(400.), px(1_000.)), move |_, _| {
+      let rows = drawn
+        .iter()
+        .enumerate()
+        .map(|(at, entry)| div().debug_selector(move || format!("entry-{at}")).child(draw_at(entry, at, &gpui::ScrollHandle::new())));
+      div().w(px(400.)).flex().flex_col().children(rows).into_any_element()
+    });
+
+    let rows = ["entry-1", "entry-2"].map(|row| cx.debug_bounds(row).unwrap());
+    let marked = cx.debug_bounds("warning-mark");
+    let (scale, quads) = cx.update(|window, _| (window.scale_factor(), window.painted_quads()));
+    let banded = rows.map(|row| {
+      quads
+        .iter()
+        .any(|quad| quad.background == rgb(BAND).into() && row.contains(&point(px(quad.bounds.center().x.0 / scale), px(quad.bounds.center().y.0 / scale))))
+    });
+
+    assert_eq!(banded, [false, true], "the text, then the warning");
+    assert!(marked.is_some_and(|mark| rows[1].contains(&mark.center())), "{:?}", marked);
   }
 
   #[gpui::test]

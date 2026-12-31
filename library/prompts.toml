@@ -27,6 +27,7 @@ Settled decisions the work follows:
 {decisions}
 
 End your reply with one JSON line and nothing after it, without a code fence around it: {"verdict": "approve", "id": "{id}"} when nothing is wrong, {"verdict": "reject", "id": "{id}", "findings": [{"rule": "...", "at": "path:line", "lines": "...", "problem": "...", "level": "certain, likely or doubtful", "harm": "high, medium or low"}]} with one object for each finding, or {"verdict": "escalate", "id": "{id}", "reason": "..."} with the reason only the user can decide.
+Escalate only for a choice the work itself cannot settle, such as what the product should do. Never escalate over the order in which work was done or over missing proof: missing proof is a reject that names what has to be shown, and proof that is there counts whenever it was made.
 unlock id: {id}
 '''
 

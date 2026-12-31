@@ -281,6 +281,7 @@ Saga runs the command when it reaches the step, before any agent, check, reviewe
 | exits 0 and prints something | the step runs |
 | exits 0 and prints nothing, or only blank lines | the step is skipped, and its reason reads `nothing from: <when>` |
 | exits with anything else, or runs longer than a check may | the run stops for the agent with `stop: when failed: <why>` and the last lines printed, as many as [`shown_lines`](config.md#rules) says. It counts as a failed check, and the next `saga go` runs the command again |
+| is cut off, since the `saga go` that asked was killed | nothing was decided: it counts no failure and wakes nobody, and the next `saga go` asks again |
 
 - Only standard output counts as printing something. What the command writes to standard error shows only when it fails.
 - On an entry that includes a saga, `when` is asked once and skips every step of that saga.
