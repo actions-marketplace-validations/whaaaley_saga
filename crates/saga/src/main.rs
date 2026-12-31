@@ -52,6 +52,7 @@ mod format {
   pub(crate) mod saga;
   pub(crate) use saga_format::version;
 }
+mod rules;
 mod requests {
   pub(crate) mod pin;
   pub(crate) mod question;
@@ -160,7 +161,7 @@ fn main() {
   let outcome = match words.as_slice() {
     ["window", ..] => window::window(args[1..].to_vec()),
     ["watch", ..] => watch::watch(&args[1..]),
-    ["after-run", name, step, key, command, line, limit] => gates::after::run(name, step, key, command, line, limit),
+    ["after-run", name, step, key, command, line] => gates::after::run(name, step, key, command, line),
     ["review-timer", output, deadline, group, start] => gates::review::timer(output, deadline, group, start),
     ["init"] if std::env::var_os("SAGA_CHECK").is_some() => Err(anyhow::Error::msg(IN_CHECK)),
     ["init"] => init::init(),

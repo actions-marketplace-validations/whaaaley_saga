@@ -1,5 +1,6 @@
 use crate::commands::hook;
 use crate::gates::review;
+use crate::rules;
 use crate::state::store;
 use anyhow::Context;
 use serde_json::{Map, Value};
@@ -12,6 +13,7 @@ pub(crate) fn issues() -> anyhow::Result<i32> {
   let path = path.as_path();
   let not_a_command = || format!("cannot read {}: saga.hooks.issues is not a command", path.display());
   let tools = review::tools_config_of(path, &read)?.unwrap_or_default();
+  let rules = rules::load()?;
   let Some(setting) = tools.get(crate::config::ISSUES) else {
     println!("issues off");
     return Ok(0);
@@ -21,7 +23,7 @@ pub(crate) fn issues() -> anyhow::Result<i32> {
     println!("issues off");
     return Ok(0);
   }
-  let printed = hook::run(command, None, &[], Stdio::piped(), hook::HOOK_TIMEOUT).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
+  let printed = hook::run(command, None, &[], Stdio::piped(), rules.hook_limit).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
   let issues = printed
     .lines()
     .enumerate()

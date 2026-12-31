@@ -167,7 +167,7 @@ A step is stuck when its reviewer escalates, gives no answer or keeps leaving ou
 
 A step that keeps failing gets stuck, so an agent never loops on it.
 
-- The cap is the saga config's `saga.round_cap`, a whole number of at least 1, or `DEFAULT_ROUND_CAP`, set in `crates/saga/src/gates/review.rs`, when the file or the key is missing. Any other value exits 2 with `cannot read <path>: saga.round_cap is not a whole number of at least 1`.
+- The cap is the saga config's `saga.round_cap`, a whole number of at least 1, or 10, `DEFAULT_ROUND_CAP` in `crates/saga/src/gates/review.rs`, when the file or the key is missing. Any other value exits 2 with `cannot read <path>: saga.round_cap is not a whole number of at least 1`.
 - A step's count rises by one on each review rejection. It also rises on each failed check that answers the agent's work: a check `saga go` runs again after the step stopped for the agent, or one that runs after a builder. A fix's failed checks count the same way.
 - The first check of a step or fix the run has just reached counts nothing, since nobody has worked on it yet.
 - The outcome that brings the count to the cap leaves the step stuck, the last failure as its reason.
@@ -192,7 +192,7 @@ An `agent_review` step may hold `on_dirty = "<saga>"`, resolved as an include is
 ## Reviews
 
 - A run on an active agent review gate issues its one-time id and starts the reviewer the saga config names, with the id in its brief on standard input. It waits for the printed answer, and never prints the id.
-- A review with no answer within `REVIEW_TIMEOUT`, set in `crates/saga/src/gates/check.rs`, is rejected with `review timed out` and its reviewer stopped.
+- A review with no answer within [`review_limit`](config.md#rules) is rejected with `review timed out` and its reviewer stopped.
 
 | The reviewer's answer | What happens |
 | --- | --- |
@@ -223,9 +223,9 @@ The next command that takes saga's lock after that run has gone takes the review
 
 Timeouts hold without the run too:
 
-- The reviewer runs under a wrapper of saga's own that stops its process group at `REVIEW_TIMEOUT`. The wrapper first writes its own record, `review.timeout`, beside the reviewer's output file, which the reviewer never writes.
+- The reviewer runs under a wrapper of saga's own that stops its process group at `review_limit`. The wrapper first writes its own record, `review.timeout`, beside the reviewer's output file, which the reviewer never writes.
 - Takeover reads that record before the output. It counts as a `reject` with the finding `review timed out`.
-- A reviewer's lease still held past `REVIEW_TIMEOUT` plus `OUTPUT_GRACE` means its wrapper failed to stop it. Takeover then records a `reject` with `review timed out` without signaling it, so a held lease never waits forever.
+- A reviewer's lease still held past `review_limit` plus `OUTPUT_GRACE` means its wrapper failed to stop it. Takeover then records a `reject` with `review timed out` without signaling it, so a held lease never waits forever.
 
 ### When a check's run dies
 
@@ -343,12 +343,12 @@ saga v0.3.0
 
 ### `saga init`
 
-`saga init` asks for your reviewer command, saves it for every project, and shows the stop hook to set.
+`saga init` asks for your reviewer command, saves it for every project, writes the rules saga works by, and shows the stop hook to set.
 
 - It asks when the merged config names none: it prints `read hook (the command a run hands each review step to, such as via claude --read-only):` and reads one line from standard input.
 - A non-empty answer is written as `hooks.read` in the `[saga]` table of the global config, created when missing, keeping every other key the file holds. It prints `wrote <path>`. Every other project then has its reviewer, and `saga init` asks nothing there.
 - The answer goes into the project's `.saga/config.toml` instead when that file holds a blank `hooks.read`, which would hide the global one, or when neither `XDG_CONFIG_HOME` nor `HOME` is set, so there is no global config.
-- An empty answer, or standard input at its end, as when an agent runs it with nothing piped in, writes nothing and prints `hint: set saga.hooks.read in <path> before a run reaches a review`, `<path>` being the file it would have written.
+- An empty answer, or standard input at its end, as when an agent runs it with nothing piped in, sets no reviewer and prints `hint: set saga.hooks.read in <path> before a run reaches a review`, `<path>` being the file it would have written.
 - When the merged config's `hooks.read` holds a command with anything but whitespace, it asks nothing and prints `kept the saga config`. One holding only whitespace counts as unset, is asked for, and is replaced by a non-empty answer.
 - It exits 2 with the usage when given any argument, with `cannot read <path>: <reason>` for a config file a run would refuse as unreadable, changing nothing in it, and naming the path of a config file it cannot create or write.
 
@@ -362,6 +362,7 @@ stop hook: saga go --session <id>
 
 It sets up nothing else:
 
+- Each of the [rules](config.md#rules), and each of `round_cap`, `remind_after` and `features`, that the global config lacks is added there with its first value, and `wrote <path>` is printed. A value that is there stays, and so does everything else in the file. With no global config, they go where the reviewer goes.
 - When there is no [`prompts.toml`](config.md#prompts) beside the global config, it writes one and prints `wrote <path>`. It never changes one that is there.
 - `saga init` writes no chapters, sagas, scores or scripts, and `saga` embeds none. The ones to start from are in this repository's `library/`, as [The starter set](sagas.md#the-starter-set) states.
 - `scripts/check` goes into each project and is filled in there, since chapters run `scripts/check lint`, `test` and `cov` from the project folder.
@@ -447,7 +448,7 @@ What it prints:
 - Under that block's first line, `since your last answer:` and one line for each gate passed, at most 10 and then `and <k> more`: `passed <n>. <title>`, `passed fix <k>` or `reviewed <n>. <title> (approved, <k> rounds)`. A skip has one line there too, reading as it did when it happened.
 - A user gate the reviewer answered reads `(approved for the user)` in place of `(approved)`, with the same words after it.
 - A review approved on its first round reads `(approved)` alone. One in which saga skipped findings reads `(approved, <s> findings skipped, <k> rounds)`, `1 finding skipped` for one, the rounds left out on the first.
-- For a failed check, its last 40 lines under the `stop:` line, then `(full output in the agent log and the window's sidebar)`.
+- For a failed check, its last lines, as many as [`shown_lines`](config.md#rules) says, under the `stop:` line, then `(full output in the agent log and the window's sidebar)`.
 - A check's own output reaches the terminal only when the gate rejects it, by a non-zero exit, an `output` mismatch or a timeout. A check that passes stays quiet. Every line is still written to the agent log.
 - A check with `output` keeps its standard output out of the terminal either way.
 
@@ -475,7 +476,7 @@ The window runs it when a [loop](window.md#loops)'s `Run again` is pressed. It a
 
 - `saga go --session <id>`, which the harness's Stop hook runs in the background, drives the same way but answers nothing. It never reruns a gate whose stop the agent has not answered with `saga go`, and never lifts a pause.
 - It waits while every saga it drives waits for the user or for a [`not_before`](sagas.md#not_before), is paused or has a stop it has already reported, and at least one waits for the user, was stopped by them or waits for a time. An answer that changes the state makes it drive again, and so does the earliest of those times.
-- Each time it begins to sleep it prints `waiting for the user` on standard output, its watch already in place, then sleeps on `.saga/state/` and the press stream the same way. When no saga waits for the user it prints `waiting until <time>` instead, with the earliest one, and once for each time.
+- Each time it begins to sleep it prints `waiting for the user` on standard output, its watch already in place, then sleeps on `.saga/state/` and the press stream the same way. Once a project's [`wait_limit`](config.md#rules) is over, its sagas no longer count as waiting for the user. When no saga waits for the user it prints `waiting until <time>` instead, with the earliest one, and once for each time.
 - While a time is ahead it looks at the clock at least once every `CLOCK_CHECK`, in `crates/saga/src/commands/go.rs`, since a sleeping computer stops its timers. An edit of the saga file that moves the time takes effect at that look.
 
 It exits 2, waking the agent, with:
@@ -484,7 +485,7 @@ It exits 2, waking the agent, with:
 - `the user pressed <answer> on the <kind> request of <tool>: <title>` and the saga's block on an acted press that leaves no new stop, such as the one completing the saga. After a press that leads to another stop for the user it sleeps on, and names that press with whatever wakes the agent next;
 - the completion block of a saga the session owns, once for each time it completes, unless a `saga go` of the agent printed it.
 
-It exits 0 after `WAIT_TIMEOUT`, in `crates/saga/src/commands/go.rs`, with nothing to do, but never while a saga waits for a `not_before`. It exits 0 at once when no saga it drives is running, waits for the user or waits for a time, and it read no acted press.
+It exits 0 after [`wait_limit`](config.md#rules) with nothing to do, but never while a saga waits for a `not_before`. It exits 0 at once when no saga it drives is running, waits for the user or waits for a time, and it read no acted press.
 
 One driver for each session:
 
@@ -672,7 +673,7 @@ The numbers come from the system as the command ends, so measuring slows nothing
 - A file changed in a folder `.saga/repos` names, or without that list in the project's own repository. Files git ignores do not count, and a commit does.
 - A file directly in `.saga/` changed, or in the project's folder when the project is in no repository.
 
-`<until>` is when the saga stops counting as worked on: 15 minutes after `<at>`, or two hours after saga woke the session when that is later and its turn goes on. Past it, nobody has worked on the step since `<at>`.
+`<until>` is when the saga stops counting as worked on: [`idle_after`](config.md#rules) after `<at>`, or `idle_after_waking` after saga woke the session when that is later and its turn goes on. Past it, nobody has worked on the step since `<at>`.
 
 - A file changed in a project counts for each of its sagas that waits for an agent, since a file does not say who wrote it.
 - It exits 0, printing nothing with no such saga.
@@ -769,7 +770,7 @@ Each failure exits 2 and prints no issue, so the window keeps the backlog it las
 | the command exits non-zero | `saga.hooks.issues exited <code>: <first line of its stderr>` |
 | its output is not UTF-8 | `saga.hooks.issues printed text that is not UTF-8` |
 | a line is not such an object, `<n>` counting from 1 | `saga.hooks.issues line <n> is not an issue: <reason>` |
-| it still runs after `HOOK_TIMEOUT`, in `crates/saga/src/commands/hook.rs`, and is stopped with its process group | `saga.hooks.issues timed out` |
+| it still runs after [`hook_limit`](config.md#rules), and is stopped with its process group | `saga.hooks.issues timed out` |
 
 ### `saga remind`
 
@@ -791,7 +792,7 @@ The open window runs it once a minute, so an agent that stopped, sits in a long 
 - There is no reminder for a saga that is complete, paused, stopped by the user, or waits for the user or its [`not_before`](sagas.md#not_before), nor while a [`when`](sagas.md#when) runs. A `when` that failed stops for the agent, so it gets one.
 - Another reminder follows after each further `remind_after` without movement. Saga keeps the time of the last one in `reminded/<saga>`, in its state folder for the project, so two windows never send two.
 
-The hook runs through `sh -c` in the project folder, and is stopped after `HOOK_TIMEOUT`, in `crates/saga/src/commands/hook.rs`:
+The hook runs through `sh -c` in the project folder, and is stopped after [`hook_limit`](config.md#rules):
 
 - Its standard input is the line `<Name> has not moved for <n> minutes`, an empty line, and what `saga status --saga <name>` prints.
 - `SAGA_NAME` holds the saga's name, and `SAGA_SESSION` the id of [the session that owns it](#session-owned-sagas), empty when none does.

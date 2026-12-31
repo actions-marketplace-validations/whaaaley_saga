@@ -177,7 +177,7 @@ fn step_of(state: &State, attempt: &Attempt) -> usize {
 pub(crate) fn as_it_stands(name: &str, state: State) -> State {
   let Some(attempt) = state.running() else { return state };
   let gone = match attempt.gate {
-    Gate::Review => review::taken_over(name, attempt).is_some(),
+    Gate::Review => review::taken_over(name, attempt).is_ok_and(|taken| taken.is_some()),
     Gate::Check | Gate::Build | Gate::When => !review::runs(name, attempt),
   };
   let hash = attempt.hash.clone();
@@ -188,7 +188,7 @@ pub(crate) fn recover(name: &str, stored: State) -> anyhow::Result<()> {
   let mut stored = stored;
   let Some(mut attempt) = stored.running().clone() else { return Ok(()) };
   let (answer, unshown) = match attempt.gate {
-    Gate::Review => match review::taken_over(name, &attempt) {
+    Gate::Review => match review::taken_over(name, &attempt)? {
       Some((answer, judged)) => {
         attempt.judged = judged;
         stored = machine::with_attempt(stored, &attempt.hash, |running| running.judged = attempt.judged.clone())

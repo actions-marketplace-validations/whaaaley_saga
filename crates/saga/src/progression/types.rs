@@ -399,6 +399,9 @@ pub(crate) struct Finding {
   pub(crate) text: String,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub(crate) answered: bool,
+  /// A reviewer named it, where the reason a review ended without an answer, or the user's own, is not one.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub(crate) named: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default)]

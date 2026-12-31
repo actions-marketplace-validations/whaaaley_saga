@@ -34,19 +34,6 @@ behavior = "which language's rules canon checks"
 why = "Canon is a Go program and saga a Rust one. This rule reads Go files only."
 verdict = "project"
 behavior = "None: the rule would find no program file to read in saga."
-[files.".canon-shared/readme.toml"]
-
-[[files.".canon-shared/readme.toml".16299b36d3cd]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
-
-[[files.".canon-shared/readme.toml".9f8f5c66531d]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
-
-[[files.".canon-shared/readme.toml".da44183880ae]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
 [files.".canon-shared/rust.toml"]
 
 [[files.".canon-shared/rust.toml".file]]
@@ -248,13 +235,6 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
 verdict = "project"
 behavior = "A reader of saga's docs would find a page about a program saga is not."
-[files."docs/reference.md"]
-
-[[files."docs/reference.md".file]]
-why = "saga's README is its whole contract, which agents read through CLAUDE.md, so it keeps no separate reference"
-verdict = "project"
-behavior = "aligning would move saga's contract out of the README agents read"
-notes = "splitting the README into a short one and docs/reference.md is a chapter of the work saga for the user to decide"
 [files."docs/run-the-benchmarks.md"]
 
 [[files."docs/run-the-benchmarks.md".file]]

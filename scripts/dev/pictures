@@ -17,6 +17,7 @@ trap cleanup EXIT
 nice -n 19 cargo build --release --locked -p saga -p saga_window -q
 export GOING=$going PATH=$root/target/release:$PATH XDG_STATE_HOME=$work/state XDG_CONFIG_HOME=$work/config
 mkdir -p "$work/state" "$work/config/saga"
+saga init < /dev/null > /dev/null
 
 # Starts a made-up project and its saga: project <folder> <saga> <title>
 project() {

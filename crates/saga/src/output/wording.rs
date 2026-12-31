@@ -11,7 +11,7 @@ pub(crate) const FILE: &str = "prompts.toml";
 /// What `saga init` writes once. Nothing else reads it, so a missing entry is never filled from here.
 pub(crate) const STARTER: &str = include_str!("../../../../library/prompts.toml");
 
-const REVIEW: &[&str] = &["step", "saga", "project", "prompt", "changes", "for_the_user", "points", "decisions", "id"];
+const REVIEW: &[&str] = &["step", "saga", "project", "prompt", "changes", "for_the_user", "points", "decisions", "last_findings", "id"];
 const BUILD: &[&str] = &["step", "saga", "prompt", "chapter", "check", "failed", "decisions", "findings"];
 const STOP: &[&str] = &["go", "name"];
 

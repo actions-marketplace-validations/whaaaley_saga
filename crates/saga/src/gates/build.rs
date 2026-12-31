@@ -8,6 +8,7 @@ use crate::gates::{after, check, keys, review, router};
 use crate::output::wording::{self, Sent};
 use crate::progression::machine;
 use crate::progression::types::{Attempt, Gate, State};
+use crate::rules::{self, Count, Limit, Rules};
 use crate::state::agents::Log;
 use crate::state::{runners, store};
 use anyhow::Context;
@@ -17,14 +18,9 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub(crate) const BUILD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
-
 pub(crate) fn builder_of(path: &Path, read: &std::io::Result<String>) -> anyhow::Result<review::Hook> {
   review::hook_of(path, read, crate::config::WRITE)?.ok_or_else(|| anyhow::anyhow!("no write hook set: add saga.hooks.write to {}", path.display()))
 }
-
-/// How much of a failed check's output the builder is given.
-const SHOWN_LINES: usize = 40;
 
 /// What the builder of the step under way is sent.
 pub(crate) fn brief(saga: &Saga, state: &State) -> anyhow::Result<Sent> {
@@ -35,13 +31,14 @@ pub(crate) fn brief(saga: &Saga, state: &State) -> anyhow::Result<Sent> {
   let entry = saga.entries.iter().find(|entry| entry.first <= at && at < entry.first + entry.count);
   let open = state.findings().iter().enumerate().filter(|(_, finding)| state.fixing().is_some() && !finding.answered);
   let findings: Vec<String> = open.map(|(index, finding)| format!("{}. {}", index + 1, finding.text)).collect();
+  let shown_lines = rules::load()?.shown_lines;
   let facts = [
     ("step", (at + 1).to_string()),
     ("saga", saga.name.clone()),
     ("prompt", working.prompt.clone()),
     ("chapter", entry.and_then(|entry| entry.group.clone()).unwrap_or_default()),
     ("check", router::describe(&working.check, false)),
-    ("failed", state.failed().map(last_shown).unwrap_or_default()),
+    ("failed", state.failed().map(|why| last_shown(why, shown_lines)).unwrap_or_default()),
     ("decisions", std::fs::read_to_string(review::DECISIONS).unwrap_or_default()),
     ("findings", findings.join("\n")),
   ];
@@ -49,11 +46,10 @@ pub(crate) fn brief(saga: &Saga, state: &State) -> anyhow::Result<Sent> {
 }
 
 /// The reason of a failure with the last lines printed under it.
-fn last_shown(why: &str) -> String {
+fn last_shown(why: &str, shown_lines: Count) -> String {
   let (reason, printed) = why.split_once('\n').unwrap_or((why, ""));
   let printed: Vec<&str> = printed.lines().collect();
-  let last = &printed[printed.len().saturating_sub(SHOWN_LINES)..];
-  std::iter::once(reason).chain(last.iter().copied()).collect::<Vec<_>>().join("\n")
+  std::iter::once(reason).chain(shown_lines.last(&printed).iter().copied()).collect::<Vec<_>>().join("\n")
 }
 
 pub(crate) struct Prepared {
@@ -84,7 +80,7 @@ pub(crate) fn prepare(saga: &Saga, state: &State) -> anyhow::Result<Option<Prepa
   Ok(Some(prepared))
 }
 
-pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launched: Launched, check: &Check) -> anyhow::Result<Answer> {
+pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launched: Launched, (check, rules): (&Check, &Rules)) -> anyhow::Result<Answer> {
   if let Some(cwd) = folder_of(check).filter(|cwd| !std::path::Path::new(cwd).is_dir()) {
     check::discard(launched);
     return Ok(Answer::Reject(format!("working folder {} does not exist", cwd)));
@@ -93,7 +89,7 @@ pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launche
   let pid = launched.pid();
   let log = Log::begin(name, "builder", prepared.step, &prepared.title, None, prepared.counted.clone(), false).named(prepared.builder.name);
   let moved = format!("step {} changed while the builder ran", prepared.step);
-  let answer = match run_builder(&prepared.builder.command, &prepared.brief, name, &hash, &log) {
+  let answer = match run_builder((&prepared.builder.command, &prepared.brief), name, &hash, &log, rules.build_limit) {
     Ok(Built::Exited { failed }) => {
       let guard = store::lock()?;
       let checking = store::read_state(name).ok().and_then(|now| machine::with_phase(now, &hash, Gate::Check, pid.and_then(process::identity)));
@@ -105,7 +101,7 @@ pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launche
       };
       store::write_state(name, &checking)?;
       drop(guard);
-      match (check::run_runner(launched, check, &log), failed) {
+      match (check::run_runner(launched, check, &log, rules), failed) {
         (Answer::Reject(why), Some(said)) => Answer::Reject(format!("the builder failed: {}\n{}", said, why)),
         (answer, _) => answer,
       }
@@ -157,7 +153,7 @@ fn lock_without_hook() -> anyhow::Result<std::fs::File> {
   }
 }
 
-fn run_builder(builder: &str, brief: &Sent, name: &str, hash: &str, log: &Log) -> anyhow::Result<Built> {
+fn run_builder((builder, brief): (&str, &Sent), name: &str, hash: &str, log: &Log, limit: Limit) -> anyhow::Result<Built> {
   let folder = std::env::current_dir().map_err(anyhow::Error::from)?.join(".saga/build").join(name);
   std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
   let build_dir = format!("{}/", folder.display());
@@ -187,7 +183,7 @@ fn run_builder(builder: &str, brief: &Sent, name: &str, hash: &str, log: &Log) -
   }
   drop(guard);
   brief.hand(&mut child, true);
-  let waited = lib::spawn::wait(&mut child, BUILD_TIMEOUT, Duration::from_millis(100));
+  let waited = lib::spawn::wait(&mut child, limit.time(), Duration::from_millis(100));
   lib::spawn::drain(readers, OUTPUT_GRACE);
   Ok(built(waited.ok().map(|waited| waited.exit), &check::take(&printed), &check::take(&errors)))
 }

@@ -8,6 +8,7 @@ use crate::progression::machine;
 use crate::progression::machine::{Event, Progression};
 use crate::progression::types::{STATE_FOLDER, STATES, State};
 use crate::requests::{pin, request};
+use crate::rules;
 use crate::state::{history, runners, store};
 use std::fs;
 use std::path::Path;
@@ -21,6 +22,7 @@ pub(crate) fn start(argument: &str, force: bool, session: Option<&str>) -> Outco
   let spaced = name.chars().any(|letter| letter.is_whitespace());
   anyhow::ensure!(!spaced, "the saga name `{}` holds whitespace; rename {}", name, path);
   let saga = include::read_saga(&path)?;
+  rules::load()?;
 
   anyhow::ensure!(request::project_state_folder().is_some(), request::NO_REQUEST_FOLDER);
   fs::create_dir_all(STATES).map_err(anyhow::Error::from)?;

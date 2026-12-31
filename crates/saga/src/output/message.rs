@@ -4,8 +4,6 @@ use saga_format::stream::Press;
 
 const SHOWN_PASSES: usize = 10;
 
-const SHOWN_LINES: usize = 40;
-
 /// What the working agent reads under a stop, or why the toml has no words for it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Guide {
@@ -166,7 +164,7 @@ fn block(shown: &Block) -> Vec<String> {
   lines.extend(shown.running.iter().map(|gate| format!("running: {}", gate)));
   lines.extend(shown.stop.iter().map(|stop| format!("stop: {}", stop)));
   if !shown.output.is_empty() {
-    lines.extend(last_shown(&shown.output).iter().map(|line| format!("  {}", line)));
+    lines.extend(shown.output.iter().map(|line| format!("  {}", line)));
     lines.extend((!shown.unlogged).then(|| String::from("  (full output in the agent log and the window's sidebar)")));
   }
   lines.extend(shown.id.iter().map(|id| format!("id: {}", id)));
@@ -186,10 +184,6 @@ fn block(shown: &Block) -> Vec<String> {
   lines.extend(shown.skipped.iter().map(|skipped| format!("skipped: {}, kept in the agent log", skipped)));
   lines.extend(shown.guide.iter().flat_map(guided));
   lines
-}
-
-fn last_shown(lines: &[String]) -> &[String] {
-  &lines[lines.len().saturating_sub(SHOWN_LINES)..]
 }
 
 #[cfg(test)]
@@ -259,7 +253,7 @@ mod tests {
   }
 
   #[test]
-  fn a_long_run_lists_ten_passes_and_a_long_failure_its_last_forty_lines() {
+  fn a_long_run_lists_ten_passes_and_a_failure_every_line_it_is_given() {
     let shown = Block {
       passes: (1..=12).map(|step| format!("passed {}. Step", step)).collect(),
       output: (1..=45).map(|line| format!("line {}", line)).collect(),
@@ -268,8 +262,8 @@ mod tests {
 
     let rendered = render(&Message::Block(Box::new(shown)));
 
-    assert_eq!(rendered[11..14], lines(&["  passed 10. Step", "  and 2 more", "  line 6"])[..]);
-    assert_eq!(rendered[52], "  line 45");
+    assert_eq!(rendered[11..14], lines(&["  passed 10. Step", "  and 2 more", "  line 1"])[..]);
+    assert_eq!(rendered[57], "  line 45");
   }
 
   #[test]

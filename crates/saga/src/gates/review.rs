@@ -1,7 +1,7 @@
 use crate::features;
 use crate::format::saga::{Check, Saga};
 use crate::gates;
-use crate::gates::check::{OUTPUT_GRACE, REVIEW_TIMEOUT};
+use crate::gates::check::OUTPUT_GRACE;
 use crate::gates::findings;
 use crate::gates::outcome::Answer;
 use crate::gates::points::{self, Again, Hearing, Next};
@@ -10,6 +10,7 @@ use crate::output::wording::{self, Reviewer, Sent};
 use crate::progression::machine;
 use crate::progression::types::{Attempt, Gate, Judged, Receipt, Skipped, State, Vote};
 use crate::requests::request;
+use crate::rules::{self, Limit, Rules};
 use crate::state::agents::{self, Log};
 use crate::state::{history, runners, store};
 use anyhow::Context;
@@ -29,6 +30,7 @@ pub(crate) struct Reviewed {
 
 pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed> {
   let at = state.at(saga);
+  let rules = rules::load()?;
   let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
   let settled = settled()?;
   let (config_path, config_read) = crate::config::load();
@@ -42,6 +44,7 @@ pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> 
   let round = state.rejected() + 1;
   let job = Reviewing {
     name,
+    rules: &rules,
     run: state.run,
     attempt_hash: keys::hash_key(&id),
     reviewer: &reviewer,
@@ -53,8 +56,8 @@ pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> 
   };
   let log = run_log(&job);
   let lease = take_driver_lease(name)?;
-  let brief = Brief::of(saga, job.number, &job.id, (settled, &changes::write(name)?), wording);
-  let launched = launch(&reviewer.command, &session, &log, &output_path(name)?)?;
+  let brief = Brief::of(saga, &state, &job.id, (settled, &changes::write(name)?), wording);
+  let launched = launch(&job, &log)?;
   let state = store::with_checkpoint(name, machine::review_begun(state))?;
   let runner = lib::process::identity(launched.0.id());
   runner.iter().try_for_each(|runner| runners::record_runner(name, runner))?;
@@ -95,6 +98,7 @@ fn leave_to_user(name: &str, saga: &Saga, state: State, problem: &anyhow::Error)
 
 struct Reviewing<'a> {
   name: &'a str,
+  rules: &'a Rules,
   run: u64,
   attempt_hash: String,
   id: String,
@@ -112,10 +116,10 @@ fn run_log(job: &Reviewing) -> Log {
 fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, launched: Launched) -> anyhow::Result<()> {
   let (mut child, mut gathered, mut at_end, mut readers) = launched;
   let mut exited_at: Option<u64> = None;
-  let watch = lib::spawn::Watch::new(started, REVIEW_TIMEOUT, OUTPUT_GRACE);
+  let watch = lib::spawn::Watch::new(started, job.rules.review_limit.time(), OUTPUT_GRACE);
   let mut output_ended = false;
   let mut failed = false;
-  let mut hearing = Hearing::of(brief.points.clone());
+  let mut hearing = Hearing::of(brief.points.clone(), job.rules);
   brief.sent().hand(&mut child, true);
   let vote = loop {
     let exited = watch.newly_exited(exited_at, &child);
@@ -127,7 +131,7 @@ fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, l
     still_running(job)?;
     output_ended = output_ended || at_end.try_recv().is_ok();
     if late || (exited_at.is_some() && watch.drained(exited_at, output_ended)) {
-      let reply = findings::reply(&printed(&gathered), &job.id).filter(|_| !late);
+      let reply = findings::reply(&printed(&gathered), &job.id, job.rules).filter(|_| !late);
       let (outcome, follow_up) = match hearing.next(reply, late) {
         Next::Ask(outcome, follow_up) => (outcome, follow_up),
         Next::Done(vote) => break vote,
@@ -140,7 +144,7 @@ fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, l
       lib::spawn::drain(std::mem::take(&mut readers), OUTPUT_GRACE);
       log.end(outcome);
       log = run_log(job);
-      (child, gathered, at_end, readers) = launch(&job.reviewer.command, job.session, &log, &output_path(job.name)?)?;
+      (child, gathered, at_end, readers) = launch(job, &log)?;
       renew_runner(job, &mut child, &hearing)?;
       brief.points = hearing.missing();
       brief.again(&follow_up).hand(&mut child, true);
@@ -203,7 +207,7 @@ fn vote_of(state: &State) -> Vote {
 
 fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   let now = reviewing_state(job.name, job.run, &job.attempt_hash)?;
-  let (answer, judged) = findings::settle(vote_of(&now));
+  let (answer, judged) = findings::settle(vote_of(&now), job.rules);
   let told = machine::with_attempt(now, &job.attempt_hash, |attempt| attempt.judged = judged).ok_or(LOST).map_err(anyhow::Error::msg)?;
   store::write_state(job.name, &told)?;
   gates::attempt::present(guard, &job.id, answer)
@@ -238,7 +242,7 @@ pub(crate) fn tools_config_of(path: &Path, read: &std::io::Result<String>) -> an
   features::refuse_bad_window(path, config)?;
   let Some(tools) = config.get("saga") else { return Ok(None) };
   let Some(tools) = tools.as_object() else { return Err(anyhow::Error::msg(unreadable("saga is not an object"))) };
-  if let Some(unknown) = tools.keys().find(|key| !SAGA_KEYS.contains(&key.as_str())) {
+  if let Some(unknown) = tools.keys().find(|key| !SAGA_KEYS.contains(&key.as_str()) && !key.starts_with(rules::PREFIX)) {
     return Err(anyhow::Error::msg(unreadable(&format!("saga.{} is not a saga setting", unknown))));
   }
   let hooks = [
@@ -414,6 +418,7 @@ struct Brief {
   by_user: bool,
   decisions: String,
   points: Vec<String>,
+  last_findings: Vec<String>,
   id: String,
   wording: Reviewer,
 }
@@ -423,16 +428,18 @@ fn listed(items: &[String]) -> String {
 }
 
 impl Brief {
-  fn of(saga: &Saga, number: usize, id: &str, (decisions, changes): (String, &[String]), wording: Reviewer) -> Brief {
-    let step = &saga.chapter[number - 1];
+  fn of(saga: &Saga, state: &State, id: &str, (decisions, changes): (String, &[String]), wording: Reviewer) -> Brief {
+    let at = state.at(saga);
+    let step = &saga.chapter[at];
     Brief {
-      step: number,
+      step: at + 1,
       saga: saga.name.clone(),
       prompt: step.prompt.clone(),
       changes: if changes.is_empty() { String::from("the working tree") } else { changes.join(", ") },
       by_user: step.by_user,
       decisions,
       points: if let Check::Verdict { answers } = &step.check { answers.clone() } else { Vec::new() },
+      last_findings: state.findings().iter().filter(|finding| finding.named).map(|finding| finding.text.clone()).collect(),
       id: String::from(id),
       wording,
     }
@@ -449,6 +456,7 @@ impl Brief {
       ("for_the_user", for_the_user.as_ref().map(Sent::as_str).unwrap_or_default()),
       ("points", &listed(&self.points)),
       ("decisions", &self.decisions),
+      ("last_findings", &listed(&self.last_findings)),
       ("id", &self.id),
     ])
   }
@@ -468,12 +476,13 @@ impl Brief {
 pub(crate) fn preview(name: &str, saga: &Saga, state: &State) -> anyhow::Result<Sent> {
   let at = state.at(saga);
   let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
-  Ok(Brief::of(saga, at + 1, "<id>", (settled()?, &changes::names(name)?), wording).sent())
+  Ok(Brief::of(saga, state, "<id>", (settled()?, &changes::names(name)?), wording).sent())
 }
 
 type Launched = (std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<()>, Vec<std::thread::JoinHandle<()>>);
 
-fn launch(reviewer: &str, session: &Path, log: &Log, output: &Path) -> anyhow::Result<Launched> {
+fn launch(job: &Reviewing, log: &Log) -> anyhow::Result<Launched> {
+  let (reviewer, session, output) = (&job.reviewer.command, job.session, &output_path(job.name)?);
   let expanded = placeholders::expand(reviewer, "review_dir", session);
   let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_REVIEW_DIR", session.as_os_str())], None);
   let errors_path = output.with_extension("err");
@@ -487,7 +496,7 @@ fn launch(reviewer: &str, session: &Path, log: &Log, output: &Path) -> anyhow::R
   let spawned = command.stdout(Stdio::from(written)).stderr(Stdio::from(errors)).spawn();
   drop(command);
   let child = spawned.with_context(|| format!("could not start the reviewer `{}`", reviewer))?;
-  start_timer(output, child.id())?;
+  start_timer(output, child.id(), job.rules.review_limit)?;
   let tail = |path: &Path| -> anyhow::Result<Tail> {
     let file = fs::File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     Ok(Tail { file, path: output.to_path_buf() })
@@ -508,8 +517,8 @@ fn timeout_record(output: &Path) -> PathBuf {
 }
 
 /// Starts saga itself by the path of the running program, which holds even once an update has replaced its file.
-fn start_timer(output: &Path, group: u32) -> anyhow::Result<()> {
-  let deadline = lib::process::now_millis() + REVIEW_TIMEOUT.as_millis() as u64;
+fn start_timer(output: &Path, group: u32, limit: Limit) -> anyhow::Result<()> {
+  let deadline = lib::process::now_millis() + limit.time().as_millis() as u64;
   let _ = fs::remove_file(timeout_record(output));
   let mut command = std::process::Command::new(lib::process::this_program().context("cannot find the running saga")?);
   let start = lib::process::start_time(group).context("cannot read the reviewer's start time")?;
@@ -615,25 +624,26 @@ fn take_lease(path: &Path, name: &str) -> anyhow::Result<fs::File> {
   }
 }
 
-fn vote_by_hash(output: &str, attempt: &Attempt) -> Option<Vote> {
+fn vote_by_hash(output: &str, attempt: &Attempt, rules: &Rules) -> Option<Vote> {
   let id = findings::answered_id(output).filter(|id| keys::hash_key(id) == attempt.hash);
-  points::unwatched(attempt, id.and_then(|id| findings::reply(output, &id)))
+  points::unwatched(attempt, id.and_then(|id| findings::reply(output, &id, rules)), rules)
 }
 
 pub(crate) const INTERRUPTED: &str = "review interrupted";
 
-pub(crate) fn taken_over(name: &str, attempt: &Attempt) -> Option<(Answer, Judged)> {
+pub(crate) fn taken_over(name: &str, attempt: &Attempt) -> anyhow::Result<Option<(Answer, Judged)>> {
   if runs(name, attempt) {
-    return None;
+    return Ok(None);
   }
-  let late = lib::process::now_millis() > attempt.started + (REVIEW_TIMEOUT + OUTPUT_GRACE).as_millis() as u64;
+  let rules = rules::load()?;
+  let late = lib::process::now_millis() > attempt.started + (rules.review_limit.time() + OUTPUT_GRACE).as_millis() as u64;
   let path = output_path(name).ok();
   let found = Found {
     held: path.as_deref().is_some_and(lease_held),
     printed: path.as_deref().and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default(),
     timed_out: path.as_deref().is_some_and(|path| timeout_record(path).exists()),
   };
-  account(attempt, late, &found)
+  Ok(account(attempt, late, &found, &rules))
 }
 
 struct Found {
@@ -642,15 +652,15 @@ struct Found {
   timed_out: bool,
 }
 
-fn account(attempt: &Attempt, late: bool, found: &Found) -> Option<(Answer, Judged)> {
+fn account(attempt: &Attempt, late: bool, found: &Found, rules: &Rules) -> Option<(Answer, Judged)> {
   let vote = match &attempt.answer {
     Some(vote) => Some(vote.clone()),
-    None if found.timed_out || (found.held && late) => points::unwatched(attempt, None).or_else(|| Some(findings::timed_out())),
+    None if found.timed_out || (found.held && late) => points::unwatched(attempt, None, rules).or_else(|| Some(findings::timed_out())),
     None if found.held => return None,
-    None => vote_by_hash(&found.printed, attempt),
+    None => vote_by_hash(&found.printed, attempt, rules),
   };
   Some(match vote {
-    Some(vote) => findings::settle(vote),
+    Some(vote) => findings::settle(vote, rules),
     None => (Answer::Reject(String::from(INTERRUPTED)), Judged::default()),
   })
 }
@@ -679,6 +689,7 @@ fn create_folder(folder: &Path) -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::rules::first::rules;
 
   #[test]
   fn a_reviewer_saga_could_not_record_is_stopped() {
@@ -745,10 +756,10 @@ mod tests {
 
   #[test]
   fn a_running_reviewer_keeps_the_round_in_flight_until_it_is_late() {
-    let early = account(&attempt(None), false, &found(true, false, ""));
-    let late = account(&attempt(None), true, &found(true, false, ""));
-    let recorded = account(&attempt(None), false, &found(true, true, ""));
-    let answered = account(&attempt(Some(Vote::Approve)), false, &found(true, false, ""));
+    let early = account(&attempt(None), false, &found(true, false, ""), &rules());
+    let late = account(&attempt(None), true, &found(true, false, ""), &rules());
+    let recorded = account(&attempt(None), false, &found(true, true, ""), &rules());
+    let answered = account(&attempt(Some(Vote::Approve)), false, &found(true, false, ""), &rules());
 
     assert!(early.is_none());
     assert_eq!(told(late).as_deref(), Some("reject review timed out"));
@@ -761,7 +772,7 @@ mod tests {
     let raised = |problem: &str, level: &str| serde_json::json!({ "rule": "it works", "at": "gone.rs:1", "lines": "let a;", "problem": problem, "level": level, "harm": "high" });
     let answer = serde_json::json!({ "verdict": "reject", "id": "b", "findings": [raised("one", "likely"), raised("two", "doubtful"), raised("three", "certain")] });
 
-    let settled = account(&attempt(None), false, &found(false, false, &answer.to_string()));
+    let settled = account(&attempt(None), false, &found(false, false, &answer.to_string()), &rules());
 
     let judged = settled.as_ref().map(|(_, judged)| judged.clone()).unwrap_or_default();
     assert_eq!(
@@ -790,14 +801,14 @@ mod tests {
 
   /// What a review of two points comes to whose driver heard these replies, asked again after each, and died.
   fn left_after(replies: &[serde_json::Value], then: &Found) -> Option<String> {
-    let mut hearing = Hearing::of(vec![String::from("Correctness"), String::from("Security")]);
+    let mut hearing = Hearing::of(vec![String::from("Correctness"), String::from("Security")], &rules());
     for reply in replies {
-      let heard = findings::reply(&reply.to_string(), "b");
+      let heard = findings::reply(&reply.to_string(), "b", &rules());
       assert!(heard.is_some() && matches!(hearing.next(heard, false), Next::Ask(..)), "{}", reply);
     }
     let mut left = attempt(None);
     hearing.leave(&mut left);
-    told(account(&left, false, then))
+    told(account(&left, false, then, &rules()))
   }
 
   fn left_at_its_quotes(findings: &[serde_json::Value], then: &Found) -> Option<String> {
@@ -850,9 +861,9 @@ mod tests {
       ..attempt(None)
     };
 
-    let rejection = asked_again(findings::reply(&rejected, "b").map(|(vote, _)| vote));
-    let cases = [(false, false, true), (true, true, false)].map(|(late, held, recorded)| told(account(&rejection, late, &found(held, recorded, ""))));
-    let approval = account(&asked_again(Some(Vote::Approve)), false, &found(false, true, ""));
+    let rejection = asked_again(findings::reply(&rejected, "b", &rules()).map(|(vote, _)| vote));
+    let cases = [(false, false, true), (true, true, false)].map(|(late, held, recorded)| told(account(&rejection, late, &found(held, recorded, ""), &rules())));
+    let approval = account(&asked_again(Some(Vote::Approve)), false, &found(false, true, ""), &rules());
 
     assert_eq!(cases.each_ref().map(Option::as_deref), [Some("reject 1. high harm, certain: gone.rs:1: one (rule: it works)"); 2]);
     assert_eq!(told(approval).as_deref(), Some("reject review timed out"));
@@ -860,7 +871,7 @@ mod tests {
 
   #[test]
   fn a_round_whose_reviewer_is_gone_unheard_was_interrupted() {
-    let settled = account(&attempt(None), false, &found(false, false, ""));
+    let settled = account(&attempt(None), false, &found(false, false, ""), &rules());
 
     assert_eq!(told(settled).as_deref(), Some("reject review interrupted"));
   }

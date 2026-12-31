@@ -1,9 +1,4 @@
 [files]
-[files.".canon-shared/assets.toml"]
-
-[[files.".canon-shared/assets.toml".file]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
 [files.".canon-shared/docs-lengths.toml"]
 
 [[files.".canon-shared/docs-lengths.toml".file]]
@@ -34,19 +29,6 @@ behavior = "which language's rules canon checks"
 why = "Motto is a Go program and saga a Rust one. This rule reads Go files only."
 verdict = "project"
 behavior = "None: the rule would find no program file to read in saga."
-[files.".canon-shared/readme.toml"]
-
-[[files.".canon-shared/readme.toml".16299b36d3cd]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
-
-[[files.".canon-shared/readme.toml".9f8f5c66531d]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
-
-[[files.".canon-shared/readme.toml".da44183880ae]]
-why = "standards shares this version since December 30, and each Go tool copies it with its next work"
-verdict = "reference"
 [files.".canon-shared/rust.toml"]
 
 [[files.".canon-shared/rust.toml".file]]

@@ -22,19 +22,21 @@ prompt = "Build the release notes"
 check = { gate = "command_succeed", run = "sh scripts/notes" }
 ```
 
-## The three commands
+## The four commands
 
-Every job runs the same three commands, in this order:
+Every job runs the same four commands, in this order:
 
 ```sh
+saga init < /dev/null
 saga start release
 saga go
 saga status
 ```
 
-1. `saga start` starts the saga at its first step.
-2. `saga go` runs every check it can, and stops at the first one that fails.
-3. `saga status` decides whether the job passes. Always end with it: `saga go` exits 0 when a step waits for a person, and `saga status` does not.
+1. `saga init` writes the [rules](config.md#rules) saga works by, such as how long a check may take. With nothing on its input it asks for no reviewer.
+2. `saga start` starts the saga at its first step.
+3. `saga go` runs every check it can, and stops at the first one that fails.
+4. `saga status` decides whether the job passes. Always end with it: `saga go` exits 0 when a step waits for a person, and `saga status` does not.
 
 ## What each exit code means for a job
 
@@ -57,7 +59,7 @@ Name saga's action and the saga to run:
     saga: release
 ```
 
-It installs the newest release of `saga` and runs the three commands, so the job passes or fails as the table above says.
+It installs the newest release of `saga` and runs the four commands, so the job passes or fails as the table above says.
 Saved as `.github/workflows/saga.yaml`, this is a whole workflow, which you start from the repository's Actions tab:
 
 ```yaml
@@ -103,6 +105,7 @@ jobs:
         run: curl -sSfL https://github.com/whaaaley/saga/releases/latest/download/saga-linux-x86_64.tar.gz | sudo tar -xz -C /usr/local/bin saga
       - name: Run the saga
         run: |
+          saga init < /dev/null
           saga start release
           saga go
           saga status
@@ -127,6 +130,7 @@ steps:
     displayName: Install saga
   - bash: |
       set -e
+      saga init < /dev/null
       saga start release
       saga go
       saga status
@@ -162,6 +166,7 @@ jobs:
         run: curl -sSfL https://github.com/whaaaley/saga/releases/latest/download/saga-linux-x86_64.tar.gz | sudo tar -xz -C /usr/local/bin saga
       - name: Run the saga up to the question
         run: |
+          saga init < /dev/null
           saga start release
           saga go
           code=0
@@ -189,6 +194,7 @@ jobs:
           path: .
       - name: Accept, and run the rest
         run: |
+          saga init < /dev/null
           saga accept
           saga go
           saga status

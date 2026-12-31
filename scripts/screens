@@ -52,6 +52,7 @@ env -C "$root" nice -n 19 cargo build --release --locked -p saga -p saga_window 
 # Of the user's config it sees only the shared chapters and sagas a project may name, never the settings or the tabs.
 config=${XDG_CONFIG_HOME:-$HOME/.config}/saga
 mkdir -p "$work/config/saga"
+cp "$root/library/rules.toml" "$work/config/saga/config.toml"
 for folder in chapters sagas; do
   [ ! -d "$config/$folder" ] || ln -s "$config/$folder" "$work/config/saga/$folder"
 done

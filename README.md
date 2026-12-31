@@ -86,7 +86,7 @@ check = { gate = "user_review" }
 
 The first step passes when the script really prints `hello`. The second passes when you say so.
 
-**2. Start it.** In that folder, run `saga start greeting`, then `saga window`.
+**2. Start it.** In that folder, run `saga init`, press Enter once, then `saga start greeting` and `saga window`.
 
 **3. Tell your agent:** "Run `saga status`, do the step it prints, then run `saga go`. Repeat until it is complete."
 
