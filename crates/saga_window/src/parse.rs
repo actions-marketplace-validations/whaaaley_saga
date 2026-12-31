@@ -1,6 +1,7 @@
 use crate::system;
 use crate::tabs::Lifecycle;
 pub(crate) use lib::counts::compact;
+use saga_format::finding::marked;
 use saga_format::status as form;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -290,14 +291,18 @@ fn details(step: &form::Step, stop: Option<&str>) -> Vec<Step> {
     found.push(line(StepLabel::Round, &format!("round {}{}", round.number, if round.by_user { " / user" } else { "" })));
     for (index, finding) in round.findings.iter().enumerate() {
       let label = if finding.answered { StepLabel::Answered } else { StepLabel::Open };
-      found.push(line(label, &format!("{}. {}", index + 1, finding.text)));
+      found.push(line(label, &numbered(index, finding)));
     }
     for (index, skipped) in round.skipped.iter().enumerate() {
-      found.push(line(StepLabel::Skipped, &format!("{}. {}: {}", index + 1, skipped.finding, skipped.reason)));
+      found.push(line(StepLabel::Skipped, &format!("{}. {}: {}", index + 1, skipped.marks.before(&skipped.finding), skipped.reason)));
     }
     found.extend(fixes(&round.fixes));
   }
   found
+}
+
+fn numbered(index: usize, finding: &form::Finding) -> String {
+  format!("{}. {}", index + 1, marked(finding.marks, &finding.text))
 }
 
 fn fixes(fixes: &[form::Fix]) -> impl Iterator<Item = Step> {
@@ -351,7 +356,7 @@ pub(crate) fn current(saga: &form::Saga) -> Option<Current> {
     detail: saga.detail.clone(),
     prompt: saga.prompt.clone().unwrap_or_default(),
     check: saga.check.clone().unwrap_or_default(),
-    open: saga.findings.clone(),
+    open: saga.findings.iter().enumerate().map(|(index, finding)| numbered(index, finding)).collect(),
     next: saga.next.clone().unwrap_or_default(),
   })
 }
@@ -469,7 +474,7 @@ mod tests {
   const READ: &str = r#"{"sagas": [{
     "name": "plan", "title": "CSV export", "run": "9007199254740993", "state": "agent", "runs": "each night", "step": 3, "total": 5, "round": 3,
     "stop": "stuck: which key wins", "detail": ["a line"], "prompt": "Review it\nand mend it", "check": "agent review",
-    "findings": ["1. too vague", "2. too: wide"], "next": "fix each finding", "text": "CSV export: stopped at step 3",
+    "findings": [{"text": "too vague", "harm": "high", "level": "likely", "answered": false}, {"text": "too: wide", "answered": false}], "next": "fix each finding", "text": "CSV export: stopped at step 3",
     "worked": {"at": 5, "until": 9},
     "chapters": [
       {"steps": [{"number": 1, "title": "Set up", "state": "passed", "gate": "command_succeed", "round": 1}]},
@@ -477,7 +482,7 @@ mod tests {
         {"number": 2, "title": "Write it", "state": "skipped", "gate": "agent_build", "round": 1, "reason": "nothing from: true"},
         {"number": 3, "title": "Review it", "state": "active", "gate": "agent_review", "round": 3,
          "fixes": [{"title": "Prove it", "state": "done"}, {"title": "Fix it", "state": "active"}, {"title": "Ship it", "state": "locked"}],
-         "rounds": [{"number": 1, "findings": [{"text": "one", "answered": true}], "skipped": [{"finding": "odd", "reason": "doubtful"}], "fixes": [{"title": "Fix it", "state": "stopped"}]},
+         "rounds": [{"number": 1, "findings": [{"text": "one", "harm": "medium", "level": "certain", "answered": true}], "skipped": [{"finding": "odd", "harm": "low", "level": "doubtful", "reason": "not in a.rs"}], "fixes": [{"title": "Fix it", "state": "stopped"}]},
                     {"number": 2, "by_user": true, "findings": [{"text": "two", "answered": false}]}],
          "agents": [{"round": 2, "agent": "reviewer", "new": 20, "cached": 200}, {"round": 1, "agent": "reviewer", "new": 10, "cached": 100, "model": "one"}],
          "log": {"path": "/p/kept.log", "agent": "reviewer step 3: Review it", "started": 5, "ended": 9, "outcome": "rejected"}}]},
@@ -532,8 +537,8 @@ mod tests {
       (StepLabel::Locked, "Ship it"),
       (StepLabel::Stuck, "which key wins"),
       (StepLabel::Round, "round 1"),
-      (StepLabel::Answered, "1. one"),
-      (StepLabel::Skipped, "1. odd: doubtful"),
+      (StepLabel::Answered, "1. medium harm, certain: one"),
+      (StepLabel::Skipped, "1. low harm, doubtful: odd: not in a.rs"),
       (StepLabel::Stopped, "Fix it"),
       (StepLabel::Round, "round 2 / user"),
       (StepLabel::Open, "1. two"),
@@ -563,7 +568,7 @@ mod tests {
       detail: vec![String::from("a line")],
       prompt: String::from("Review it\nand mend it"),
       check: String::from("agent review"),
-      open: fixtures::args(&["1. too vague", "2. too: wide"]),
+      open: fixtures::args(&["1. high harm, likely: too vague", "2. too: wide"]),
       next: String::from("fix each finding"),
       ..Current::default()
     };

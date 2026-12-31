@@ -1,41 +1,9 @@
 use crate::format::saga::{Chapter, Entry, Saga, When};
-use crate::progression::types::{Active, Aside, Attempt, Began, Finding, Gate, Judged, Kept, KeptFix, Mark, Passed, Rounds, State};
+use crate::progression::types::{Active, Aside, Attempt, Began, Gate, Judged, Kept, KeptFix, Mark, Passed, Rounds, State};
 use crate::progression::{editing, point};
 use crate::requests::pin;
 use lib::process::Identity;
 use std::mem::take;
-
-pub(crate) fn split_findings(reason: &str) -> Vec<Finding> {
-  let lines: Vec<String> = reason.lines().map(str::trim).filter(|line| !line.is_empty()).map(String::from).collect();
-  let mut starts = Vec::new();
-  for (index, line) in lines.iter().enumerate() {
-    if line.starts_with(&format!("{}. ", starts.len() + 1)) {
-      starts.push(index);
-    }
-  }
-  if starts.is_empty() {
-    return vec![Finding {
-      text: lines.join(" "),
-      answered: false,
-      named: false,
-    }];
-  }
-  let ends = starts.iter().skip(1).copied().chain(std::iter::once(lines.len()));
-  starts
-    .iter()
-    .zip(ends)
-    .enumerate()
-    .map(|(number, (start, end))| {
-      let joined = lines[*start..end].join(" ");
-      let prefix = format!("{}. ", number + 1);
-      Finding {
-        text: joined.strip_prefix(&prefix).unwrap_or(&joined).to_string(),
-        answered: false,
-        named: true,
-      }
-    })
-    .collect()
-}
 
 pub(crate) fn record_rounds(mut state: State) -> State {
   if let Some(active) = state.active.as_ref().filter(|active| active.rejected > 0) {
@@ -66,11 +34,13 @@ pub(crate) fn keep_findings(mut state: State) -> State {
 
 pub(crate) fn keep_last_round(mut state: State) -> State {
   if let Some(active) = state.active.as_ref().filter(|active| active.reviewed) {
+    let mut judged = active.running.as_ref().map(|attempt| attempt.judged.clone()).unwrap_or_default();
     state.kept.push(Kept {
       id: active.entry.clone(),
       inner: active.inner,
       round: active.rejected + 1,
-      judged: active.running.as_ref().map(|attempt| attempt.judged.clone()).unwrap_or_default(),
+      findings: take(&mut judged.found),
+      judged,
       ..Kept::default()
     });
   }

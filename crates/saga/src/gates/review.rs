@@ -128,7 +128,7 @@ fn run_reviewer(job: &Reviewing, mut brief: Brief, started: u64, mut log: Log, l
     still_running(job)?;
     output_ended = output_ended || at_end.try_recv().is_ok();
     if late || (exited_at.is_some() && watch.drained(exited_at, output_ended)) {
-      let reply = findings::reply(&printed(&gathered), &job.id, job.rules).filter(|_| !late);
+      let reply = findings::reply(&printed(&gathered), &job.id).filter(|_| !late);
       let (outcome, follow_up) = match hearing.next(reply, late) {
         Next::Ask(outcome, follow_up) => (outcome, follow_up),
         Next::Done(vote) => break vote,
@@ -166,7 +166,7 @@ fn printed(gathered: &std::sync::Mutex<Vec<u8>>) -> String {
 
 fn note_skipped(log: &Log, skipped: &[Skipped]) {
   for skipped in skipped {
-    log.note(&format!("saga: skipped: {}: {}", skipped.finding, skipped.reason));
+    log.note(&format!("saga: skipped: {}: {}", skipped.marks.before(&skipped.finding), skipped.reason));
   }
 }
 
@@ -204,7 +204,7 @@ fn vote_of(state: &State) -> Vote {
 
 fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   let now = reviewing_state(job.name, job.run, &job.attempt_hash)?;
-  let (answer, judged) = findings::settle(vote_of(&now), job.rules);
+  let (answer, judged) = findings::settle(vote_of(&now));
   let told = machine::with_attempt(now, &job.attempt_hash, |attempt| attempt.judged = judged).ok_or(LOST).map_err(anyhow::Error::msg)?;
   store::write_state(job.name, &told)?;
   gates::attempt::present(guard, &job.id, answer)
@@ -340,7 +340,7 @@ impl Brief {
       by_user: step.by_user,
       decisions,
       points: if let Check::Verdict { answers } = &step.check { answers.clone() } else { Vec::new() },
-      last_findings: state.findings().iter().filter(|finding| finding.named).map(|finding| finding.text.clone()).collect(),
+      last_findings: state.findings().iter().filter(|finding| finding.marks.is_some()).map(|finding| finding.text.clone()).collect(),
       id: String::from(id),
       wording,
     }
@@ -521,7 +521,7 @@ fn take_lease(path: &Path, name: &str) -> anyhow::Result<fs::File> {
 
 fn vote_by_hash(output: &str, attempt: &Attempt, rules: &Rules) -> Option<Vote> {
   let id = findings::answered_id(output).filter(|id| keys::hash_key(id) == attempt.hash);
-  points::unwatched(attempt, id.and_then(|id| findings::reply(output, &id, rules)), rules)
+  points::unwatched(attempt, id.and_then(|id| findings::reply(output, &id)), rules)
 }
 
 pub(crate) const INTERRUPTED: &str = "review interrupted";
@@ -555,7 +555,7 @@ fn account(attempt: &Attempt, late: bool, found: &Found, rules: &Rules) -> Optio
     None => vote_by_hash(&found.printed, attempt, rules),
   };
   Some(match vote {
-    Some(vote) => findings::settle(vote, rules),
+    Some(vote) => findings::settle(vote),
     None => (Answer::Reject(String::from(INTERRUPTED)), Judged::default()),
   })
 }
@@ -636,6 +636,7 @@ mod tests {
     found.map(|(answer, _)| match answer {
       Answer::Approve | Answer::Nothing => String::from("approve"),
       Answer::Reject(text) => format!("reject {}", text),
+      Answer::Found(findings) => findings.iter().map(|finding| format!("found {}", finding.text)).collect::<Vec<String>>().join("\n"),
       Answer::Escalate(text) => format!("escalate {}", text),
     })
   }
@@ -662,19 +663,15 @@ mod tests {
   }
 
   #[test]
-  fn a_round_taken_over_skips_only_the_doubtful() {
+  fn a_round_taken_over_skips_nothing_nobody_can_ask_about() {
     let raised = |problem: &str, level: &str| serde_json::json!({ "rule": "it works", "at": "gone.rs:1", "lines": "let a;", "problem": problem, "level": level, "harm": "high" });
-    let answer = serde_json::json!({ "verdict": "reject", "id": "b", "findings": [raised("one", "likely"), raised("two", "doubtful"), raised("three", "certain")] });
+    let answer = serde_json::json!({ "verdict": "reject", "id": "b", "findings": [raised("one", "likely"), raised("two", "doubtful")] });
 
     let settled = account(&attempt(None), false, &found(false, false, &answer.to_string()), &rules());
 
-    let judged = settled.as_ref().map(|(_, judged)| judged.clone()).unwrap_or_default();
-    assert_eq!(
-      told(settled).as_deref(),
-      Some("reject 1. high harm, likely: gone.rs:1: one (rule: it works)\n2. high harm, certain: gone.rs:1: three (rule: it works)")
-    );
-    assert_eq!(judged.skipped.len(), 1);
-    assert_eq!(judged.skipped[0].finding, "high harm, doubtful: gone.rs:1: two (rule: it works)");
+    let judged = settled.as_ref().map(|(_, judged)| judged.clone());
+    assert_eq!(told(settled).as_deref(), Some("found gone.rs:1: one (rule: it works)\nfound gone.rs:1: two (rule: it works)"));
+    assert_eq!(judged, Some(Judged::default()));
   }
 
   fn problem(problem: &str, lines: &str) -> serde_json::Value {
@@ -697,7 +694,7 @@ mod tests {
   fn left_after(replies: &[serde_json::Value], then: &Found) -> Option<String> {
     let mut hearing = Hearing::of(vec![String::from("Correctness"), String::from("Security")], &rules());
     for reply in replies {
-      let heard = findings::reply(&reply.to_string(), "b", &rules());
+      let heard = findings::reply(&reply.to_string(), "b");
       assert!(heard.is_some() && matches!(hearing.next(heard, false), Next::Ask(..)), "{}", reply);
     }
     let mut left = attempt(None);
@@ -716,7 +713,7 @@ mod tests {
     let one_found = left_at_its_quotes(&[problem("one", "[package]"), problem("two", "never there")], &gone);
     let none_found = left_at_its_quotes(&[problem("two", "never there")], &gone);
 
-    assert_eq!(one_found.as_deref(), Some("reject 1. high harm, certain: Cargo.toml:1: one (rule: it works)"));
+    assert_eq!(one_found.as_deref(), Some("found Cargo.toml:1: one (rule: it works)"));
     assert_eq!(none_found.as_deref(), Some("reject review timed out"));
   }
 
@@ -730,8 +727,8 @@ mod tests {
     let unreadable = after("I looked again");
 
     assert_eq!(withdrawn.as_deref(), Some("approve"));
-    assert_eq!(corrected.as_deref(), Some("reject 1. high harm, certain: Cargo.toml:1: two (rule: it works)"));
-    assert_eq!(unreadable.as_deref(), Some("reject 1. high harm, certain: Cargo.toml:1: one (rule: it works)"));
+    assert_eq!(corrected.as_deref(), Some("found Cargo.toml:1: two (rule: it works)"));
+    assert_eq!(unreadable.as_deref(), Some("found Cargo.toml:1: one (rule: it works)"));
   }
 
   #[test]
@@ -755,11 +752,11 @@ mod tests {
       ..attempt(None)
     };
 
-    let rejection = asked_again(findings::reply(&rejected, "b", &rules()).map(|(vote, _)| vote));
+    let rejection = asked_again(findings::reply(&rejected, "b").map(|(vote, _)| vote));
     let cases = [(false, false, true), (true, true, false)].map(|(late, held, recorded)| told(account(&rejection, late, &found(held, recorded, ""), &rules())));
     let approval = account(&asked_again(Some(Vote::Approve)), false, &found(false, true, ""), &rules());
 
-    assert_eq!(cases.each_ref().map(Option::as_deref), [Some("reject 1. high harm, certain: gone.rs:1: one (rule: it works)"); 2]);
+    assert_eq!(cases.each_ref().map(Option::as_deref), [Some("found gone.rs:1: one (rule: it works)"); 2]);
     assert_eq!(told(approval).as_deref(), Some("reject review timed out"));
   }
 

@@ -52,13 +52,8 @@ These are all there are:
 | `saga.rules.wait_limit` | `"12h"` | when `saga go --session` stops waiting for you. Your answer still counts later, and wakes nobody unless a saga of that project still waits for a time |
 | `saga.rules.idle_after` | `"15m"` | when an agent that did nothing counts as idle, as the `worked` of [`saga status --json`](commands.md#who-works-on-a-saga) says |
 | `saga.rules.shown_lines` | `40` | how many of a failed check's last lines the agent or the builder gets |
-| `saga.rules.asks_for_verdict` | `1` | how often one review is sent back for an answer saga can read |
-| `saga.rules.asks_for_quotes` | `1` | how often it is sent back for quoted lines that aren't in the file |
-| `saga.rules.asks_for_points` | `5` | how often it is sent back for points it left out |
-| `saga.rules.doubtful_findings` | `"drop"` | whether a `doubtful` finding goes to the agent, `send`, or stays in the log, `drop` |
-| `saga.rules.unproven_findings` | `"drop"` | the same for one whose quoted lines aren't in the file, once saga has asked for them |
-| `saga.rules.low_harm_findings` | `"send"` | the same for one of `low` harm |
-| `saga.rules.empty_rejection` | `"pass"` | what a rejection comes to when all its findings were dropped: the step passes, `pass`, or it counts as a reviewer that escalates, `ask` |
+| `saga.rules.asks_again` | `2` | how often one review is [sent back to its reviewer](gates.md#asking-again) when its answer lacks something |
+| `saga.rules.unproven_findings` | `"drop"` | whether a finding whose quoted lines [aren't in the file](gates.md#which-findings-stand) stays in the log, `drop`, or goes to the agent, `send` |
 | `saga-window.sound_command` | `["paplay"]`, on a Mac `["afplay"]` | the program that plays the window's [sounds](window.md#sounds) |
 
 [Hooks](#hooks) and [Rules](#rules) state what each takes.
@@ -163,7 +158,7 @@ remind = "sh scripts/remind.sh"
 
 What saga waits for, how often it asks again and what it does with a finding stands in `[saga.rules]`. `saga init` writes it, with the values of [the table](#every-setting).
 
-- A time is a whole number and `s`, `m` or `h`, as `"90s"`, and at least one second. `shown_lines` is a whole number of at least 1, and an `asks_for` one of at least 0.
+- A time is a whole number and `s`, `m` or `h`, as `"90s"`, and at least one second. `shown_lines` is a whole number of at least 1, and `asks_again` one of at least 0.
 - Saga keeps no value to fall back on. With a rule missing, `saga start`, `saga go`, `saga issues` and `saga remind` start nothing and exit 2 with `<path> has no saga.rules.<rule>: run saga init, which adds it`.
 - Every other command goes on without it. `saga status` shows the saga as always, and `saga status --json` names the rule in its `error`.
 - Any other value exits 2 at any command reading the config with `cannot read <path>: saga.rules.<rule> is not <what it takes>`:
@@ -172,9 +167,8 @@ What saga waits for, how often it asks again and what it does with a finding sta
 | --- | --- |
 | the ones that hold a time | `a time such as "30m"` |
 | `shown_lines` | `a whole number of at least 1` |
-| `asks_for_verdict`, `asks_for_quotes`, `asks_for_points` | `a whole number of at least 0` |
-| `doubtful_findings`, `unproven_findings`, `low_harm_findings` | `drop or send` |
-| `empty_rejection` | `pass or ask` |
+| `asks_again` | `a whole number of at least 0` |
+| `unproven_findings` | `drop or send` |
 
 - A rule saga doesn't know exits 2 with `cannot read <path>: saga.rules.<rule> is not a rule`, and `rules` that is no table with `cannot read <path>: saga.rules is not a table`.
 

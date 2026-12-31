@@ -3,7 +3,7 @@ use crate::format::saga::Saga;
 use crate::gates::{check, end, keys, review};
 use crate::output::warn;
 use crate::progression::machine::{self, Event, Progression};
-use crate::progression::types::{Attempt, Gate, Judged, Receipt, State};
+use crate::progression::types::{Attempt, Finding, Gate, Judged, Receipt, State};
 use crate::requests::pin;
 use crate::state::{history, runners, store};
 use lib::process;
@@ -11,6 +11,8 @@ use lib::process;
 pub(crate) enum Answer {
   Approve,
   Reject(String),
+  /// A review's rejection with what it found.
+  Found(Vec<Finding>),
   Escalate(String),
   Nothing,
 }
@@ -81,7 +83,7 @@ pub(crate) fn settle_attempt(name: &str, stored: State, attempt: Attempt, answer
   };
   let answered = match (attempt.gate, &answer) {
     (Gate::Review, Answer::Approve) => "approved",
-    (Gate::Review, Answer::Reject(_)) => "rejected",
+    (Gate::Review, Answer::Reject(_) | Answer::Found(_)) => "rejected",
     (Gate::Review, Answer::Escalate(_)) => "escalated",
     _ => "",
   };
@@ -178,7 +180,7 @@ pub(crate) fn recover(name: &str, stored: State) -> anyhow::Result<()> {
         stored = machine::with_attempt(stored, &attempt.hash, |running| running.judged = attempt.judged.clone())
           .ok_or(keys::NO_GATE)
           .map_err(anyhow::Error::msg)?;
-        let unshown = matches!(&answer, Answer::Reject(reason) if reason != review::INTERRUPTED);
+        let unshown = matches!(&answer, Answer::Found(_)) || matches!(&answer, Answer::Reject(reason) if reason != review::INTERRUPTED);
         (answer, unshown)
       }
       None => return Ok(()),

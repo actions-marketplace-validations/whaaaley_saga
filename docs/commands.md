@@ -239,7 +239,8 @@ A run is known to be alive the same way while it runs a check, a build or a [`wh
 - `saga go` closes every open finding of the round as it starts the next review, or asks the user again, so the next answer says what is still wrong.
 - With `on_dirty` fixes they stay open through the fixes, and close as the review after the last one starts.
 - Saga never claims a finding was fixed, since only the next review can say so: a closed finding reads `answered`.
-- `saga status` prints one `finding: <k>. <text>` line per open finding after the check.
+- `saga status` prints one `finding: <k>. <text>` line per open finding after the check, in [the order of the code](gates.md#what-a-finding-holds).
+- No line for the agent says how sure the reviewer was or what the finding would do. In a trial on past findings those words swayed the agent's call and made it no better. You read both in the window, and `--json` holds them.
 
 ### Findings the agent will not fix
 
@@ -264,7 +265,7 @@ A run is known to be alive the same way while it runs a check, a build or a [`wh
 ```text
   active  9. Review the tests (round 2)
     round 1
-      open     1. medium harm, certain: src/window.rs:3748: asserts only the command (rule: A test covers what the step promises)
+      open     1. src/window.rs:3748: asserts only the command (rule: A test covers what the step promises)
 ```
 
 and once a later review is clean and the step passes:
@@ -272,7 +273,7 @@ and once a later review is clean and the step passes:
 ```text
   passed  9. Review the tests (2 rounds)
     round 1
-      answered 1. medium harm, certain: src/window.rs:3748: asserts only the command (rule: A test covers what the step promises)
+      answered 1. src/window.rs:3748: asserts only the command (rule: A test covers what the step promises)
 ```
 
 Each round is laid out in this order:
@@ -286,7 +287,7 @@ Each round is laid out in this order:
 | `      done     <title>` | a fix that passed in answer to the round |
 | `      stopped  <title>` | a fix the round left unfinished |
 
-- The heading prints even when a step has one round, and even with no finding once the reviewer approved it or an escalation stopped it, so the window draws its `no findings` row under it. Nothing prints for a step whose review never ended a round.
+- The heading prints even when a step has one round, and even with no finding once the reviewer approved it or an escalation stopped it, so the window draws its `no findings` row under it. What a review had found before it got stuck stays `open` there. Nothing prints for a step whose review never ended a round.
 - A round whose review approved or reached its cap lists no fix. The live round prints its fixes as `done`, `active` or `locked`, and that of a [chapter put off](sagas.md#putting-off-a-chapter) as `done` or `stopped`.
 
 ### Skipped steps
@@ -694,7 +695,8 @@ A field that holds nothing is left out. Every time is in milliseconds since 1970
 | `error` | why the saga can't be read. Its state is `agent` then, and only `name`, `run`, `inputs` and `history` stand beside it |
 | `runs` | how often it runs, in the words of its [`runs`](sagas.md#runs) |
 | `step`, `total`, `round` | where it stands |
-| `running`, `stop`, `detail`, `meanwhile`, `pause_point`, `prompt`, `check`, `findings`, `next` | the lines of the block above, without their first word |
+| `running`, `stop`, `detail`, `meanwhile`, `pause_point`, `prompt`, `check`, `next` | the lines of the block above, without their first word |
+| `findings` | each open finding: its `text`, the `harm` and `level` its reviewer gave it, and whether it is `answered`. Your own Reject has no harm and no level |
 | `waits_until` | until when it waits for its [`not_before`](sagas.md#not_before) |
 | `question` | the id of the sign-off the user answers |
 | `text` | the whole block, as `saga status` prints it |
@@ -711,7 +713,7 @@ A field that holds nothing is left out. Every time is in milliseconds since 1970
 | `reason` | why it was skipped |
 | `gate` | `command_succeed`, `agent_review`, `agent_build` or `user_review`. Without a `hooks.write`, an `agent_build` step is the `command_succeed` it then runs as |
 | `fixes` | the fixes of the round under way, each `done`, `active` or `locked` |
-| `rounds` | the [kept rounds](#kept-rounds): `number`, `by_user`, `findings` with whether each is `answered`, `skipped` findings with their reason, and `fixes`, each `done` or `stopped` |
+| `rounds` | the [kept rounds](#kept-rounds): `number`, `by_user`, `findings` as above, `skipped` ones with their `finding`, `harm`, `level` and `reason`, and `fixes`, each `done` or `stopped` |
 | `agents` | the tokens of each agent in each round, as [Token counts](gates.md#token-counts) says, with the `model` it named |
 | `pictures` | the [pictures](#the-pictures-of-a-sign-off) of a step the user answers |
 | `log` | the runs saga kept of this step |

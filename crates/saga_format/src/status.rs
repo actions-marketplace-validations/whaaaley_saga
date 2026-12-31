@@ -1,3 +1,4 @@
+use crate::finding::Marks;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -67,7 +68,7 @@ pub struct Saga {
   #[serde(skip_serializing_if = "Option::is_none")]
   pub check: Option<String>,
   #[serde(skip_serializing_if = "Vec::is_empty")]
-  pub findings: Vec<String>,
+  pub findings: Vec<Finding>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub next: Option<String>,
   /// What `saga status` prints for this saga.
@@ -183,12 +184,17 @@ pub struct Round {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct Finding {
   pub text: String,
+  /// What its reviewer said beside it, which the user's own words lack.
+  #[serde(flatten)]
+  pub marks: Option<Marks>,
   pub answered: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct Skipped {
   pub finding: String,
+  #[serde(flatten)]
+  pub marks: Marks,
   pub reason: String,
 }
 

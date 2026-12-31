@@ -1180,10 +1180,10 @@ pub(crate) mod tests {
       "  active  6. Review it (round 2)",
       "    round 1",
       "      answered 1. one",
-      "      skipped  1. two: doubtful",
-      "      skipped  2. three: doubtful",
+      "      skipped  1. low harm, doubtful: two: not in a.rs",
+      "      skipped  2. low harm, doubtful: three: not in a.rs",
       "    round 2",
-      "      skipped  1. four: doubtful",
+      "      skipped  1. low harm, doubtful: four: not in a.rs",
     ];
     crate::shorthand::status(&lines.join("\n")).chapters
   }
@@ -1205,7 +1205,17 @@ pub(crate) mod tests {
     let open = folded(rows, &HashSet::from([(6, 1)]));
 
     assert_eq!(words(&shut), ["step", "round 1", "1. one", "6 1 2 false", "round 2", "no findings", "6 2 1 false"]);
-    let expected = ["step", "round 1", "1. one", "6 1 2 true", "1. two: doubtful", "2. three: doubtful", "round 2", "no findings", "6 2 1 false"];
+    let expected = [
+      "step",
+      "round 1",
+      "1. one",
+      "6 1 2 true",
+      "1. low harm, doubtful: two: not in a.rs",
+      "2. low harm, doubtful: three: not in a.rs",
+      "round 2",
+      "no findings",
+      "6 2 1 false",
+    ];
     assert_eq!(words(&open), expected);
   }
 

@@ -257,7 +257,7 @@ fn verdict_view(verdict: &Verdict) -> Option<AnyElement> {
           .flex_col()
           .child(place)
           .child(text)
-          .children(finding.marks.as_ref().map(finding::marks_line)),
+          .children(finding.marks.map(finding::marks_line)),
       )
     })),
   };

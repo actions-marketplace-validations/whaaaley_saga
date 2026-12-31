@@ -193,7 +193,7 @@ The reviewer prints its reply on standard output and ends it with one JSON line,
 - The answer is the last line that is not blank, parsed with serde_json against one schema. JSON quoted earlier in the reply never counts.
 - When the reviewer exits, saga reads that line once its output ends, or `OUTPUT_GRACE`, set in `crates/saga/src/gates/check.rs`, after the exit when a child it left still holds the output open.
 
-Anything else is no answer: text, a code fence after the JSON line, a JSON line that does not parse, one naming another id, a verdict, level or harm saga does not know, a missing key or an extra one, or a finding with a blank part. Saga then asks again, as often as [`asks_for_verdict`](config.md#rules) says:
+Anything else is no answer: text, a code fence after the JSON line, a JSON line that does not parse, one naming another id, a verdict, level or harm saga does not know, a missing key or an extra one, or a finding with a blank part. Saga then [asks again](#asking-again):
 
 - It runs the same `hooks.read` command again with `reviewer.no_verdict` on standard input, which holds the whole brief again with the same id. So a reviewer that remembers nothing can answer as well as one that resumes its session. Saga reads that reply's last line the same way.
 - Only when the last follow-up also gives no answer, or `agent_limit` passes first, does saga present `escalate` with `the reviewer gave no answer`.
@@ -225,9 +225,9 @@ An answer is complete once every point the step lists has both `checked` and `fo
 When a point has no such answer, saga asks again:
 
 1. It runs the same `hooks.read` command again. Standard input is `reviewer.points_missing`, which names only the points still missing, as does the brief in it.
-2. What the reviewer answered before is kept, so the next reply needs only the missing points. The findings of every reply count together: an `approve` that follows a `reject` drops none of them.
+2. What the reviewer answered before is kept, so the next reply needs only the missing points. The findings of every reply count together: an `approve` that follows a `reject` drops none of them. One named again counts once, with the harm and level told last.
 3. It repeats this until every point has an answer. Then the verdict counts, a `reject` with its findings and an `approve` as a pass.
-4. After as many follow-ups as [`asks_for_points`](config.md#rules) says, saga stops asking. The step is [stuck](commands.md#stuck-steps) with `no answer to <points>`, and the findings so far after it, which the agent tells the user. It never passes.
+4. Once saga has [asked as often as it may](#asking-again), it stops. The step is [stuck](commands.md#stuck-steps) with `no answer to <points>`, and the findings so far after it, which the agent tells the user. They stay [open under the step](commands.md#kept-rounds) too, where you read them with harm and level. It never passes.
 
 - Asking again is no review round, so it takes nothing from the round cap. All of it is within the one `agent_limit` of the review. When that passes after a first reply, the step is stuck in the same way.
 - A follow-up whose reply can't be read counts as one that answered nothing.
@@ -235,6 +235,13 @@ When a point has no such answer, saga asks again:
 - A quote saga can't find goes back first, as [Which findings stand](#which-findings-stand) states, and the points after it.
 - An answer to a point the step doesn't list is passed over, and so is every answer to a step that lists none.
 - Under the output of the run that decided the review, saga writes each answer to the agent log, `saga: answer: <point>: <checked>; <found>`, in the order of the step's points. A finding from an earlier reply follows as `saga: kept: <finding>`. The window draws both under the result.
+
+### Asking again
+
+One review goes back to its reviewer when its answer can't be read, quotes lines that aren't in the file or leaves out a point.
+
+- [`asks_again`](config.md#rules) counts all of these together, 2 at first. All of it is within the one `agent_limit` of the review.
+- A reply saga can't read is asked for again only while it has heard no answer at all. Later, what was said before counts.
 
 ### Reviewers that work
 
@@ -278,26 +285,23 @@ A reviewer shows its evidence, so a finding that cites a line that is not there,
 | `low` | nobody using it would notice: wording, style or tidiness |
 
 - The reviewer learns these words from the brief in [`prompts.toml`](config.md#prompts). Saga itself reads only the six keys and the values in the two tables.
-- Saga writes a finding as one line wherever it shows one, `<harm> harm, <level>: <at>: <problem> (rule: <rule>)`, a newline inside a part joined into a space. The harm and level come first, in saga's own words, so a reader finds them whatever the reviewer wrote.
-- Saga orders the findings that stand by harm, `high` first and `low` last, and keeps the reviewer's order within each. Numbers follow that order.
-- Skipped findings are listed in the order saga set them aside: the `doubtful` ones, then those whose quote was not found, each group by harm the same way.
-- A `low` finding sends the step back like any other, unless `low_harm_findings` says `drop`.
+- An agent reads a finding as one line, `<at>: <problem> (rule: <rule>)`, a newline inside a part joined into a space. That goes for the working agent, a builder and the next review's brief.
+- You read the same line after `<harm> harm, <level>: `, in the window, the [history log](window.md#the-history-log) and the agent log.
+- Findings stand in the order of the code everywhere: by the path as the reviewer wrote it, then by the first line, and two at one place as the reviewer gave them. So a number means the same finding to the agent and to you, and tells the agent nothing of the harm.
 
 ### Which findings stand
 
-Only findings that stand reach the agent. Saga decides on each in this order, by the [rules](config.md#rules) `saga init` writes:
+Only findings that stand reach the agent. A finding stands when its reviewer can show the lines it rests on:
 
-1. A `doubtful` one is skipped, its reason `doubtful`, unless `doubtful_findings` says `send`. With `low_harm_findings` on `drop`, one of low harm is skipped as `low harm`.
-2. Saga looks for the quoted lines in the file `at` names: the same lines in the same order, one after the other. It compares each without the spaces at its start and end, and passes over blank lines on both sides. The line number is not compared, since it may be off.
-3. A quote it cannot find sends the review back to the same reviewer, by the same `hooks.read` command, with `reviewer.quote_not_found` naming each such finding. The answer to it replaces the first one whole.
-4. A finding whose quote is still not found is skipped, its reason `the quoted lines are not in <file>`, unless `unproven_findings` says `send`. When the follow-up gives no answer, the first answer counts and its findings with no quote found are skipped so.
-5. Every other one stands, `certain` or `likely`. The level goes with it, so the agent knows which to look at twice.
+1. Saga looks for the quoted lines in the file `at` names: the same lines in the same order, one after the other. It compares each without the spaces at its start and end, and passes over blank lines on both sides. The line number is not compared, since it may be off.
+2. A quote it cannot find sends the review back to the same reviewer, by the same `hooks.read` command, with `reviewer.quote_not_found` naming each such finding. The answer to it replaces the first one whole.
+3. A finding whose quote is still not found is skipped, its reason `the quoted lines are not in <file>`, unless `unproven_findings` says `send`. When the follow-up gives no answer, the first answer counts and its findings with no quote found are skipped so.
+4. Every other one stands and sends the step back, a `doubtful` one and one of `low` harm too. The agent settles each by the code.
 
-- A reviewer is sent back for its quotes as often as `asks_for_quotes` says, for a reply saga cannot read as often as `asks_for_verdict` says, and for [points it left out](#points-a-review-must-answer) as often as `asks_for_points` says, all within the one `agent_limit` of its review.
-- A step none of whose findings stand passes, as an approval does, and the output says how many were skipped. With `empty_rejection` on `ask`, it counts as `escalate` instead, with the reason `the reviewer rejected, and saga skipped every finding`.
+- A step none of whose findings stand passes, as an approval does, and the output says how many were skipped.
 - Under the output of the run that decided it, saga writes one line in the agent log for each skipped finding, `saga: skipped: <finding>: <reason>`. The reviewer's own answer above keeps each finding whole.
 - `review timed out` and `review interrupted` are saga's own words, not a reviewer's finding, so they always stand.
-- A review another command takes over, as [Reviews](commands.md#reviews) states, skips `doubtful` findings and those already skipped. Nobody is left to ask about a quote, so each of the others stands, unless saga had asked this reviewer for its quotes before: then one whose quote is still not found is skipped as in a watched review.
+- A review another command takes over, as [Reviews](commands.md#reviews) states, skips only the findings already skipped. Nobody is left to ask about a quote, so each of the others stands, unless saga had asked this reviewer for its quotes before: then one whose quote is still not found is skipped as in a watched review.
 
 ## Agent builder gates
 

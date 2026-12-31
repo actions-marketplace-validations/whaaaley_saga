@@ -120,13 +120,19 @@ pub(crate) enum Verdict {
   Escalate,
 }
 
+/// Each on a line of its own, counted from 1.
+pub(crate) fn numbered(findings: impl Iterator<Item = String>) -> String {
+  findings.enumerate().map(|(index, finding)| format!("{}. {}", index + 1, finding)).collect::<Vec<String>>().join("\n")
+}
+
 pub(crate) fn verdict_of(answer: crate::gates::outcome::Answer, review: bool) -> anyhow::Result<(Verdict, String)> {
   use crate::gates::outcome::Answer;
   match answer {
     Answer::Approve => Ok((Verdict::Approve, String::new())),
     Answer::Reject(text) => Ok((Verdict::Reject, text)),
+    Answer::Found(findings) if review => Ok((Verdict::Reject, numbered(findings.iter().map(|finding| finding.text.clone())))),
     Answer::Escalate(reason) if review => Ok((Verdict::Escalate, reason)),
-    Answer::Escalate(_) | Answer::Nothing => Err(anyhow::Error::msg("a check gate takes approve or reject")),
+    Answer::Found(_) | Answer::Escalate(_) | Answer::Nothing => Err(anyhow::Error::msg("a check gate takes approve or reject")),
   }
 }
 

@@ -21,28 +21,33 @@ fn found_by(vote: &Vote) -> &[Raised] {
   if let Vote::Reject { findings, .. } = vote { findings } else { &[] }
 }
 
-fn with_findings(reason: String, vote: &Vote) -> String {
-  match found_by(vote) {
-    [] => reason,
-    found => format!("{}; found {}", reason, found.iter().map(findings::line_of).collect::<Vec<String>>().join("; ")),
+/// Stuck for this reason, with what the review had found by then.
+fn stuck(reason: String, held: Vote) -> Vote {
+  let findings = if let Vote::Reject { findings, .. } = held { findings } else { Vec::new() };
+  let named = findings.iter().map(findings::line_of).collect::<Vec<String>>().join("; ");
+  Vote::Escalate {
+    reason: if named.is_empty() { reason } else { format!("{}; found {}", reason, named) },
+    findings,
   }
 }
 
-/// Adds a later reply to what was heard before it. No finding is dropped, whatever the later verdict says.
+/// Adds a later reply to what was heard before it. No finding is dropped, whatever the later verdict says, and one named again counts as last told.
 fn joined(held: Option<Vote>, vote: Vote) -> Vote {
   match (held, vote) {
     (Some(Vote::Reject { mut findings, mut skipped }), Vote::Reject { findings: more, skipped: left }) => {
       for raised in more {
-        if !findings.contains(&raised) {
-          findings.push(raised);
+        let same = |held: &Raised| findings::line_of(held) == findings::line_of(&raised);
+        match findings.iter().position(same) {
+          Some(place) => findings[place] = raised,
+          None => findings.push(raised),
         }
       }
-      findings.sort_by_key(|raised| raised.harm);
+      findings::in_order(&mut findings);
       skipped.extend(left);
       Vote::Reject { findings, skipped }
     }
     (Some(held @ Vote::Reject { .. }), Vote::Approve) => held,
-    (Some(held), Vote::Escalate { reason }) => Vote::Escalate { reason: with_findings(reason, &held) },
+    (Some(held), Vote::Escalate { reason, .. }) => stuck(reason, held),
     (_, vote) => vote,
   }
 }
@@ -69,9 +74,8 @@ pub(crate) struct Hearing {
   held: Option<Vote>,
   unquoted: Option<Vote>,
   last: Vec<Raised>,
-  asked_for_quotes: usize,
-  asked_for_a_reply: usize,
-  follow_ups: usize,
+  asked: usize,
+  asked_for_quotes: bool,
 }
 
 impl Hearing {
@@ -83,9 +87,8 @@ impl Hearing {
       held: None,
       unquoted: None,
       last: Vec::new(),
-      asked_for_quotes: 0,
-      asked_for_a_reply: 0,
-      follow_ups: 0,
+      asked: 0,
+      asked_for_quotes: false,
     }
   }
 
@@ -98,7 +101,15 @@ impl Hearing {
     attempt.points = self.missing();
     attempt.held = self.held.clone();
     attempt.unquoted = self.unquoted.clone();
-    attempt.asked_for_quotes = self.asked_for_quotes > 0;
+    attempt.asked_for_quotes = self.asked_for_quotes;
+  }
+
+  /// Goes back to the reviewer, or nothing once it was asked as often as the rules say.
+  fn again(&mut self, outcome: &'static str, why: Again) -> Option<Next> {
+    self.rules.asks_again.allows(self.asked).then(|| {
+      self.asked += 1;
+      Next::Ask(outcome, why)
+    })
   }
 
   pub(crate) fn next(&mut self, reply: Option<(Vote, Vec<Answered>)>, late: bool) -> Next {
@@ -106,17 +117,18 @@ impl Hearing {
       Some((vote, answers)) => {
         self.answers.extend(answers);
         let (vote, not_found) = findings::unquoted(vote, Path::new("."), self.rules.unproven);
-        if !not_found.is_empty() && self.rules.asks_for_quotes.allows(self.asked_for_quotes) {
-          self.asked_for_quotes += 1;
+        if !not_found.is_empty()
+          && let Some(ask) = self.again("sent back", Again::QuoteNotFound(not_found))
+        {
+          self.asked_for_quotes = true;
           self.unquoted = Some(vote);
-          return Next::Ask("sent back", Again::QuoteNotFound(not_found));
+          return ask;
         }
         self.unquoted = None;
         Some(vote)
       }
-      None if !late && self.follow_ups == 0 && self.rules.asks_for_verdict.allows(self.asked_for_a_reply) => {
-        self.asked_for_a_reply += 1;
-        return Next::Ask("no verdict", Again::NoVerdict);
+      None if !late && self.held.is_none() && self.unquoted.is_none() => {
+        return self.again("no verdict", Again::NoVerdict).unwrap_or(Next::Silent);
       }
       None => self.unquoted.take(),
     };
@@ -124,19 +136,18 @@ impl Hearing {
     let held = match (self.held.take(), heard) {
       (held, Some(vote)) => joined(held, vote),
       (Some(held), None) => held,
-      (None, None) => return if late { Next::Done(findings::timed_out()) } else { Next::Silent },
+      (None, None) => return Next::Done(findings::timed_out()),
     };
     let missing = self.missing();
     if missing.is_empty() || matches!(held, Vote::Escalate { .. }) {
       return Next::Done(held);
     }
-    if late || !self.rules.asks_for_points.allows(self.follow_ups) {
-      let reason = with_findings(format!("no answer to {}", missing.join(", ")), &held);
-      return Next::Done(Vote::Escalate { reason });
+    let named = missing.join(", ");
+    if !late && let Some(ask) = self.again("sent back", Again::PointsMissing(missing)) {
+      self.held = Some(held);
+      return ask;
     }
-    self.follow_ups += 1;
-    self.held = Some(held);
-    Next::Ask("sent back", Again::PointsMissing(missing))
+    Next::Done(stuck(format!("no answer to {}", named), held))
   }
 
   /// The answers as saga writes them to the log, each point in quotes since its name may hold a colon, then the findings the last reply no longer named.
@@ -145,7 +156,10 @@ impl Hearing {
       let answer = answer_to(point, &self.answers)?;
       Some(format!("answer: {}: {}; {}", serde_json::json!(point), findings::one_line(&answer.checked), findings::one_line(&answer.found)))
     });
-    let kept = found_by(vote).iter().filter(|raised| !self.last.contains(raised)).map(|raised| format!("kept: {}", findings::line_of(raised)));
+    let kept = found_by(vote)
+      .iter()
+      .filter(|raised| !self.last.contains(raised))
+      .map(|raised| format!("kept: {}", raised.marks().before(&findings::line_of(raised))));
     answers.chain(kept).collect()
   }
 }
@@ -191,7 +205,7 @@ mod tests {
   }
 
   fn reason(next: Next) -> Option<String> {
-    if let Next::Done(Vote::Escalate { reason }) = next { Some(reason) } else { None }
+    if let Next::Done(Vote::Escalate { reason, .. }) = next { Some(reason) } else { None }
   }
 
   #[test]
@@ -211,7 +225,10 @@ mod tests {
   fn a_follow_up_that_escalates_ends_the_loop() {
     let mut hearing = listed();
     hearing.next(Some((Vote::Approve, Vec::new())), false);
-    let escalated = Vote::Escalate { reason: String::from("ask") };
+    let escalated = Vote::Escalate {
+      reason: String::from("ask"),
+      findings: Vec::new(),
+    };
 
     assert_eq!(reason(hearing.next(Some((escalated, Vec::new())), false)).as_deref(), Some("ask"));
   }

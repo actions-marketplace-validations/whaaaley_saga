@@ -92,7 +92,7 @@ fn reviews(saga: &Saga, state: &State) -> bool {
 /// Whether the next review judges the work again after findings on it. One that was cut off had none.
 fn judges(saga: &Saga, state: &State) -> bool {
   let rejected = matches!(state.stopped(), Some(Stopped::Rejected { by_user: false }));
-  rejected && reviews(saga, state) && state.findings().iter().any(|finding| finding.named)
+  rejected && reviews(saga, state) && state.findings().iter().any(|finding| finding.marks.is_some())
 }
 
 fn told_lines(told: &str) -> Vec<String> {
@@ -176,6 +176,8 @@ mod tests {
   use crate::gates::outcome::Answer;
   use crate::progression::machine::{Event, Progression};
   use crate::progression::run::{Mode, Run, Step};
+  use crate::progression::types::Finding;
+  use saga_format::finding::{Harm, Level, Marks};
   use std::cell::RefCell;
 
   const CHECK: &str = "{ gate = \"command_succeed\", run = \"true\" }";
@@ -283,7 +285,10 @@ mod tests {
   fn a_rejected_review_starts_again_only_once_a_file_has_changed() {
     let steps = |unchanged: bool| {
       let fake = Fake { unchanged, ..Fake::new(REVIEW, true) };
-      let answer = Answer::Reject(String::from("1. a.rs:1 is wrong"));
+      let answer = Answer::Found(vec![Finding {
+        marks: Some(Marks { harm: Harm::High, level: Level::Certain }),
+        ..Finding::said(String::from("a.rs:1 is wrong"))
+      }]);
       let rejected = Progression::new(&read(REVIEW), begun(REVIEW)).apply(Event::Reviewed { answer, cap: 5 }).unwrap().state;
       *fake.state.borrow_mut() = rejected;
       let mut live = Live::new(&fake, "drive");
@@ -411,7 +416,7 @@ mod tests {
     const TWO: &str = "{ gate = \"agent_review\" }\n\n[[step]]\nid = \"b\"\nprompt = \"Review b\"\ncheck = { gate = \"agent_review\" }";
     let rejected = || {
       let event = Event::Reviewed {
-        answer: crate::gates::outcome::Answer::Reject(String::from("1. boom")),
+        answer: crate::gates::outcome::Answer::Reject(String::from("boom")),
         cap: 5,
       };
       Progression::new(&read(TWO), begun(TWO)).apply(event).unwrap().state

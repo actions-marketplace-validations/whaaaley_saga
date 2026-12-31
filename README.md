@@ -110,7 +110,7 @@ Saga changes who decides:
 
 - **A check decides, not the agent.** A step passes only when a command succeeds, a file holds what it must, a reviewer approves, or you press Accept.
 - **The agent sees one step.** It cannot reorder the work, skip to an easier item, or build before the tests.
-- **Reviews loop until clean.** Every finding quotes the lines it means, and comes back to the agent as its next work, the worst first.
+- **Reviews loop until clean.** Every finding quotes the lines it means, and comes back to the agent as its next work, in the order of the code.
 - **It waits as long as you need.** A question is kept in a file, so you can close your agent, answer tomorrow, and go on from the same step.
 - **It stands alone.** One small command and a window: no server, no runtime, no account and [no telemetry](#no-telemetry).
 

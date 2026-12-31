@@ -535,10 +535,7 @@ mod reviews {
 
     assert_eq!(go.code, 2, "{}", go.text);
     has(&go.text, "Ship: stopped at step 1 of 2, round 2, for the agent\nstop: review rejected\nprompt: Review it\n");
-    has(
-      &go.text,
-      "finding: 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\nfinding: 2. high harm, certain: quoted.txt:1: worse (rule: it works)\n",
-    );
+    has(&go.text, "finding: 1. quoted.txt:1: wrong (rule: it works)\nfinding: 2. quoted.txt:1: worse (rule: it works)\n");
     has(&go.text, "hint: going closes these findings and starts the next review; write why into .saga/decisions.md for any you will not fix\n");
     assert!(go.text.ends_with("next: fix each finding, then run saga go\n"), "{}", go.text);
   }
@@ -570,7 +567,7 @@ mod reviews {
     has(&go.text, "reviewed 1. Review it (approved, 2 rounds)");
     assert_eq!(project.lines("reviews.txt"), 2);
     has(&steps, "  passed  1. Review it (2 rounds)\n");
-    has(&steps, "      answered 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n");
+    has(&steps, "      answered 1. quoted.txt:1: wrong (rule: it works)\n");
   }
 
   #[test]
@@ -584,7 +581,7 @@ mod reviews {
     assert_eq!(steps.code, 1, "{}", steps.text);
     has(&steps.text, "  active  1. Review it (round 2)\n");
     has(&steps.text, "    stop     review rejected\n");
-    has(&steps.text, "      open     1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n");
+    has(&steps.text, "      open     1. quoted.txt:1: wrong (rule: it works)\n");
   }
 
   #[test]
@@ -602,7 +599,7 @@ mod reviews {
 
     let rejected = project.saga(&["go"]);
     has(&rejected.text, "Ship: stopped at step 1 of 1, fix 1 of 2, round 2, for the agent\nstop: review rejected\nprompt: Reproduce it\n");
-    has(&rejected.text, "finding: 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n");
+    has(&rejected.text, "finding: 1. quoted.txt:1: wrong (rule: it works)\n");
     has(&rejected.text, "hint: going runs this fix's check; the review runs again once every fix passes\n");
 
     project.write("proof", "");
@@ -611,7 +608,7 @@ mod reviews {
     has(&second.text, "passed fix 1\n");
     has(&second.text, "fix 2 of 2, round 2, for the agent\n");
     has(&second.text, "prompt: Fix it\n");
-    has(&second.text, "finding: 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n");
+    has(&second.text, "finding: 1. quoted.txt:1: wrong (rule: it works)\n");
     assert_eq!(project.lines("reviews.txt"), 1);
 
     project.write("fixed", "");
@@ -638,10 +635,7 @@ mod reviews {
     assert_eq!(builds_before, 0);
     assert_eq!(go.code, 0, "{}", go.text);
     assert_eq!(project.lines("builds.txt"), 1);
-    has(
-      &fs::read_to_string(project.root.join("build-brief.txt")).unwrap(),
-      "Findings to fix:\n1. high harm, certain: quoted.txt:1: wrong (rule: it works)",
-    );
+    has(&fs::read_to_string(project.root.join("build-brief.txt")).unwrap(), "Findings to fix:\n1. quoted.txt:1: wrong (rule: it works)");
   }
 
   #[test]
@@ -1013,7 +1007,7 @@ mod approving_for_the_user {
 
     assert_eq!((go.code, project.requests()), (2, 0), "{}", go.text);
     has(&go.text, "Ship: stopped at step 1 of 2, round 2, for the agent\nstop: review rejected\n");
-    has(&go.text, "finding: 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n");
+    has(&go.text, "finding: 1. quoted.txt:1: wrong (rule: it works)\n");
     has(&go.text, "hint: going closes these findings and starts the next review; ");
 
     project.remove("answer");
@@ -1022,7 +1016,7 @@ mod approving_for_the_user {
     has(&again.text, "  reviewed 1. Show it (approved for the user, 2 rounds)\n");
     has(
       &project.saga(&["status", "--steps"]).text,
-      "  passed  1. Show it (2 rounds)\n    round 1\n      answered 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n",
+      "  passed  1. Show it (2 rounds)\n    round 1\n      answered 1. quoted.txt:1: wrong (rule: it works)\n",
     );
     assert_eq!(project.lines("reviews.txt"), 2);
     lacks(&history(&project), "waits for the user");
@@ -1083,7 +1077,7 @@ mod approving_for_the_user {
     let go = project.saga(&["go"]);
 
     assert_eq!(go.code, 0, "{}", go.text);
-    has(&go.text, "  left to the user: failed once: review rejected: high harm, certain: quoted.txt:1: wrong (rule: it works)\n");
+    has(&go.text, "  left to the user: failed once: review rejected: quoted.txt:1: wrong (rule: it works)\n");
     lacks(&go.text, "finding: ");
   }
 
@@ -2819,15 +2813,47 @@ mod evidence {
   }
 
   #[test]
-  fn the_worst_finding_is_listed_first_whatever_the_reviewer_s_order() {
-    let harm = |harm: &str, problem: &str| finding(problem, FOUND, "certain").replace("high", harm);
-    let project = reviewed(&[harm("low", "one"), harm("medium", "two"), harm("high", "three")]);
+  fn the_agent_gets_every_finding_in_the_order_of_the_code_and_not_how_sure_the_reviewer_was() {
+    let project = shipping(&[("Review it", REVIEW), ("After", NEEDS_OK)]);
+    project.write("later.txt", "a quoted line\n");
+    let at = |place: &str, harm: &str, level: &str, problem: &str| finding(problem, FOUND, level).replace("quoted.txt:1", place).replace("high", harm);
+    project.write(
+      "answer",
+      &rejection(&[at("quoted.txt:20", "high", "certain", "three"), at("quoted.txt:3", "low", "doubtful", "two"), at("later.txt:9", "medium", "likely", "one")]),
+    );
 
     let run = go(&project);
 
+    let told = "finding: 1. later.txt:9: one (rule: it works)\nfinding: 2. quoted.txt:3: two (rule: it works)\nfinding: 3. quoted.txt:20: three (rule: it works)\n\nhint: ";
+    has(&run, told);
+    has(&project.status("ship"), told);
+    for printed in [&run, &project.status("ship"), &steps(&project)] {
+      for word in [" harm", "high", "medium", "low,", "certain", "likely", "doubtful"] {
+        lacks(printed, word);
+      }
+    }
+  }
+
+  #[test]
+  fn the_user_still_reads_how_sure_the_reviewer_was_and_what_the_problem_would_do() {
+    let sure = finding("one", FOUND, "likely").replace("high", "medium");
+    let later = finding("three", FOUND, "certain").replace("quoted.txt:1", "quoted.txt:9");
+    let project = reviewed(&[later, sure, finding("two", MISSING, "doubtful")]);
+    project.write("resent", &fs::read_to_string(project.root.join("answer")).unwrap());
+
+    go(&project);
+
+    let shown: serde_json::Value = serde_json::from_str(&project.saga(&["status", "--saga", "ship", "--json"]).text).unwrap();
+    let saga = &shown["sagas"][0];
+    let open =
+      serde_json::json!([{ "text": "quoted.txt:1: one (rule: it works)", "harm": "medium", "level": "likely", "answered": false }, { "text": "quoted.txt:9: three (rule: it works)", "harm": "high", "level": "certain", "answered": false }]);
+    let round = &saga["chapters"][0]["steps"][0]["rounds"][0];
+    assert_eq!((&saga["findings"], &round["findings"]), (&open, &open));
+    let skipped = serde_json::json!([{ "finding": "quoted.txt:1: two (rule: it works)", "harm": "high", "level": "doubtful", "reason": "the quoted lines are not in quoted.txt" }]);
+    assert_eq!(round["skipped"], skipped);
     has(
-      &run,
-      "finding: 1. high harm, certain: quoted.txt:1: three (rule: it works)\nfinding: 2. medium harm, certain: quoted.txt:1: two (rule: it works)\nfinding: 3. low harm, certain: quoted.txt:1: one (rule: it works)\n",
+      &read(&project, ".saga/history/ship.log"),
+      "Review rejected on step 1: 1. medium harm, likely: quoted.txt:1: one (rule: it works) 2. high harm, certain: quoted.txt:9: three (rule: it works)\n",
     );
   }
 
@@ -2838,9 +2864,9 @@ mod evidence {
 
     let run = go(&project);
 
-    has(&run, "finding: 1. high harm, certain: quoted.txt:1: three (rule: it works)\n\nhint: ");
+    has(&run, "finding: 1. quoted.txt:1: three (rule: it works)\n\nhint: ");
     let sent = read(&project, "sent-back.txt");
-    has(&sent, "\n- high harm, certain: quoted.txt:1: one (rule: it works)\n\nThe brief again:\n\nReview step 1");
+    has(&sent, "\n- quoted.txt:1: one (rule: it works)\n\nThe brief again:\n\nReview step 1");
     assert!(!sent.contains("two"), "{}", sent);
     has(&log(&project), " sent back\n");
   }
@@ -2853,10 +2879,7 @@ mod evidence {
     let run = go(&project);
 
     has(&run, "  reviewed 1. Review it (approved, 1 finding skipped)\n");
-    has(
-      &steps(&project),
-      "    round 1\n      skipped  1. high harm, certain: quoted.txt:1: one (rule: it works): the quoted lines are not in quoted.txt\n",
-    );
+    has(&steps(&project), "    round 1\n      skipped  1. quoted.txt:1: one (rule: it works): the quoted lines are not in quoted.txt\n");
     has(&log(&project), "\nsaga: skipped: high harm, certain: quoted.txt:1: one (rule: it works): the quoted lines are not in quoted.txt\n");
   }
 
@@ -2864,12 +2887,11 @@ mod evidence {
   fn a_reviewer_sent_back_that_gives_no_answer_leaves_its_first_one() {
     let project = reviewed(&[finding("one", MISSING, "certain"), finding("two", FOUND, "certain")]);
     project.write("resent", "thinking\n");
-    project.write("reviewer.sh", &REVIEWER.replace("echo run >> reviews.txt", "echo run >> reviews.txt\nif [ -f sent-back.txt ]; then echo thinking; exit; fi"));
 
     let run = go(&project);
 
-    has(&run, "finding: 1. high harm, certain: quoted.txt:1: two (rule: it works)\nskipped: 1 finding, kept in the agent log\n");
-    assert_eq!(project.lines("reviews.txt"), 2);
+    has(&run, "finding: 1. quoted.txt:1: two (rule: it works)\nskipped: 1 finding, kept in the agent log\n");
+    assert_eq!(project.lines("reviews.txt"), 1);
   }
 
   #[test]
@@ -2893,7 +2915,7 @@ mod evidence {
     has(
       &run,
       &format!(
-        "finding: 1. high harm, certain: quoted.txt:90: one (rule: it works)\nfinding: 2. high harm, certain: quoted.txt:2-4: two (rule: it works)\nfinding: 3. high harm, certain: {}: three (rule: it works)\nskipped: 3 findings, ",
+        "finding: 1. {}: three (rule: it works)\nfinding: 2. quoted.txt:2-4: two (rule: it works)\nfinding: 3. quoted.txt:90: one (rule: it works)\nskipped: 3 findings, ",
         whole
       ),
     );
@@ -2921,7 +2943,7 @@ mod evidence {
       let run = go(&project);
 
       assert!(run.contains("stop: stuck: the reviewer gave no answer\n"), "{} gave {}", finding, run);
-      assert_eq!(project.lines("reviews.txt"), 2, "{}", finding);
+      assert_eq!(project.lines("reviews.txt"), 3, "{}", finding);
     }
   }
 
@@ -2939,15 +2961,12 @@ mod evidence {
   }
 
   #[test]
-  fn a_review_taken_over_skips_only_the_doubtful_and_asks_no_one_again() {
-    let project = unwatched(&[finding("one", MISSING, "certain"), finding("two", FOUND, "likely"), finding("three", FOUND, "doubtful")]);
+  fn a_review_taken_over_skips_nothing_and_asks_no_one_again() {
+    let project = unwatched(&[finding("one", MISSING, "certain"), finding("two", FOUND, "doubtful")]);
 
     let run = go(&project);
 
-    has(
-      &run,
-      "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\nfinding: 2. high harm, likely: quoted.txt:1: two (rule: it works)\nskipped: 1 finding, kept in the agent log\n",
-    );
+    has(&run, "finding: 1. quoted.txt:1: one (rule: it works)\nfinding: 2. quoted.txt:1: two (rule: it works)\n\nhint: ");
     assert_eq!(project.lines("sent-back.txt"), 0);
   }
 
@@ -2963,7 +2982,7 @@ mod evidence {
     });
 
     assert_eq!(shown.code, 2, "{}", shown.text);
-    has(&shown.text, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&shown.text, "finding: 1. quoted.txt:1: one (rule: it works)\n");
     assert_eq!((shown_at, answered), (1, [2, 3]));
   }
 
@@ -2972,11 +2991,11 @@ mod evidence {
     let project = unwatched(&[finding("one", FOUND, "certain")]);
     project.write("sagas/other.toml", &saga_of("Other", &[("Wait", NEEDS_OK)]));
     assert_eq!(project.saga(&["start", "other"]).code, 2);
-    has(&project.status("ship"), "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&project.status("ship"), "finding: 1. quoted.txt:1: one (rule: it works)\n");
 
     let shown = go(&project);
 
-    has(&shown, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&shown, "finding: 1. quoted.txt:1: one (rule: it works)\n");
     assert_eq!(project.lines("reviews.txt"), 1);
   }
 
@@ -2991,30 +3010,27 @@ mod evidence {
       project.lines("reviews.txt")
     });
 
-    has(&shown.text, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&shown.text, "finding: 1. quoted.txt:1: one (rule: it works)\n");
     assert_eq!((shown_at, answered), (1, [2, 3]));
   }
 
   #[test]
-  fn a_doubtful_finding_is_skipped_without_another_run() {
-    let project = reviewed(&[finding("one", MISSING, "doubtful"), finding("two", MISSING, "doubtful")]);
+  fn a_doubtful_finding_that_harms_nobody_sends_the_step_back_like_any_other() {
+    let project = reviewed(&[finding("one", FOUND, "doubtful").replace("high", "low")]);
 
     let run = go(&project);
 
-    has(&run, "  reviewed 1. Review it (approved, 2 findings skipped)\n");
-    has(&steps(&project), "      skipped  2. high harm, doubtful: quoted.txt:1: two (rule: it works): doubtful\n");
+    has(&run, "Ship: stopped at step 1 of 2, round 2, for the agent\n");
+    has(&run, "finding: 1. quoted.txt:1: one (rule: it works)\n\nhint: ");
     assert_eq!(project.lines("reviews.txt"), 1);
   }
 
   #[test]
-  fn a_likely_finding_stands_as_the_reviewer_gave_it_with_no_other_run() {
-    let project = reviewed(&[finding("one", FOUND, "likely"), finding("two", FOUND, "certain"), finding("three", FOUND, "doubtful")]);
+  fn findings_with_their_lines_in_the_file_need_no_other_run() {
+    let project = reviewed(&[finding("one", FOUND, "likely"), finding("two", FOUND, "certain")]);
 
-    let run = go(&project);
+    go(&project);
 
-    let open = "finding: 1. high harm, likely: quoted.txt:1: one (rule: it works)\nfinding: 2. high harm, certain: quoted.txt:1: two (rule: it works)\nskipped: 1 finding, kept in the agent log\n\nhint: ";
-    has(&run, open);
-    has(&project.status("ship"), open);
     has(&log(&project), " rejected\n");
     assert_eq!(log(&project).matches("run: started ").count(), 1);
     assert_eq!(project.lines("reviews.txt"), 1);
@@ -3023,14 +3039,17 @@ mod evidence {
 
   #[test]
   fn a_passed_step_keeps_what_each_round_skipped() {
-    let project = reviewed(&[finding("one", FOUND, "certain"), finding("two", FOUND, "doubtful")]);
+    let project = reviewed(&[finding("one", FOUND, "certain"), finding("two", MISSING, "certain")]);
+    project.write("resent", &fs::read_to_string(project.root.join("answer")).unwrap());
     go(&project);
-    project.write("answer", &rejection(&[finding("three", FOUND, "doubtful")]));
+    for answer in ["answer", "resent"] {
+      project.write(answer, &rejection(&[finding("three", MISSING, "likely")]));
+    }
 
     let run = go(&project);
 
     has(&run, "  reviewed 1. Review it (approved, 1 finding skipped, 2 rounds)\n");
-    let kept = "    round 1\n      answered 1. high harm, certain: quoted.txt:1: one (rule: it works)\n      skipped  1. high harm, doubtful: quoted.txt:1: two (rule: it works): doubtful\n    round 2\n      skipped  1. high harm, doubtful: quoted.txt:1: three (rule: it works): doubtful\n";
+    let kept = "    round 1\n      answered 1. quoted.txt:1: one (rule: it works)\n      skipped  1. quoted.txt:1: two (rule: it works): the quoted lines are not in quoted.txt\n    round 2\n      skipped  1. quoted.txt:1: three (rule: it works): the quoted lines are not in quoted.txt\n";
     has(&steps(&project), kept);
   }
 }
@@ -4697,11 +4716,11 @@ sed "s/ID/$id/" replies/$n
   }
 
   #[test]
-  fn five_follow_ups_each_name_what_is_still_missing_and_count_as_one_round() {
+  fn each_follow_up_names_what_is_still_missing_and_all_count_as_one_round() {
     let bare = String::from("{\"verdict\": \"approve\", \"id\": \"ID\"}\n");
     let replies = [bare.clone(), approve(&["Tests"]), String::from("thinking\n"), approve(&["Security"]), bare, approve(&["Correctness"])];
     let project = replying(&replies);
-    project.cap(1);
+    project.configure("[saga]\nround_cap = 1\nrules.asks_again = 5\n");
 
     let run = go(&project);
 
@@ -4722,12 +4741,12 @@ sed "s/ID/$id/" replies/$n
 
     let run = go(&project);
 
-    assert_eq!(asked(&project), 6);
+    assert_eq!(asked(&project), 3);
     has(&run, "Ship: stopped at step 1 of 2, for the agent\nstop: stuck: no answer to Security, Tests\n");
     has(&run, "\nnext: tell the user why it is stuck, then stop; ");
     lacks(&run, "passed step 1");
     has(&go(&project), "stop: stuck: no answer to Security, Tests\n");
-    assert_eq!(asked(&project), 12);
+    assert_eq!(asked(&project), 6);
   }
 
   #[test]
@@ -4736,7 +4755,7 @@ sed "s/ID/$id/" replies/$n
 
     let run = go(&project);
 
-    has(&run, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\nfinding: 2. high harm, certain: quoted.txt:1: two (rule: it works)\n");
+    has(&run, "finding: 1. quoted.txt:1: one (rule: it works)\nfinding: 2. quoted.txt:1: two (rule: it works)\n");
     assert_eq!(asked(&project), 3);
     let log = log(&project);
     has(&log, "\nsaga: kept: high harm, certain: quoted.txt:1: one (rule: it works)\n");
@@ -4749,8 +4768,39 @@ sed "s/ID/$id/" replies/$n
 
     let run = go(&project);
 
-    has(&run, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&run, "finding: 1. quoted.txt:1: one (rule: it works)\n");
     lacks(&run, "finding: 2.");
+  }
+
+  #[test]
+  fn a_finding_its_reviewer_thinks_better_of_stays_one_and_the_last_word_counts() {
+    let unsure = reject("one", &["Security", "Tests"]).replace("certain", "likely").replace("high", "low");
+    let project = replying(&[reject("one", &["Correctness"]), unsure]);
+
+    let run = go(&project);
+
+    has(&run, "finding: 1. quoted.txt:1: one (rule: it works)\n\nhint: ");
+    let shown: serde_json::Value = serde_json::from_str(&project.saga(&["status", "--saga", "ship", "--json"]).text).unwrap();
+    let one = serde_json::json!([{ "text": "quoted.txt:1: one (rule: it works)", "harm": "low", "level": "likely", "answered": false }]);
+    assert_eq!(shown["sagas"][0]["findings"], one);
+    lacks(&log(&project), "saga: kept: ");
+  }
+
+  #[test]
+  fn what_a_review_found_before_it_got_stuck_stays_under_its_step_with_harm_and_level() {
+    let unanswered = reject("one", &["Correctness", "Tests"]);
+    let asking = String::from("{\"verdict\": \"escalate\", \"id\": \"ID\", \"reason\": \"which one\"}\n");
+    for replies in [vec![unanswered.clone()], vec![unanswered, asking]] {
+      let project = replying(&replies);
+
+      let run = go(&project);
+
+      has(&run, "; found quoted.txt:1: one (rule: it works)\n");
+      let shown: serde_json::Value = serde_json::from_str(&project.saga(&["status", "--saga", "ship", "--json"]).text).unwrap();
+      let round = serde_json::json!([{ "number": 1, "findings": [{ "text": "quoted.txt:1: one (rule: it works)", "harm": "high", "level": "certain", "answered": false }] }]);
+      assert_eq!(shown["sagas"][0]["chapters"][0]["steps"][0]["rounds"], round);
+      has(&project.saga(&["status", "--saga", "ship", "--steps"]).text, "    round 1\n      open     1. quoted.txt:1: one (rule: it works)\n");
+    }
   }
 
   #[test]
@@ -4759,8 +4809,8 @@ sed "s/ID/$id/" replies/$n
 
     let run = go(&project);
 
-    assert_eq!(asked(&project), 6);
-    has(&run, "stop: stuck: no answer to Security; found high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    assert_eq!(asked(&project), 3);
+    has(&run, "stop: stuck: no answer to Security; found quoted.txt:1: one (rule: it works)\n");
   }
 
   #[test]
@@ -4771,10 +4821,22 @@ sed "s/ID/$id/" replies/$n
     let run = go(&project);
 
     assert_eq!(asked(&project), 3);
-    has(&heard(&project, 2), "\n- high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&heard(&project, 2), "\n- quoted.txt:1: one (rule: it works)\n");
     has(&heard(&project, 3), "\n- Tests\n\nThe brief");
-    has(&run, "finding: 1. high harm, certain: quoted.txt:1: two (rule: it works)\n");
+    has(&run, "finding: 1. quoted.txt:1: two (rule: it works)\n");
     lacks(&run, "finding: 2.");
+  }
+
+  #[test]
+  fn a_quote_and_a_point_are_asked_for_out_of_one_count() {
+    let unquoted = reject("one", &["Correctness"]).replace("a quoted line", "never there");
+    let project = replying(&[unquoted, reject("two", &["Security"]), approve(&["Tests"])]);
+    project.configure("[saga]\nrules.asks_again = 1\n");
+
+    let run = go(&project);
+
+    assert_eq!(asked(&project), 2);
+    has(&run, "stop: stuck: no answer to Tests; found quoted.txt:1: two (rule: it works)\n");
   }
 
   #[test]
@@ -4858,7 +4920,7 @@ sed "s/ID/$id/" replies/$n
     });
 
     assert!(shown, "{}", run);
-    has(&run, "finding: 1. high harm, certain: quoted.txt:1: one (rule: it works)\n");
+    has(&run, "finding: 1. quoted.txt:1: one (rule: it works)\n");
     assert_eq!(asked(&project), 2);
   }
 
@@ -5127,6 +5189,7 @@ uncommitted = "fern {question}"
   #[test]
   fn a_review_and_each_of_its_follow_ups_are_the_toml_s_text_byte_for_byte() {
     let project = hearing(r#"{ gate = "agent_review", answers = ["Hull", "Mast"] }"#, "Look {id}\n\n{points} and {nothing}");
+    project.configure("[saga]\nrules.asks_again = 3\n");
     project.write(".saga/decisions.md", "one {prompt}\n\ntwo\n");
     project.write("reply-1", "no answer at all\n");
     let finding = r#"{"rule": "r", "at": "quoted.txt:1", "lines": "never there", "problem": "p", "level": "certain", "harm": "low"}"#;
@@ -5146,7 +5209,7 @@ uncommitted = "fern {question}"
     let both = brief("- Hull\n- Mast");
     assert_eq!(sent(&project, 1), both);
     assert_eq!(sent(&project, 2), format!("fawn\n\n{}", both));
-    assert_eq!(sent(&project, 3), format!("Your reply did not quote ivory - low harm, certain: quoted.txt:1: p (rule: r)\n\n{}", both));
+    assert_eq!(sent(&project, 3), format!("Your reply did not quote ivory - quoted.txt:1: p (rule: r)\n\n{}", both));
     assert_eq!(sent(&project, 4), format!("jade - Mast\n\n{}", brief("- Mast")));
   }
 
@@ -5248,7 +5311,7 @@ uncommitted = "fern {question}"
     let nowhere = format!("saga: no saga nowhere: looked in {root}/sagas, {root}/config-home/saga/sagas\n");
     says(&failing.saga(&["start", "nowhere"]), "refused", &nowhere);
 
-    let finding = "finding: 1. high harm, certain: quoted.txt:1: wrong (rule: it works)\n";
+    let finding = "finding: 1. quoted.txt:1: wrong (rule: it works)\n";
     let rejected = project(&step("check = { gate = \"agent_review\" }"));
     rejected.saga(&["start", "ship"]);
     rejected.rejects(&["wrong"]);
@@ -5493,7 +5556,7 @@ id=$(printf '%s\n' "$brief" | sed -n 's/^unlock id: //p' | tail -n 1)
 sed "s/ID/$id/" answer
 "#;
 
-  // What saga did before these values stood in a file.
+  // What a first saga init writes.
   const TODAY: &str = r#"[saga]
 round_cap = 10
 remind_after = 60
@@ -5505,13 +5568,8 @@ script_limit = "30s"
 wait_limit = "12h"
 idle_after = "15m"
 shown_lines = 40
-asks_for_verdict = 1
-asks_for_quotes = 1
-asks_for_points = 5
-doubtful_findings = "drop"
+asks_again = 2
 unproven_findings = "drop"
-low_harm_findings = "send"
-empty_rejection = "pass"
 "#;
 
   fn first() -> toml::Table {
@@ -5683,85 +5741,48 @@ empty_rejection = "pass"
   }
 
   #[test]
-  fn a_reviewer_is_asked_again_as_often_as_each_rule_says() {
+  fn a_reviewer_is_asked_again_as_often_as_the_rule_says_whatever_its_answer_lacks() {
     let points = r#"{ gate = "agent_review", answers = ["Security"] }"#;
     let unquoted = rejecting(&[finding("one", "never there", "certain", "high")]);
-    let cases = [
-      ("asks_for_verdict", REVIEW, "I looked at it"),
-      ("asks_for_quotes", REVIEW, unquoted.as_str()),
-      ("asks_for_points", points, r#"{"verdict": "approve", "id": "ID"}"#),
-    ];
-    for (rule, check, answer) in cases {
+    let cases = [(REVIEW, "I looked at it"), (REVIEW, unquoted.as_str()), (points, unquoted.as_str()), (points, r#"{"verdict": "approve", "id": "ID"}"#)];
+    for (check, answer) in cases {
       for asks in [0, 1, 3] {
-        let project = with(&[("First", check), ("Second", NEEDS_OK)], [(rule, asks.into())]);
+        let project = with(&[("First", check), ("Second", NEEDS_OK)], [("asks_again", asks.into())]);
         project.write("reviewer.sh", ANSWERS);
         project.answer(answer);
 
         let run = go(&project);
 
-        assert_eq!(project.lines("heard.txt") as i64, asks + 1, "{} {}: {}", rule, asks, run.text);
+        assert_eq!(project.lines("heard.txt") as i64, asks + 1, "{} {}: {}", answer, asks, run.text);
       }
     }
   }
 
   #[test]
-  fn each_rule_on_findings_sends_or_drops_its_own_kind_alone() {
-    let kinds = [
-      ("doubtful_findings", finding("a guess", "a quoted line", "doubtful", "high"), "a guess", "doubtful"),
-      ("unproven_findings", finding("no such line", "never there", "certain", "high"), "no such line", "the quoted lines are not in quoted.txt"),
-      ("low_harm_findings", finding("a comma", "a quoted line", "certain", "low"), "a comma", "low harm"),
-    ];
-    let mut all: Vec<String> = kinds.iter().map(|(_, finding, ..)| finding.clone()).collect();
-    all.push(finding("a crash", "a quoted line", "certain", "high"));
-    for sends in kinds.iter().map(|(rule, ..)| *rule) {
-      let value = |rule: &str| toml::Value::from(if rule == sends { "send" } else { "drop" });
-      let project = with(&[("Review it", REVIEW)], kinds.each_ref().map(|(rule, ..)| (*rule, value(rule))));
+  fn a_finding_whose_lines_are_nowhere_is_sent_or_dropped_as_the_rule_says() {
+    for (value, sent) in [("send", true), ("drop", false)] {
+      let project = with(&[("Review it", REVIEW)], [("unproven_findings", value.into())]);
       project.write("reviewer.sh", ANSWERS);
-      project.answer(&rejecting(&all));
+      project.answer(&rejecting(&[finding("no such line", "never there", "certain", "high"), finding("a crash", "a quoted line", "certain", "high")]));
 
       let run = go(&project);
       let log = project.saga(&["status", "--saga", "ship", "--json"]).read(given::log(None)).text;
 
       has(&run.text, "a crash");
-      for (rule, _, problem, reason) in &kinds {
-        if *rule == sends {
-          has(&run.text, problem);
-          lacks(&log, &format!("(rule: it works): {reason}"));
-        } else {
-          lacks(&run.text, problem);
-          has(&log, &format!("{problem} (rule: it works): {reason}"));
-        }
-      }
+      assert_eq!(run.text.contains("no such line"), sent, "{}", run.text);
+      assert_eq!(log.contains("no such line (rule: it works): the quoted lines are not in quoted.txt"), !sent, "{}", log);
     }
   }
 
   #[test]
-  fn a_rejection_with_every_finding_dropped_passes_or_counts_as_an_escalation() {
-    const WHY: &str = "the reviewer rejected, and saga skipped every finding";
-    let left = |value: &str, check: &str| {
-      let project = with(&[("Review it", check), ("After", NEEDS_OK)], []);
-      let mut config = first();
-      let saga = config["saga"].as_table_mut().unwrap();
-      saga.insert(String::from("approve_for_me"), true.into());
-      saga["rules"].as_table_mut().unwrap().insert(String::from("empty_rejection"), value.into());
-      project.configure(&toml::to_string(&config).unwrap());
-      project.answer(&rejecting(&[finding("a guess", "a quoted line", "doubtful", "high")]));
-      let run = go(&project);
-      (project, run)
-    };
-
+  fn a_rejection_with_every_finding_dropped_passes_for_the_user_too() {
     for check in [REVIEW, USER] {
-      has(&left("pass", check).1.text, "Ship: stopped at step 2 of 2, for the agent\n");
+      let project = with(&[("Review it", check), ("After", NEEDS_OK)], []);
+      project.configure("[saga]\napprove_for_me = true\n");
+      project.answer(&rejecting(&[finding("a guess", "never there", "certain", "high")]));
+
+      has(&go(&project).text, "Ship: stopped at step 2 of 2, for the agent\n");
     }
-    let (reviewed, run) = left("ask", REVIEW);
-    has(&run.text, &format!("Ship: stopped at step 1 of 2, for the agent\nstop: stuck: {WHY}\n"));
-    assert_eq!(reviewed.requests(), 0);
-    let (signed, run) = left("ask", USER);
-    has(&run.text, "Ship: stopped at step 1 of 2, for the user\nstop: sign-off: Review it\n");
-    has(&run.text, &format!("  left to the user: {WHY}\n"));
-    assert_eq!((signed.requests(), signed.state("ship").as_str()), (1, "user"));
-    signed.saga(&["accept"]);
-    has(&signed.status("ship"), "step 2 of 2");
   }
 
   #[test]
@@ -5789,18 +5810,15 @@ empty_rejection = "pass"
   fn a_value_a_rule_doesn_t_take_is_refused_by_name() {
     const TIME: &str = "a time such as \"30m\"";
     const FATE: &str = "drop or send";
-    let bad: [(&str, toml::Value, &str); 11] = [
+    let bad: [(&str, toml::Value, &str); 8] = [
       ("check_limit", 30.into(), TIME),
       ("agent_limit", "0m".into(), TIME),
       ("wait_limit", "h".into(), TIME),
       ("idle_after", "-1m".into(), TIME),
       ("script_limit", "99999999999999999999h".into(), TIME),
       ("shown_lines", 0.into(), "a whole number of at least 1"),
-      ("asks_for_points", toml::Value::from(-1), "a whole number of at least 0"),
-      ("doubtful_findings", true.into(), FATE),
+      ("asks_again", toml::Value::from(-1), "a whole number of at least 0"),
       ("unproven_findings", "keep".into(), FATE),
-      ("low_harm_findings", "pass".into(), FATE),
-      ("empty_rejection", "drop".into(), "pass or ask"),
     ];
     let project = with(&[("First", PASS)], []);
     let refused = |why: String| {
@@ -5812,8 +5830,10 @@ empty_rejection = "pass"
       set(&project, [(rule, value)]);
       refused(format!("saga.rules.{rule} is not {takes}"));
     }
-    set(&project, [("naps", 3.into())]);
-    refused(String::from("saga.rules.naps is not a rule"));
+    for gone in ["asks_for_verdict", "asks_for_quotes", "asks_for_points", "doubtful_findings", "low_harm_findings", "empty_rejection"] {
+      set(&project, [(gone, 3.into())]);
+      refused(format!("saga.rules.{gone} is not a rule"));
+    }
     project.write(given::CONFIG, "[saga]\nrules = 3\n");
     refused(String::from("saga.rules is not a table"));
   }
@@ -5995,7 +6015,7 @@ empty_rejection = "pass"
     );
     project.write("reviewer.sh", ANSWERS);
     let read = |number: usize| fs::read_to_string(project.root.join(format!("brief-{number}.txt"))).unwrap();
-    let line = |problem: &str| format!("- high harm, certain: quoted.txt:1: {problem} (rule: it works)\n");
+    let line = |problem: &str| format!("- quoted.txt:1: {problem} (rule: it works)\n");
 
     project.answer(&rejecting(&[finding("one", "a quoted line", "certain", "high"), finding("two", "a quoted line", "certain", "high")]));
     go(&project);

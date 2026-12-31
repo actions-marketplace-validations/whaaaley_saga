@@ -1,4 +1,5 @@
 use crate::parse::{self, Current, Status, View};
+use saga_format::finding::unmarked;
 use saga_format::status::{Agent, Chapter, Finding, Fix, FixState, Round, Saga, Skipped, State, Step, StepState};
 
 /// The view of a saga that tests and samples write down in short: its steps, the block an agent gets and the gates by step.
@@ -154,17 +155,20 @@ fn under_step(step: &mut Step, key: &str, value: &str) {
     }),
     "open" | "answered" => step.rounds.iter_mut().next_back().into_iter().for_each(|round| {
       round.findings.push(Finding {
-        text: unnumbered(),
+        text: String::from(unmarked(&unnumbered()).1),
+        marks: unmarked(&unnumbered()).0,
         answered: key == "answered",
       });
     }),
     _ => {
       let text = unnumbered();
       let (finding, reason) = text.rsplit_once(": ").unwrap_or((&text, ""));
-      let (finding, reason) = (String::from(finding), String::from(reason));
+      let ((marks, finding), reason) = (unmarked(finding), String::from(reason));
+      let Some(marks) = marks else { return };
       step.rounds.iter_mut().next_back().into_iter().for_each(|round| {
         round.skipped.push(Skipped {
-          finding: finding.clone(),
+          finding: String::from(finding),
+          marks,
           reason: reason.clone(),
         })
       });
@@ -211,7 +215,15 @@ fn told(saga: &mut Saga, block: &str) {
       "prompt" => saga.prompt = Some(value),
       "check" => saga.check = Some(value),
       "meanwhile" => saga.meanwhile = Some(value),
-      "finding" => saga.findings.push(value),
+      "finding" => {
+        let words = value.split_once(". ").map_or(value.as_str(), |(_, words)| words);
+        let (marks, text) = unmarked(words);
+        saga.findings.push(Finding {
+          text: String::from(text),
+          marks,
+          answered: false,
+        });
+      }
       "next" => saga.next = Some(value),
       _ => {}
     }

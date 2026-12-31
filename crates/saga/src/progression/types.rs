@@ -1,4 +1,5 @@
 use lib::process::Identity;
+use saga_format::finding::{Harm, Level, Marks};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const STATE_FOLDER: &str = ".saga";
@@ -291,6 +292,9 @@ pub(crate) enum Vote {
   },
   Escalate {
     reason: String,
+    /// What it had found before it got stuck.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    findings: Vec<Raised>,
   },
   Failed {
     why: String,
@@ -308,57 +312,32 @@ pub(crate) struct Raised {
   pub(crate) harm: Harm,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Clone, Copy, Debug)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Level {
-  Certain,
-  Likely,
-  Doubtful,
-}
-
-#[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Debug)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Harm {
-  High,
-  Medium,
-  Low,
-}
-
-impl Level {
-  pub(crate) fn name(self) -> &'static str {
-    match self {
-      Level::Certain => "certain",
-      Level::Likely => "likely",
-      Level::Doubtful => "doubtful",
-    }
-  }
-}
-
-impl Harm {
-  pub(crate) fn name(self) -> &'static str {
-    match self {
-      Harm::High => "high",
-      Harm::Medium => "medium",
-      Harm::Low => "low",
-    }
+impl Raised {
+  pub(crate) fn marks(&self) -> Marks {
+    Marks { harm: self.harm, level: self.level }
   }
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Debug)]
 pub(crate) struct Skipped {
   pub(crate) finding: String,
+  #[serde(flatten)]
+  pub(crate) marks: Marks,
   pub(crate) reason: String,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Debug, Default)]
 pub(crate) struct Judged {
+  /// What a review found that ended without a verdict on the step.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) found: Vec<Finding>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub(crate) skipped: Vec<Skipped>,
 }
 
 impl Judged {
   pub(crate) fn is_empty(&self) -> bool {
-    self.skipped.is_empty()
+    self.skipped.is_empty() && self.found.is_empty()
   }
 
   pub(crate) fn counted(&self) -> Option<String> {
@@ -399,14 +378,21 @@ pub(crate) struct Event {
   pub(crate) text: String,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, PartialEq, Clone, Debug)]
 pub(crate) struct Finding {
   pub(crate) text: String,
+  /// Set when a reviewer named it.
+  #[serde(flatten)]
+  pub(crate) marks: Option<Marks>,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub(crate) answered: bool,
-  /// A reviewer named it, where the reason a review ended without an answer, or the user's own, is not one.
-  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-  pub(crate) named: bool,
+}
+
+impl Finding {
+  /// Words no reviewer gave: the user's own, or why a review ended without an answer.
+  pub(crate) fn said(text: String) -> Finding {
+    Finding { text, marks: None, answered: false }
+  }
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default)]

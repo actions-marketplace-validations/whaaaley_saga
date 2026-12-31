@@ -12,8 +12,9 @@ use crate::progression::passing;
 use crate::progression::point;
 use crate::progression::progress;
 pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, why_skipped, with_attempt, with_phase, without_attempt};
-use crate::progression::types::{Active, Aside, Attempt, Reply, State, Stopped};
+use crate::progression::types::{Active, Aside, Attempt, Finding, Reply, State, Stopped};
 use crate::requests::question;
+use saga_format::finding::marked;
 
 pub(crate) enum Event {
   Begin,
@@ -61,7 +62,7 @@ impl<'a> Progression<'a> {
         let (state, events) = asked(saga, state);
         Ok(Applied { events, ..silent(state) })
       }
-      Event::Asked { answer, cap } => Ok(answered(saga, state, answer, cap)),
+      Event::Asked { answer, cap } => answered(saga, state, answer, cap),
       Event::Checked { answer, cap } => checked(saga, State { refused: None, ..state }, answer, cap),
       Event::Reviewed { answer, cap } => reviewed(saga, State { refused: None, ..state }, answer, cap),
       Event::Accepted => Ok(moved(saga, passing::pass_answered(saga, answers::answered(state)))),
@@ -138,19 +139,20 @@ fn not_yet(saga: &Saga, state: State, why: String, told: &str, count: Count) -> 
   }
 }
 
-fn answered(saga: &Saga, state: State, answer: Answer, cap: usize) -> Applied {
-  match answer {
+fn answered(saga: &Saga, state: State, answer: Answer, cap: usize) -> anyhow::Result<Applied> {
+  Ok(match answer {
     Answer::Nothing => moved(saga, passing::skip_active(saga, state)),
-    Answer::Reject(why) | Answer::Escalate(why) => {
-      let count = counting(&state, cap);
-      let told = String::from(first_line(&why));
-      not_yet(saga, state, why, &told, count)
-    }
     Answer::Approve => {
       let (state, events) = past_when(saga, state);
       Applied { events, ..silent(state) }
     }
-  }
+    refused => {
+      let (_, why) = next::verdict_of(refused, true)?;
+      let count = counting(&state, cap);
+      let told = String::from(first_line(&why));
+      not_yet(saga, state, why, &told, count)
+    }
+  })
 }
 
 /// Past what stood before the step: on to the next such thing, or to the step itself.
@@ -302,6 +304,7 @@ fn approved(saga: &Saga, state: State, for_user: bool) -> Applied {
 fn reviewed(saga: &Saga, state: State, answer: Answer, cap: usize) -> anyhow::Result<Applied> {
   let chapter = &saga.chapter[state.at(saga)];
   let number = state.at(saga) + 1;
+  let found = if let Answer::Found(findings) = &answer { findings.clone() } else { Vec::new() };
   let (verdict, text) = match next::verdict_of(answer, true)? {
     (Verdict::Reject, text) if chapter.by_user && text == findings::TIMED_OUT => (Verdict::Escalate, text),
     judged => judged,
@@ -327,8 +330,13 @@ fn reviewed(saga: &Saga, state: State, answer: Answer, cap: usize) -> anyhow::Re
     Settled::Cap | Settled::Fail => {
       let capped = settled == Settled::Cap;
       let mut rejected = progress::keep_findings(state);
-      let findings = progress::split_findings(&text);
-      let first = findings.first().map(|finding| finding.text.clone()).unwrap_or_default();
+      let why = format!("review rejected: {}", found.first().map_or(&text, |finding| &finding.text));
+      let said = if found.is_empty() {
+        text.clone()
+      } else {
+        next::numbered(found.iter().map(|finding| marked(finding.marks, &finding.text)))
+      };
+      let findings = if found.is_empty() { vec![Finding::said(text)] } else { found };
       for active in rejected.active.iter_mut() {
         active.findings = findings.clone();
         active.judged = active.running.as_ref().map(|attempt| attempt.judged.clone()).unwrap_or_default();
@@ -338,8 +346,7 @@ fn reviewed(saga: &Saga, state: State, answer: Answer, cap: usize) -> anyhow::Re
           active.fixes = chapter.steps.iter().map(|fix| fix.title.clone()).collect();
         }
       }
-      let why = format!("review rejected: {}", first);
-      let raised = format!("{}{}: {}", REJECTED, number, text);
+      let raised = format!("{}{}: {}", REJECTED, number, said);
       if capped && chapter.by_user {
         let (state, events) = left_to_user(saga, rejected, &question::failed_times(count.after(), &why));
         let events = std::iter::once(raised).chain(events).collect();

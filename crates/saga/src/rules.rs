@@ -10,23 +10,17 @@ enum Takes {
   Time,
   Count { least: u64 },
   Fate,
-  Empty,
 }
 
-const RULES: [(&str, Takes); 13] = [
+const RULES: [(&str, Takes); 8] = [
   ("check_limit", Takes::Time),
   ("agent_limit", Takes::Time),
   ("script_limit", Takes::Time),
   ("wait_limit", Takes::Time),
   ("idle_after", Takes::Time),
   ("shown_lines", Takes::Count { least: 1 }),
-  ("asks_for_verdict", Takes::Count { least: 0 }),
-  ("asks_for_quotes", Takes::Count { least: 0 }),
-  ("asks_for_points", Takes::Count { least: 0 }),
-  ("doubtful_findings", Takes::Fate),
+  ("asks_again", Takes::Count { least: 0 }),
   ("unproven_findings", Takes::Fate),
-  ("low_harm_findings", Takes::Fate),
-  ("empty_rejection", Takes::Empty),
 ];
 
 /// How long something may take. Only the config gives one, so nothing ends by a time written in the code.
@@ -53,7 +47,7 @@ impl Count {
   }
 }
 
-/// What becomes of a kind of finding: the agent gets it, or the log alone keeps it.
+/// What becomes of a finding whose lines saga can't find: the agent gets it, or the log alone keeps it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fate {
   pub(crate) sent: bool,
@@ -69,14 +63,9 @@ pub(crate) struct Rules {
   pub(crate) wait_limit: Limit,
   pub(crate) idle_after: Limit,
   pub(crate) shown_lines: Count,
-  pub(crate) asks_for_verdict: Count,
-  pub(crate) asks_for_quotes: Count,
-  pub(crate) asks_for_points: Count,
-  pub(crate) doubtful: Fate,
+  /// For one review, whatever its answer lacks.
+  pub(crate) asks_again: Count,
   pub(crate) unproven: Fate,
-  pub(crate) low_harm: Fate,
-  /// Whether a rejection none of whose findings stand passes the step.
-  pub(crate) empty_passes: bool,
 }
 
 /// A whole number and its unit. The number of seconds fits in 32 bits, so no clock runs over.
@@ -88,17 +77,16 @@ fn time(value: &Value) -> Option<Duration> {
   (seconds > 0).then(|| Duration::from_secs(u64::from(seconds)))
 }
 
-fn one_of(value: &Value, no: &str, yes: &str) -> Option<bool> {
-  let word = value.as_str()?;
-  (word == yes || word == no).then_some(word == yes)
+fn fate(value: &Value) -> Option<Fate> {
+  let word = value.as_str().filter(|word| ["drop", "send"].contains(word))?;
+  Some(Fate { sent: word == "send" })
 }
 
 fn fits(takes: &Takes, value: &Value) -> bool {
   match takes {
     Takes::Time => time(value).is_some(),
     Takes::Count { least } => value.as_u64().is_some_and(|count| count >= *least && u32::try_from(count).is_ok()),
-    Takes::Fate => one_of(value, "drop", "send").is_some(),
-    Takes::Empty => one_of(value, "ask", "pass").is_some(),
+    Takes::Fate => fate(value).is_some(),
   }
 }
 
@@ -112,7 +100,6 @@ pub(crate) fn refused(rules: &Map<String, Value>) -> Option<String> {
       Takes::Time => String::from("a time such as \"30m\""),
       Takes::Count { least } => format!("a whole number of at least {}", least),
       Takes::Fate => String::from("drop or send"),
-      Takes::Empty => String::from("pass or ask"),
     };
     (!fits(takes, value)).then(|| format!("saga.rules.{} is not {}", name, wanted))
   })
@@ -134,10 +121,6 @@ impl Set {
   fn count(&self, name: &str) -> anyhow::Result<Count> {
     self.read(name, |value| value.as_u64().map(|count| Count(count as usize)))
   }
-
-  fn fate(&self, name: &str) -> anyhow::Result<Fate> {
-    self.read(name, |value| one_of(value, "drop", "send").map(|sent| Fate { sent }))
-  }
 }
 
 pub(crate) fn load() -> anyhow::Result<Rules> {
@@ -153,13 +136,8 @@ fn of(settings: Settings) -> anyhow::Result<Rules> {
     wait_limit: set.limit("wait_limit")?,
     idle_after: set.limit("idle_after")?,
     shown_lines: set.count("shown_lines")?,
-    asks_for_verdict: set.count("asks_for_verdict")?,
-    asks_for_quotes: set.count("asks_for_quotes")?,
-    asks_for_points: set.count("asks_for_points")?,
-    doubtful: set.fate("doubtful_findings")?,
-    unproven: set.fate("unproven_findings")?,
-    low_harm: set.fate("low_harm_findings")?,
-    empty_passes: set.read("empty_rejection", |value| one_of(value, "ask", "pass"))?,
+    asks_again: set.count("asks_again")?,
+    unproven: set.read("unproven_findings", fate)?,
   })
 }
 

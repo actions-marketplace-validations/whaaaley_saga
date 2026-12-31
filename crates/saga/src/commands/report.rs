@@ -74,7 +74,7 @@ fn filled(known: form::Saga, saga: &Saga, state: &State, here: &Path) -> anyhow:
     pause_point: block.pause_point,
     prompt: block.prompt,
     check: block.check,
-    findings: block.findings.iter().map(|(number, text)| format!("{}. {}", number, text)).collect(),
+    findings: state.findings().iter().filter(|finding| !finding.answered).map(told).collect(),
     next,
     text,
     chapters: with_files(chapters(saga, state)?, &shown, &seen, here),
@@ -220,22 +220,25 @@ fn fixes(chapter: &Chapter, state: &State) -> Vec<form::Fix> {
   chapter.steps.iter().enumerate().map(fix).collect()
 }
 
+fn told(finding: &Finding) -> form::Finding {
+  form::Finding {
+    text: finding.text.clone(),
+    marks: finding.marks,
+    answered: finding.answered,
+  }
+}
+
 fn round<'a>((number, by_user): (usize, bool), findings: &[Finding], judged: &Judged, fixes: impl Iterator<Item = (bool, &'a String)>) -> form::Round {
   form::Round {
     number,
     by_user,
-    findings: findings
-      .iter()
-      .map(|finding| form::Finding {
-        text: finding.text.clone(),
-        answered: finding.answered,
-      })
-      .collect(),
+    findings: findings.iter().map(told).collect(),
     skipped: judged
       .skipped
       .iter()
       .map(|skipped| form::Skipped {
         finding: skipped.finding.clone(),
+        marks: skipped.marks,
         reason: skipped.reason.clone(),
       })
       .collect(),

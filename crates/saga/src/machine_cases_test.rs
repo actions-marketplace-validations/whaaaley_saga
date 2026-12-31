@@ -3,8 +3,9 @@ use crate::gates::outcome::Answer;
 use crate::output::message::{self, Message};
 use crate::output::print::{Seen, Shown};
 use crate::progression::machine::{self, Applied, Decision, Event, Progression, Ready, Stop};
-use crate::progression::types::{Attempt, Gate, Judged, State, Stopped};
+use crate::progression::types::{Attempt, Finding, Gate, Judged, State, Stopped};
 use crate::requests::pin;
+use saga_format::finding::{Harm, Level, Marks};
 
 const SAGA: &str = r#"
 name = "Machine"
@@ -110,6 +111,15 @@ fn check(saga: &Saga, state: State, counted: bool, answer: Answer, cap: usize) -
     state: machine::without_attempt(applied.state, ""),
     ..applied
   }
+}
+
+fn found(problems: &[&str]) -> Answer {
+  let marks = Marks { harm: Harm::High, level: Level::Likely };
+  let finding = |problem: &&str| Finding {
+    marks: Some(marks),
+    ..Finding::said(String::from(*problem))
+  };
+  Answer::Found(problems.iter().map(finding).collect())
 }
 
 fn fail(why: &str) -> Answer {
@@ -233,7 +243,7 @@ fn trying_a_capped_step_again_starts_its_count_over_and_passes_nothing() {
 #[test]
 fn a_rejected_review_opens_its_findings_and_the_next_round() {
   let saga = saga();
-  let state = review(&saga, reviewing(&saga), fail("1. one\n2. two"), 5).state;
+  let state = review(&saga, reviewing(&saga), found(&["one", "two"]), 5).state;
 
   assert_eq!(decided(&saga, &state), Decision::Stop(Stop::Rejected { by_user: false }));
   assert_eq!(state.rejected(), 1);
@@ -243,7 +253,7 @@ fn a_rejected_review_opens_its_findings_and_the_next_round() {
 #[test]
 fn issuing_the_next_review_answers_the_open_findings() {
   let saga = saga();
-  let rejected = review(&saga, reviewing(&saga), fail("1. one"), 5).state;
+  let rejected = review(&saga, reviewing(&saga), found(&["one"]), 5).state;
 
   let state = machine::review_begun(rejected);
 
@@ -254,7 +264,7 @@ fn issuing_the_next_review_answers_the_open_findings() {
 #[test]
 fn a_review_rejected_at_the_cap_is_stuck_and_starts_no_fix() {
   let saga = fixed();
-  let state = review(&saga, reviewing(&saga), fail("1. one"), 1).state;
+  let state = review(&saga, reviewing(&saga), found(&["one"]), 1).state;
 
   assert!(matches!(decided(&saga, &state), Decision::Stop(Stop::Stuck(_))));
   assert_eq!(state.fixing(), None);
@@ -273,7 +283,7 @@ fn an_escalated_review_is_stuck_and_reviewed_again_when_tried_again() {
 #[test]
 fn a_passing_fix_moves_to_the_next_fix_then_back_to_the_review() {
   let saga = fixed();
-  let rejected = review(&saga, reviewing(&saga), fail("1. one"), 5).state;
+  let rejected = review(&saga, reviewing(&saga), found(&["one"]), 5).state;
   assert_eq!(rejected.fixing(), Some(0));
 
   let first = check(&saga, rejected, true, Answer::Approve, 5);
@@ -288,7 +298,7 @@ fn a_passing_fix_moves_to_the_next_fix_then_back_to_the_review() {
 #[test]
 fn a_failing_fix_stays_on_its_fix() {
   let saga = fixed();
-  let rejected = review(&saga, reviewing(&saga), fail("1. one"), 5).state;
+  let rejected = review(&saga, reviewing(&saga), found(&["one"]), 5).state;
 
   let state = check(&saga, rejected, true, fail("boom"), 5).state;
 
@@ -357,13 +367,13 @@ fn a_reviewer_who_escalates_or_times_out_leaves_a_user_step_to_the_user() {
 fn a_reviewer_s_rejection_of_a_user_step_goes_to_the_agent_until_the_cap_leaves_it_to_the_user() {
   let saga = reviewable();
 
-  let first = review(&saga, machine::review_begun(signing(&saga)), fail("1. too wide"), 2);
+  let first = review(&saga, machine::review_begun(signing(&saga)), found(&["too wide"]), 2);
   assert_eq!(decided(&saga, &first.state), Decision::Stop(Stop::Rejected { by_user: false }));
-  assert_eq!(first.events, ["Review rejected on step 3: 1. too wide"]);
+  assert_eq!(first.events, ["Review rejected on step 3: 1. high harm, likely: too wide"]);
 
-  let second = review(&saga, machine::review_begun(first.state), fail("1. still too wide"), 2);
+  let second = review(&saga, machine::review_begun(first.state), found(&["still too wide"]), 2);
   assert_eq!(decided(&saga, &second.state), Decision::Stop(Stop::Asks));
-  assert_eq!(second.events, ["Review rejected on step 3: 1. still too wide", "Step 3 waits for the user: sign-off: Sign a off"]);
+  assert_eq!(second.events, ["Review rejected on step 3: 1. high harm, likely: still too wide", "Step 3 waits for the user: sign-off: Sign a off"]);
   assert_eq!(serde_json::to_value(&second.state).unwrap()["left"], "failed 2 times, the last: review rejected: still too wide");
   assert!(second.state.findings().is_empty());
   assert_eq!(second.state.kept.len(), 2);

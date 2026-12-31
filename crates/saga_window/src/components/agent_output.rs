@@ -1,5 +1,5 @@
-use crate::components::finding::Marks;
 use crate::grid::STEP;
+use saga_format::finding::{Marks, place};
 
 pub const AGENT_SIDEBAR_WIDTH: f32 = 0.32;
 pub const AGENT_SIDEBAR_MIN_WINDOW: f32 = 900.0;
@@ -186,24 +186,19 @@ fn verdict(line: &str) -> Option<Verdict> {
     "escalate" => Some(Verdict::Escalate(String::from(answer.get("reason").and_then(|reason| reason.as_str()).unwrap_or_default()))),
     "reject" => {
       let mut findings: Vec<&serde_json::Value> = answer.get("findings")?.as_array()?.iter().collect();
-      findings.sort_by_key(|finding| ["high", "medium", "low"].iter().position(|harm| harm_of(finding) == Some(*harm)));
+      findings.sort_by_key(|finding| finding.get("at").and_then(|at| at.as_str()).map(place));
       Some(Verdict::Reject(findings.into_iter().filter_map(finding).collect()))
     }
     _ => None,
   }
 }
 
-fn harm_of(finding: &serde_json::Value) -> Option<&str> {
-  finding.get("harm")?.as_str()
-}
-
 fn finding(finding: &serde_json::Value) -> Option<Finding> {
   let part = |name: &str| finding.get(name)?.as_str().map(String::from);
-  let marks = part("harm").zip(part("level")).map(|(harm, level)| Marks { harm, level });
   Some(Finding {
     place: part("at")?,
     text: part("problem")?,
-    marks,
+    marks: serde_json::from_value(finding.clone()).ok(),
   })
 }
 
@@ -402,6 +397,7 @@ pub fn shown(window_width: f32) -> bool {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use saga_format::finding::{Harm, Level};
 
   fn reviewed(lines: &[&str]) -> Round {
     let printed = [&["run: started 1000 reviewer round 1"], lines].concat().iter().map(|line| String::from(*line)).collect::<Vec<String>>();
@@ -409,21 +405,18 @@ mod tests {
   }
 
   #[test]
-  fn a_reject_lists_the_worst_finding_first_with_its_harm_and_level() {
+  fn a_reject_lists_its_findings_in_the_order_of_the_code_each_with_its_harm_and_level() {
     let finding = |at: &str, harm: &str| format!(r#"{{"rule": "it works", "at": "{}", "lines": "x", "problem": "wrong", "level": "certain", "harm": "{}"}}"#, at, harm);
-    let findings = [finding("a.rs:1", "low"), finding("a.rs:2", "medium"), finding("a.rs:3", "high"), finding("a.rs:4", "medium")].join(", ");
+    let findings = [finding("b.rs:1", "high"), finding("a.rs:20", "high"), finding("a.rs:3-9", "low"), finding("a.rs", "medium")].join(", ");
 
     let round = reviewed(&[&format!(r#"{{"verdict": "reject", "id": "k", "findings": [{}]}}"#, findings)]);
 
-    let listed = |place: &str, harm: &str| Finding {
+    let listed = |place: &str, harm: Harm| Finding {
       place: String::from(place),
       text: String::from("wrong"),
-      marks: Some(Marks {
-        harm: String::from(harm),
-        level: String::from("certain"),
-      }),
+      marks: Some(Marks { harm, level: Level::Certain }),
     };
-    let expected = [listed("a.rs:3", "high"), listed("a.rs:2", "medium"), listed("a.rs:4", "medium"), listed("a.rs:1", "low")];
+    let expected = [listed("a.rs", Harm::Medium), listed("a.rs:3-9", Harm::Low), listed("a.rs:20", Harm::High), listed("b.rs:1", Harm::High)];
     assert_eq!(round.verdict, Some(Verdict::Reject(expected.to_vec())));
   }
 
@@ -433,7 +426,7 @@ mod tests {
       reviewed(&[r#"{"verdict": "reject", "id": "k", "findings": [{"rule": "r", "at": "b.rs:2", "lines": "x", "problem": "one", "level": "certain"}, {"rule": "r", "at": "a.rs:1", "lines": "x", "problem": "two", "level": "likely"}]}"#]);
 
     let Some(Verdict::Reject(findings)) = round.verdict else { panic!("not a reject") };
-    assert_eq!(findings.iter().map(|finding| (finding.place.as_str(), finding.text.as_str())).collect::<Vec<_>>(), [("b.rs:2", "one"), ("a.rs:1", "two")]);
+    assert_eq!(findings.iter().map(|finding| (finding.place.as_str(), finding.text.as_str())).collect::<Vec<_>>(), [("a.rs:1", "two"), ("b.rs:2", "one")]);
   }
 
   #[test]

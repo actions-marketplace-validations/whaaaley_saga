@@ -1,3 +1,4 @@
+pub mod finding;
 pub mod heard;
 pub mod history;
 pub mod projects;
