@@ -2,7 +2,6 @@
 #
 # A name in braces, such as {prompt}, is a place saga fills with a fact.
 # Blank lines divide a text into paragraphs. A paragraph with a place saga has nothing for is left out.
-# A chapter or a step replaces a whole brief with its own `reviewer_brief` or `builder_brief`.
 
 [reviewer]
 
@@ -159,7 +158,6 @@ hint = "saga lint names checks an empty or untouched file would pass; strengthen
 next = ""
 # Each follows what a warning of `saga lint` found. An empty text leaves only that.
 file_exists = "check what it must hold, such as grep -q '<text>' {path}"
-file_sections = "review what each section says, such as an agent_review step after it"
 freshness = "check what was written, such as grep -q '<text>' {path} beside the -nt test"
 line_count = "count what they must hold, such as grep -c '<text>'"
 uncommitted = "commit the work before step {question}"

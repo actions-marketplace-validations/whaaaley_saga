@@ -1,4 +1,4 @@
-use crate::format::saga::{self, Saga};
+use crate::format::saga::Saga;
 use crate::progression::machine;
 use crate::progression::types::{Event, STATE_FOLDER, State};
 use crate::state::agents;
@@ -112,7 +112,6 @@ fn ended_events(saga: &Saga, index: usize, after: &State) -> Vec<String> {
   let place = saga.entries.iter().position(|entry| index >= entry.first && index < entry.first + entry.count);
   if let Some(place) = place.filter(|place| machine::is_worked_past(after, &saga.entries[*place].id)) {
     events.extend(chapter_ended(saga, place, after));
-    events.extend(milestone_passed(saga, place, after));
   }
   if after.complete() {
     events.push(String::from(SAGA_COMPLETE));
@@ -129,10 +128,4 @@ fn chapter_ended(saga: &Saga, place: usize, after: &State) -> Option<String> {
   let number = saga.entries[..=first].iter().filter(|entry| entry.group.is_some()).count();
   let word = if held.iter().all(|entry| machine::is_skipped(after, entry)) { "skipped" } else { "passed" };
   held.iter().all(|entry| machine::is_worked_past(after, &entry.id)).then(|| format!("Chapter {} {}: {}", number, word, label))
-}
-
-fn milestone_passed(saga: &Saga, place: usize, after: &State) -> Option<String> {
-  let (number, label, held) = saga::milestone_of(saga, place)?;
-  let worked = held.clone().any(|entry| !machine::is_skipped(after, &saga.entries[entry]));
-  (place + 1 == held.end && worked).then(|| format!("Milestone {} passed: {}", number, label))
 }

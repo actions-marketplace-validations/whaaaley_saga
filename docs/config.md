@@ -49,7 +49,6 @@ In `[saga]`:
 | `rules` | how long saga waits, how often it asks again and what becomes of a finding, as [Rules](#rules) states |
 | `round_cap` | how many failures a step may have before it is stuck, as [The round cap](commands.md#the-round-cap) states; `10` unless set |
 | `remind_after` | after how many minutes without movement [`saga remind`](commands.md#saga-remind) runs `hooks.remind`; `60` unless set |
-| `kinds` | the project's chapter kinds and their colors, as [Chapter kinds](#chapter-kinds) states |
 | `features` | optional features turned on or off, as [Features](#features) states |
 | `approve_for_me` | whether the reviewer answers a `user_review` step first, as [Approve for me](gates.md#approve-for-me) states; global file only, top-level or in a `[project."<path>"]` table; `false` unless set |
 
@@ -112,7 +111,7 @@ Each setting takes its whole value from the most specific place that sets it. Fr
 - `hooks` merges hook by hook.
   A project setting only `hooks.write` still runs the other hooks of the global file.
 - `rules` merges rule by rule.
-- A `features` or `kinds` table is never merged inside: the most specific one counts whole.
+- A `features` table is never merged inside: the most specific one counts whole.
 
 `approve_for_me` in a project's `.saga/config.toml` exits 2 at any command reading the config with `approve_for_me in <path> belongs in the global config`, so the file an agent works beside never turns it on. A value other than `true` or `false` exits 2 with `approve_for_me in <path> takes true or false`.
 
@@ -180,7 +179,7 @@ remind = "sh scripts/remind.sh"
   Any other key exits 2 with `cannot read <path>: saga.hooks.<key> holds <other>, and takes only name and run`.
 - A hook set to anything else, a list included, exits 2 with `cannot read <path>: saga.hooks.<key> is not a command`.
 - Set in the global file, `issues` runs `~/.config/saga/scripts/issues.sh`, one script for every project.
-- A check's `run` is not a hook. Saga runs it as a step's check and judges it by its exit status and, when the step sets `output`, its standard output.
+- A check's `run` is not a hook. Saga runs it as a step's check and judges it by its exit status.
 - `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these six with `cannot read <path>: saga.hooks.<key> is not a hook`.
 - `agents`, `agent_review`, `agent_build` and `issues` directly in `[saga]` are no saga setting, refused as any unknown key is.
 
@@ -292,15 +291,13 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 | `builder.brief` | the builder, as each build starts | `{step}`, `{saga}`, `{prompt}`, `{chapter}`, `{check}`, `{failed}`, `{decisions}`, `{findings}` |
 | `agent.rule`, and `hint` and `next` in `agent.<stop>` | the working agent, under what a command prints, as [The hint block](commands.md#the-hint-block) states | `{go}`, `{name}` |
 | `agent.user_rejected.no_reason` | the working agent, after `the user gave no reason`, when the window's Reject was pressed | none |
-| `agent.lint.file_exists`, `agent.lint.file_sections` and `agent.lint.freshness` | whoever runs [`saga lint`](commands.md#saga-lint), after what the warning found | `{path}` |
+| `agent.lint.file_exists` and `agent.lint.freshness` | whoever runs [`saga lint`](commands.md#saga-lint), after what the warning found | `{path}` |
 | `agent.lint.line_count` | the same | none |
 | `agent.lint.uncommitted` | the same | `{question}`, the step that asks the user |
 | `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
 | `agent.reminder.paused` | an agent that works while its saga is paused, by [`saga remind --session`](commands.md#an-agent-that-works-while-its-saga-is-paused) | `{saga}`, `{step}`, `{since}` |
 
 `{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again. `{last_findings}` lists what the last review of this step found, and is empty in the first one and after one that ended without an answer. The brief `saga init` writes doesn't use it: a reviewer whose command starts a new conversation each time knows them only from there.
-
-A step writes a brief of its own with `reviewer_brief` or `builder_brief`, as [A brief of its own](sagas.md#a-brief-of-its-own) states.
 
 [`saga status --brief`](commands.md#what-a-step-will-send) prints what the current step will send, before it is sent.
 
@@ -319,30 +316,6 @@ A review or build whose text saga can't find or use never starts. The command ex
 | `reviewer.brief` has no `{id}` | `<path>: reviewer.brief has no {id}, so saga could not read the reviewer's answer` |
 
 The lines under a stop start nobody, so a command goes on without them and prints that reason as its `hint:` line.
-
-## Chapter kinds
-
-A kind is one word for the sort of work a chapter is, such as `feature` or `bugfix`.
-Any word will do, beside the chapter's `label`.
-Give a word a color in the config, so a long list is quick to read:
-
-```toml
-[saga]
-kinds = { feature = "green", bugfix = "red", design = "blue" }
-```
-
-```toml
-[[step]]
-label = "Search command"
-kind = "feature"
-saga = "feature"
-```
-
-- Each kind is a name of lowercase letters and dashes mapped to one of `blue`, `green`, `red`, `amber` or `muted`, the window's own colors.
-  A word the config does not name is drawn `muted`.
-- `saga status` prints a labeled chapter with a kind as `chapter <k> / <kind> <color>: <label>`. A kind changes nothing but how its chapter is headed.
-- A kind with anything but lowercase letters and dashes exits 2 at any command with `entry <id> in <path> has kind "<word>", which is not lowercase letters and dashes`.
-  A `kind` on an entry with no `label` exits 2 with `entry <id> in <path> has a kind but no label`.
 
 ## Features
 

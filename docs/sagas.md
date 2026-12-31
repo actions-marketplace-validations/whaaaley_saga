@@ -93,6 +93,7 @@ For each piece of work, name it and include the chapter that carries its method:
 ```toml
 [[step]]
 label = "Search command"
+kind = "feature"
 saga = "feature"
 ```
 
@@ -168,25 +169,33 @@ Saga's own work runs from the maintainer's global chapters in `~/.config/saga/ch
 
 ## What a check holds
 
-Each step's `check` names one of seven gates in `gate`. [Gates](gates.md) says how each opens.
+Each step's `check` names one of four gates in `gate`. [Gates](gates.md) says how each opens.
 
 | Gate | Opens when | Its keys |
 | --- | --- | --- |
-| `command_succeed` | `run`, run with `sh -c`, exits 0 | `run`, and optionally `output` and `cwd` |
-| `file_exists` | a regular file exists at `path`, never a folder | `path`, and optionally `cwd` |
-| `file_updated` | `path` was written since the step's work began, and is not empty | `path`, and optionally `cwd` |
-| `file_sections` | the file at `path` holds each heading `sections` lists | `path` and `sections`, and optionally `cwd` |
+| `command_succeed` | `run`, run with `sh -c`, exits 0 | `run` |
 | `agent_review` | your reviewer approves, and has answered each point `answers` lists | optionally `answers` |
-| `agent_build` | `run` exits 0 after your builder has worked the step | `run`, and optionally `output` and `cwd` |
+| `agent_build` | `run` exits 0 after your builder has worked the step | `run` |
 | `user_review` | you press Accept, or your reviewer approves for you, as [Approve for me](gates.md#approve-for-me) states | optionally `user_only` |
 
 A key on any other gate makes the saga invalid, as any unknown field does.
-Paths and commands resolve from the directory saga runs in, never from the saga file's folder.
+Commands run in the directory saga runs in, never from the saga file's folder.
 
 ### `run`
 
 - A step that wants a failure, such as tests that fail first, writes `!` in `run`, as `! cargo test`.
 - A step that needs one exit code says so in `run`, as `grep -q TODO src; test $? -eq 1`.
+
+A command says everything else a check needs:
+
+| To pass only when | `run` |
+| --- | --- |
+| a file is there | `test -f PLAN.md` |
+| a file was written since the step's work began, and is not empty | `find PLAN.md -type f -size +0 -newer "$SAGA_STATE" \| grep -q .` |
+| the same of any file in a folder | `find .saga/screens -type f -size +0 -newer "$SAGA_STATE" \| grep -q .` |
+| a file holds a heading | `grep -qx '## Install' README.md` |
+| a command prints one value | `test "$(grep -c TODO src/main.rs)" = 0` |
+| the command passes in another folder | `cd ../components && cargo test` |
 
 ### `answers`
 
@@ -198,70 +207,12 @@ check = { gate = "agent_review", answers = ["Correctness", "Security"] }
 - Say in `prompt` what each point means. The list holds their names.
 - An empty list exits 2 with `answers in <path> must name at least one point`, a blank point or one of several lines with `answers in <path> must hold points of one line each`, and a point named twice with `answers in <path> names <point> twice`.
 
-### `output`
-
-```toml
-check = { gate = "command_succeed", run = "grep -c TODO src/main.rs; test $? -le 1", output = "0" }
-```
-
-- The gate then opens only when `run` exits 0 and its standard output, with trailing whitespace removed, equals `output` exactly.
-- A check with `output` keeps the command's standard output out of the terminal.
-- A failed check's stop prints `expected output <output>, got <actual>` beneath the usual failure line, the actual output trimmed of trailing whitespace and shown whole.
-
-### `path`
-
-- A `file_updated` `path` ending in `/` names a folder. It opens once a file in it is not empty and was written since the step's work began, as `.saga/screens/` for a screenshot step.
-
-### `sections`
-
-```toml
-check = { gate = "file_sections", path = "README.md", sections = ["## Install", "## Usage"] }
-```
-
-- Each text listed needs a line that reads exactly that text with trailing whitespace ignored, so a line that only mentions a heading never counts.
-- A failed check's stop prints `<path> lacks <heading>, <heading>`, naming every missing heading in list order, or `<path> does not exist` when no regular file is there. It counts one failure as any failed check does.
-- An empty list exits 2 at any command with `sections in <path> must list at least one heading`. An item that is blank or holds a newline exits 2 with `section <k> in <path> must be one nonblank line`, `<k>` counting from 1.
-- The step's `check:` line reads `` `<path>` must hold <n> sections ``, or `1 section` for one heading.
-
-### `cwd`
-
-```toml
-check = { gate = "command_succeed", run = "cargo test", cwd = "../components" }
-```
-
-- `cwd` names the folder the check runs in, so a chapter checks the files of another repository beside the project. A command check runs with it as its working directory, and a file check reads its `path` from it.
-- It resolves from the folder saga runs in, never from the saga file's folder, and may be absolute or lie outside the project.
-- The step's `check:` line ends ` in <cwd>`, as `` command `cargo test` must pass in ../components ``. The agent log's `tool:` line stays the command alone.
-- A blank one exits 2 at any command with `cwd in <path> must name a folder`.
-- One that names no folder when the check runs fails it with `not yet: working folder <cwd> does not exist`, running nothing and counting one failure as any failed check does.
-
 ### `SAGA_STATE`
 
-- Every `command_succeed` and `agent_build` check runs with `SAGA_STATE` set to the path of a file written as the step's current work began. A check such as `test PLAN.md -nt $SAGA_STATE` so passes only on a file written since then. `file_updated` compares against the same file.
+- Every `command_succeed` and `agent_build` check runs with `SAGA_STATE` set to the path of a file written as the step's current work began. A check such as `test PLAN.md -nt $SAGA_STATE` so passes only on a file written since then.
 - That file is the saga's current work checkpoint, under `.saga/checkpoints/`. Saga selects a fresh one whenever the work changes: a new active step, fix, review round, start or restart. It never does for a check's own attempt. The one it replaces is removed, and the last one goes when the run ends. A restored run gets a fresh one. In a `when` it is an earlier date, as [`when`](#when) states.
 - An edit to the saga selects a new checkpoint only when it removes the active entry, so a file written before any other edit still counts.
-- It stays an absolute path in every folder. A `file_updated` check with `cwd` compares against the project's own checkpoint, so a file in that folder written before the step began fails and one written during it passes.
-
-## A brief of its own
-
-What a reviewer or builder is sent comes from [`prompts.toml`](config.md#prompts). A step can bring a text of its own, which replaces that brief whole:
-
-```toml
-[[step]]
-prompt = "Review the change"
-reviewer_brief = '''
-{prompt}. The changes are in {changes}.
-
-End your reply with one JSON line: {"verdict": "approve", "id": "{id}"}, or {"verdict": "escalate", "id": "{id}", "reason": "what is wrong"}
-'''
-check = { gate = "agent_review" }
-```
-
-- `reviewer_brief` goes on an `agent_review` or a `user_review` step, and takes the places of `reviewer.brief`. It needs `{id}`.
-- `builder_brief` goes on an `agent_build` step, and takes the places of `builder.brief`.
-- At the top of a file either one counts for each of its steps that has none. An included chapter takes only its own file's, never those of the saga that includes it.
-- One on another gate, without `{id}` where it is needed, or with a place its entry doesn't have exits 2 at any command and names the step or the file.
-- The follow-ups of a review stay those of `prompts.toml`, with this brief in them.
+- It is an absolute path, so a check may use it after a `cd`.
 
 ## `when`
 
@@ -270,6 +221,7 @@ A step, or an entry that includes a saga, may hold `when`: a command that lists 
 ```toml
 [[step]]
 label = "Benchmarks"
+kind = "performance"
 saga = "bench"
 when = "find src -newer \"$SAGA_STATE\""
 ```
@@ -339,6 +291,7 @@ A step, or an entry that includes a saga, may hold `not_before`: a date and a ti
 ```toml
 [[step]]
 label = "Round 12"
+kind = "round"
 saga = "round"
 not_before = "2026-12-28 09:00"
 ```
@@ -397,43 +350,51 @@ How it is spliced:
 - A `prompt` beside `saga` goes before each spliced step's own prompt, on lines of its own. The entry holds no `check`, since every spliced step has its own.
 - Every command counts the spliced steps as one list, so `step <n> of <total>` and `saga status` number them in order.
 
-## Chapters and milestones
+## Chapters
 
 A top-level entry may hold `label = "<text>"`, which starts a chapter:
 
 - An include holding `label` is a chapter labeled by it. Includes nested inside it stay in its chapter, so chapters never nest.
 - An include without one starts no chapter, its steps staying in the chapter around it, since an included saga such as `tdd` is a way of working, not a part of the plan.
 - A step entry holding `label` starts a chapter running to the next labeled entry or include. In an included file a step's `label` starts none and is that step's title.
-- A labeled entry may also hold `kind`, one word for the sort of work, such as `feature` or `bugfix`.
-  Any word of lowercase letters and dashes will do.
-  [Chapter kinds](config.md#chapter-kinds) gives a word its color, and one without a color is drawn `muted`.
+- An entry that starts a chapter also holds `kind`, as [Kinds](#kinds) states.
 - The steps before any label form an unlabeled chapter, which `status` heads with no `chapter` line.
 - Labeled chapters are numbered 1, 2, 3 in file order, in plain digits. The unlabeled chapter takes no number, so the first labeled chapter is chapter 1 whether or not steps come before it.
 
-A milestone is a collection of chapters, such as a release and the chapters leading to it, so one long saga holds several releases:
+### Kinds
+
+`kind` is one word for the sort of work a chapter is:
 
 ```toml
 [[step]]
-milestone = "0.4"
+label = "Search command"
+kind = "feature"
+saga = "feature"
 ```
 
-- An entry holding only `milestone = "<label>"` starts one. It holds every entry after it up to the next milestone entry or the end of the saga, and passes when the last of them is passed.
-- A milestone entry has no steps, needs or id of its own and no chapter number.
-- A saga with no milestone entry has no milestones, so its progress bar in the window draws no milestone mark and folds no steps away.
+- It is any word of lowercase letters and dashes. The window heads the chapter with it, in the color saga gives it:
 
-| A milestone entry that | Exits 2 with |
+| Kind | Color |
 | --- | --- |
-| holds any other key | `a milestone entry holds only its label` |
-| has an empty label | `a milestone needs a label` |
-| has no entry after it before the next milestone or the end | `milestone <label> holds no chapters` |
-| is in an included file | `milestone in <path> is allowed only in the started saga file` |
-| is written `milestone = true`, the old flag | `milestone is a label now: write milestone = "<label>" on its own entry before the chapters it holds` |
+| `feature` | green |
+| `bugfix` | red |
+| `design` | blue |
+| `performance` and `audit` | amber |
+| any other | muted |
+
+- `saga status` prints it as `chapter <k> / <kind> <color>: <label>`. A kind changes nothing but how its chapter is headed.
+
+| A kind that is | Exits 2 with |
+| --- | --- |
+| missing on an entry with a `label` in the started file | `step entry <n>, "<label>", in <path> has no kind: add kind = "feature" under its label, or the word that fits it` |
+| anything but lowercase letters and dashes | `entry <id> in <path> has kind "<word>", which is not lowercase letters and dashes` |
+| on an entry with no `label` | `entry <id> in <path> has a kind but no label` |
 
 ### Ids
 
 A top-level entry may also hold `id = "<slug>"`, which saga writes when an entry has none, as [Editing a saga](#editing-a-saga) states.
 
-- An entry saga has written no id for, as in a saga started from the global folder, is known by its position among the top-level entries other than milestone entries, `@1` for the first, so the state can name it.
+- An entry saga has written no id for, as in a saga started from the global folder, is known by its position among the top-level entries, `@1` for the first, so the state can name it.
 - Two top-level entries sharing an id, and an id starting with `@`, exit 2 at any command.
 - So does an id holding anything but ASCII letters, digits, `_` and `-`, such as `phase.one`, since the id becomes part of the name of a file saga writes, as [Requests](#requests) states, and must never reach outside that file's folder.
 
@@ -441,7 +402,8 @@ A top-level entry may also hold `id = "<slug>"`, which saga writes when an entry
 
 Each of these exits 2, at `start` or at any later command:
 
-- an unknown key, a kind with anything but lowercase letters and dashes, or a saga with no steps;
+- a key or a check saga doesn't have, named as ``unknown field `<key>` `` or ``unknown variant `<gate>` ``. A file holds `version`, `name`, `runs` and its steps. A step holds `id`, `label`, `kind`, `prompt`, `check`, `saga`, `on_dirty`, `needs`, `when` and `not_before`. A check holds `gate` and what [the table](#what-a-check-holds) names;
+- a kind that is missing or no word, as [Kinds](#kinds) states, or a saga with no steps;
 - a step holding `saga` beside `check`, a step holding no `saga` that lacks `prompt` or `check`, or a prompt with no words;
 - an included saga that cannot be read, is invalid, or has no steps;
 - a saga that includes itself through any chain, the same file however it is named, and includes nested deeper than 64;
@@ -481,10 +443,12 @@ A step for the user can wait for hours. Work that has nothing to do with it need
 [[step]]
 id = "pictures"
 label = "Show the pictures"
+kind = "design"
 saga = "demo"
 
 [[step]]
 label = "Faster start"
+kind = "performance"
 saga = "performance"
 needs = []
 ```
@@ -512,7 +476,7 @@ What is refused, with exit 2:
 
 ## Editing a saga
 
-The agent changes a saga by editing its TOML, the saga file or a chapter it includes. That covers adding, removing, moving or renaming a step, a chapter or a milestone, and saga has no command that edits one:
+The agent changes a saga by editing its TOML, the saga file or a chapter it includes. That covers adding, removing, moving or renaming a step or a chapter, and saga has no command that edits one:
 
 1. Edit the file. A move belongs in one write of the file, since a `saga go` can land between two.
 2. Run `saga lint <saga>`, which names every entry the edit breaks.
@@ -563,7 +527,7 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 
 ### The ids saga writes
 
-- `saga start` writes `id = "c<n>"`, `<n>` the first free number from 1, into each top-level entry of the started file that has none, a milestone entry aside. It uses toml_edit, which keeps the file's comments, spacing and order.
+- `saga start` writes `id = "c<n>"`, `<n>` the first free number from 1, into each top-level entry of the started file that has none. It uses toml_edit, which keeps the file's comments, spacing and order.
 - `saga start` and the command that keeps an edit do the same for entries added since, so an entry inserted above worked steps never moves what passed onto other work.
 - No other command writes a saga file, and an included file is never written. Until then `status` shows a new entry without an id, and the agent leaves `id` out of one it adds.
 - A saga started from the global folder is never written, since every project reads it, so its run takes no edit to that file. Every command that reads the saga exits 2 with `<path> is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, copy the file to .saga/sagas/<name>.toml and run saga go --saga <name>`. An edit to a shared chapter that a project's saga includes is taken like any other.
@@ -572,8 +536,8 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 
 ### Noticing an edit
 
-- `saga start` records one SHA-256 of the saga as it runs, with every include spliced in: every step's prompt, check and `when`, and every entry's id, label, kind, milestone and `needs`. Each field goes in after its length.
-- A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check, such as `run`, `path`, `sections` and `cwd`. A `next` text and a brief of a step's own are left out, so a change to guidance alone is no edit.
+- `saga start` records one SHA-256 of the saga as it runs, with every include spliced in: every step's prompt, check and `when`, and every entry's id, label, kind and `needs`. Each field goes in after its length.
+- A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check.
 - Every command that reads the saga compares the hash. When it differs, saga works from the edited saga at once: `status` shows its steps and numbers without writing anything, and the next command that writes the run keeps the edit.
 - Keeping an edit records the new hash and leaves every entry the edit kept as it was: passed steps stay passed, the active step stays active, and round counts and findings stay.
 - An edit put back before any such command leaves nothing behind.
@@ -592,7 +556,7 @@ The command that keeps an edit prints `took the edited saga` before anything els
 
 - The edit is taken once that gate ends.
 - The gate's outcome is dropped only when its own step's prompt, check or `when` changed, or the reviewer command differs from the one the attempt started under. It then counts nothing, and the run decides again, so an edit made mid-review never passes unreviewed.
-- An edit to a later step, to `round_cap`, or only to `next` texts cancels nothing. The outcome stands, and the next step it prints reads the new wording.
+- An edit to a later step, or to `round_cap` cancels nothing. The outcome stands, and the next step it prints reads the new wording.
 - A reviewer command changed while its review runs cancels that review, printing `the reviewer command changed while the review ran`, and the run reviews again with the new command. Any other config change cancels nothing.
 
 ## Requests

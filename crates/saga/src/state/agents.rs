@@ -603,7 +603,7 @@ mod tests {
   fn each_line_reaches_the_log_as_the_command_prints_it() {
     let path = std::env::temp_dir().join(format!("spawn-log-{}", std::process::id()));
     let log = Log::into_file(path.clone());
-    let mut child = command("echo one; sleep 1; echo two", Start::Now, &[], None).stdout(Stdio::piped()).spawn().unwrap();
+    let mut child = command("echo one; sleep 1; echo two", Start::Now, &[]).stdout(Stdio::piped()).spawn().unwrap();
     let readers = vec![log.follow(child.stdout.take().unwrap(), None)];
     std::thread::sleep(std::time::Duration::from_millis(500));
     let early = std::fs::read_to_string(&path).unwrap();

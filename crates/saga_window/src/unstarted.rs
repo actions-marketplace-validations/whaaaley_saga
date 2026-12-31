@@ -387,7 +387,7 @@ mod tests {
     let printed = Printed {
       show: exited(0, SHOWN, ""),
       inputs: exited(0, "/w/demo/.saga/sagas/export.toml\n/home/u/.config/saga/config.toml\n", ""),
-      marks: exited(0, "export 1 file_exists\nexport 2 agent_review\n", ""),
+      marks: exited(0, "export 1 command_succeed\nexport 2 agent_review\n", ""),
     };
     let read = read(Path::new("/w/demo"), "export", Some(Path::new("/home/u/.config/saga")), printed);
     let View::Saga { status, current, state } = &read.view else { panic!("{:?}", read.view) };
@@ -397,7 +397,7 @@ mod tests {
       ("PREVIEW / 3 STEPS / 2 WEAK CHECKS / NOTHING STARTED", "preview: nothing is started; edit .saga/sagas/export.toml and this tab rereads")
     );
     assert_eq!((current.is_none(), *state), (true, Lifecycle::Running));
-    assert_eq!(status.chapters.iter().map(|line| line.mark).collect::<Vec<_>>(), vec![Some(crate::parse::Mark::File), Some(crate::parse::Mark::Review), None]);
+    assert_eq!(status.chapters.iter().map(|line| line.mark).collect::<Vec<_>>(), vec![Some(crate::parse::Mark::Check), Some(crate::parse::Mark::Review), None]);
     assert_eq!(status.chapters[0].steps.len(), 1);
     assert_eq!((read.files, read.folders), (vec![PathBuf::from("/w/demo/.saga/sagas/export.toml"), PathBuf::from("/home/u/.config/saga/config.toml")], vec![]));
     assert_eq!(read.raw, SHOWN);

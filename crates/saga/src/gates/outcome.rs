@@ -1,6 +1,5 @@
 use crate::format::include;
-use crate::format::saga::{Check, Saga};
-use crate::gates::check::Launched;
+use crate::format::saga::Saga;
 use crate::gates::{after, check, end, keys, review};
 use crate::output::warn;
 use crate::progression::machine::{self, Event, Progression};
@@ -16,18 +15,15 @@ pub(crate) enum Answer {
   Nothing,
 }
 
-pub(crate) fn issue(name: &str, saga: &Saga, state: State, gate: Gate, check: &Check, counted: bool) -> anyhow::Result<(String, Launched)> {
+pub(crate) fn issue(name: &str, saga: &Saga, state: State, gate: Gate, run: &str, counted: bool) -> anyhow::Result<(String, std::process::Child)> {
   let state = store::with_checkpoint(name, state)?;
   let checkpoint = match gate {
     Gate::When => store::when_checkpoint(name, machine::since(saga, &state))?,
     _ => state.checkpoint.clone().unwrap_or_default(),
   };
   let id = keys::fresh_id()?;
-  let launched = check::launch(check, &checkpoint, false)?;
-  let runner = match &launched {
-    Launched::Command { child } => process::identity(child.id()),
-    Launched::Path { .. } => None,
-  };
+  let launched = check::launch(run, &checkpoint)?;
+  let runner = process::identity(launched.id());
   if let Some(runner) = &runner {
     runners::record_runner(name, runner)?;
   }

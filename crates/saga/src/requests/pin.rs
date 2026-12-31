@@ -7,8 +7,7 @@ pub(crate) fn saga_hash(saga: &Saga) -> String {
   for entry in &saga.entries {
     fields.push(format!("entry {}", entry.id));
     fields.push(format!("label {}", entry.group.as_deref().unwrap_or_default()));
-    fields.push(format!("kind {}", entry.kind.as_ref().map(|(kind, _)| kind.as_str()).unwrap_or_default()));
-    fields.push(format!("milestone {}", entry.milestone.as_deref().unwrap_or_default()));
+    fields.push(format!("kind {}", entry.kind.as_deref().unwrap_or_default()));
     if entry.written {
       fields.push(format!("needs {}", entry.needs.len()));
       fields.extend(entry.needs.iter().cloned());

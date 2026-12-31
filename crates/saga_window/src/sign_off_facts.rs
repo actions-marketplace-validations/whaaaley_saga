@@ -95,7 +95,6 @@ mod tests {
       mark: Some(mark),
       running: false,
       runs: Vec::new(),
-      milestone: None,
     }
   }
 

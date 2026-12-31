@@ -31,7 +31,7 @@ pub(crate) struct Reviewed {
 pub(crate) fn review(guard: fs::File, name: &str, saga: &Saga, state: State) -> anyhow::Result<Reviewed> {
   let at = state.at(saga);
   let rules = rules::load()?;
-  let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
+  let wording = wording::load()?.reviewer()?;
   let settled = settled()?;
   let (config_path, config_read) = crate::config::load();
   let by_user = saga.chapter[at].by_user;
@@ -213,7 +213,7 @@ fn settle_vote(guard: &fs::File, job: &Reviewing) -> anyhow::Result<Receipt> {
   gates::attempt::present(guard, &job.id, answer)
 }
 
-const SAGA_KEYS: [&str; 13] = [
+const SAGA_KEYS: [&str; 12] = [
   features::APPROVE_FOR_ME,
   crate::config::READ,
   crate::config::READ_NAME,
@@ -226,7 +226,6 @@ const SAGA_KEYS: [&str; 13] = [
   crate::config::AFTER_WRITE,
   crate::config::ISSUES,
   crate::config::REMIND,
-  "kinds",
 ];
 
 pub(crate) fn tools_config_of(path: &Path, read: &std::io::Result<String>) -> anyhow::Result<Option<serde_json::Map<String, serde_json::Value>>> {
@@ -265,7 +264,6 @@ pub(crate) fn tools_config_of(path: &Path, read: &std::io::Result<String>) -> an
   }
   features::refuse_bad_approval(path, tools)?;
   features::refuse_unknown(path, tools)?;
-  features::refuse_bad_kinds(path, tools)?;
   Ok(Some(tools.clone()))
 }
 
@@ -474,8 +472,7 @@ impl Brief {
 
 /// What the reviewer of the step under way is sent, but for its id, which each review gets anew.
 pub(crate) fn preview(name: &str, saga: &Saga, state: &State) -> anyhow::Result<Sent> {
-  let at = state.at(saga);
-  let wording = wording::load()?.reviewer(saga.chapter[at].texts.reviewer_brief.as_ref())?;
+  let wording = wording::load()?.reviewer()?;
   Ok(Brief::of(saga, state, "<id>", (settled()?, &changes::names(name)?), wording).sent())
 }
 
@@ -484,7 +481,7 @@ type Launched = (std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
 fn launch(job: &Reviewing, log: &Log) -> anyhow::Result<Launched> {
   let (reviewer, session, output) = (&job.reviewer.command, job.session, &output_path(job.name)?);
   let expanded = placeholders::expand(reviewer, "review_dir", session);
-  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_REVIEW_DIR", session.as_os_str())], None);
+  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_REVIEW_DIR", session.as_os_str())]);
   let errors_path = output.with_extension("err");
   store::remove_present(output)?;
   store::remove_present(&errors_path)?;
@@ -693,7 +690,7 @@ mod tests {
 
   #[test]
   fn a_reviewer_saga_could_not_record_is_stopped() {
-    let mut child = lib::spawn::command("sleep 30", lib::spawn::Start::Now, &[], None).spawn().unwrap();
+    let mut child = lib::spawn::command("sleep 30", lib::spawn::Start::Now, &[]).spawn().unwrap();
     let begun = std::time::Instant::now();
 
     stop_unrecorded(&mut child);

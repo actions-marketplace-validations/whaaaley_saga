@@ -1,6 +1,6 @@
 use crate::Outcome;
 use crate::commands::edit;
-use crate::format::saga::{Check, Saga};
+use crate::format::saga::Saga;
 use crate::gates::drive::{Gates, Live, Manner};
 use crate::gates::outcome::Answer;
 use crate::gates::{after, attempt, build, check, outcome, review};
@@ -274,21 +274,19 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
   let gate = prepared.as_ref().map_or(Gate::Check, |_| Gate::Build);
   let counted = manner.answering || prepared.is_some();
   let _lease = review::take_driver_lease(name)?;
-  let (id, launched) = outcome::issue(name, saga, state, gate, &working.check, counted)?;
-  let commanded = matches!(working.check, Check::Command { .. } | Check::Build { .. });
+  let run = working.check.run().context("this step has no check saga runs")?;
+  let (id, launched) = outcome::issue(name, saga, state, gate, run, counted)?;
   let log = match prepared {
-    None if commanded => Log::begin(name, "check", number, &working.title, None, place.map(|(entry, inner)| (entry, inner, round)), manner.chained),
-    _ => Log::none(),
+    None => Log::begin(name, "check", number, &working.title, None, place.map(|(entry, inner)| (entry, inner, round)), manner.chained),
+    Some(_) => Log::none(),
   };
   drop(guard);
-  let pid = launched.pid();
+  let pid = launched.id();
   let answer = match prepared {
-    Some(prepared) => build::build_then_check(prepared, name, &id, launched, (&working.check, &rules))?,
+    Some(prepared) => build::build_then_check(prepared, name, &id, launched, (run, &rules))?,
     None => {
-      let answer = check::run_runner(launched, &working.check, &log, &rules);
-      if commanded {
-        log.end(check_outcome(&answer));
-      }
+      let answer = check::run_runner(launched, run, &log, &rules);
+      log.end(check_outcome(&answer));
       answer
     }
   };
@@ -296,23 +294,16 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
 }
 
 fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answering): (&str, bool), rules: &Rules) -> anyhow::Result<(String, Option<usize>)> {
-  let asked = Check::Command {
-    run: String::from(run),
-    output: None,
-    cwd: None,
-  };
   let _lease = review::take_driver_lease(name)?;
-  let (id, launched) = outcome::issue(name, saga, state, Gate::When, &asked, answering)?;
+  let (id, launched) = outcome::issue(name, saga, state, Gate::When, run, answering)?;
   drop(guard);
-  let pid = launched.pid();
+  let pid = launched.id();
   settled(name, &id, pid, check::ask(launched, run, rules))
 }
 
-fn settled(name: &str, id: &str, pid: Option<u32>, answer: Answer) -> anyhow::Result<(String, Option<usize>)> {
+fn settled(name: &str, id: &str, pid: u32, answer: Answer) -> anyhow::Result<(String, Option<usize>)> {
   let guard = store::lock()?;
-  if let Some(pid) = pid {
-    runners::forget_runner(&guard, name, pid);
-  }
+  runners::forget_runner(&guard, name, pid);
   let receipt = attempt::settle(&guard, name, id, answer)?;
   Ok((receipt.outcome, receipt.passed))
 }

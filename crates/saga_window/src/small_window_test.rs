@@ -25,7 +25,7 @@ fn waiting() -> View {
 fn went_on(label: &str, said: &str) -> View {
   let steps = format!("Process\n  passed  1. Write it\n  {label:<7} 2. Show it\n  active  3. Write the docs\n");
   let current = format!("Process: stopped at step 3 of 3, for the agent\nstop: check failed: exit status: 1, expected 0\nmeanwhile: {said}\nprompt: Write the docs\ncheck: file a.txt\nnext: fix it\n");
-  parse::view(exited(steps), exited(current), exited(String::from("Process 1 command_succeed\nProcess 2 user_review\nProcess 3 file_exists\n")))
+  parse::view(exited(steps), exited(current), exited(String::from("Process 1 command_succeed\nProcess 2 user_review\nProcess 3 command_succeed\n")))
 }
 
 fn rejected() -> View {

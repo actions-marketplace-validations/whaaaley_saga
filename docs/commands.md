@@ -90,13 +90,7 @@ Every step or stop a command prints ends with one `next:` line telling the agent
 | paused | `next: tell the user the saga is paused, then stop` |
 | stopped by the user | `next: stop, and wait for the user` |
 
-A saga file can word the line itself:
-
-- A step's own `next` replaces it while the agent works a command, file or `agent_build` step or fix, or a rejected `user_review` step, and `next_dirty` replaces it on a rejected review.
-- A step's own key wins over its saga file's top-level default of the same name. An included step takes only its own file's defaults.
-- `next` on an `agent_review` step, `next_dirty` on any other, and a text holding a newline exit 2 at any command.
-
-Whenever more than one saga is started, `{go}` in a `next:` or `hint:` text stands for `saga go --saga <name>`, so the command it gives never refuses, and else for `saga go`. A `next` in a saga file takes `{go}` and `{name}` too, and is otherwise printed as written.
+Whenever more than one saga is started, `{go}` in a `next:` or `hint:` text stands for `saga go --saga <name>`, so the command it gives never refuses, and else for `saga go`.
 
 ### The hint block
 
@@ -178,7 +172,7 @@ A step that keeps failing gets stuck, so an agent never loops on it.
 
 An `agent_review` step may hold `on_dirty = "<saga>"`, resolved as an include is. That saga's steps become the step's fixes, each with a check of its own.
 
-- Each fix must be a `command_succeed`, `file_exists`, `file_updated` or `agent_build` check, and the named saga may hold no `on_dirty` of its own. Each otherwise exits 2 at any command.
+- Each fix must be a `command_succeed` or `agent_build` check, and the named saga may hold no `on_dirty` of its own. Each otherwise exits 2 at any command.
 - A rejected review below the round cap always stops for the agent. When its step has `on_dirty` it stops on the first fix, showing the findings beside that fix's prompt and check.
 - `saga go` then runs that fix's gate, handing an `agent_build` fix to the builder with the findings.
 - When a fix passes, the run reaches the next one and runs its gate, stopping for the agent on the first that does not pass. After the last it goes on to the next review.
@@ -427,7 +421,7 @@ next: fix what failed, then run saga go
 It exits 2 when a saga stopped for the agent, and 0 otherwise.
 
 - It asks a step's [`when`](sagas.md#when) before the step's gate, and goes on past a step it skips.
-- The gates it runs are a `command_succeed`, `file_exists`, `file_updated`, `file_sections` or `agent_build` check, a fix, and an agent review.
+- The gates it runs are a `command_succeed` or `agent_build` check, a fix, and an agent review.
 - It is also how the agent answers its stop: once it has fixed what the stop names, `saga go` runs the stopped gate again.
 - On a rejected review or user step that closes the open findings and starts the next review, or asks the user again. On a fix of a rejected review the findings stay open until the last fix passes, as [Findings](#findings) states.
 
@@ -450,8 +444,7 @@ What it prints:
 - A user gate the reviewer answered reads `(approved for the user)` in place of `(approved)`, with the same words after it.
 - A review approved on its first round reads `(approved)` alone. One in which saga skipped findings reads `(approved, <s> findings skipped, <k> rounds)`, `1 finding skipped` for one, the rounds left out on the first.
 - For a failed check, its last lines, as many as [`shown_lines`](config.md#rules) says, under the `stop:` line, then `(full output in the agent log and the window's sidebar)`.
-- A check's own output reaches the terminal only when the gate rejects it, by a non-zero exit, an `output` mismatch or a timeout. A check that passes stays quiet. Every line is still written to the agent log.
-- A check with `output` keeps its standard output out of the terminal either way.
+- A check's own output reaches the terminal only when the gate rejects it, by a non-zero exit or a timeout. A check that passes stays quiet. Every line is still written to the agent log.
 
 How it runs a gate:
 
@@ -691,12 +684,11 @@ The numbers come from the system as the command ends, so measuring slows nothing
 | `    stop     <what>` | under a stopped step, as the short block words it |
 | `    asks     <kind> <id>` | under a step that waits for the user |
 | `  waiting <n>. <title>` | a step whose question the run [went on past](sagas.md#going-on-past-a-question), until the user answers it |
-| `chapter <k>: <label>` | heads each labeled chapter, `<k>` its chapter number |
+| `chapter <k> / <kind> <color>: <label>` | heads each labeled chapter, `<k>` its chapter number |
 | `    runs <words>` | right after the saga's name, how often it runs in the words of its [`runs`](sagas.md#runs) |
 | `    began <epoch ms>` | right after the `chapter` line, when the chapter's first step became active, kept by the chapter's entry id so an edit elsewhere never moves it |
 | `    needs <m>, <j>` | after a `chapter` line, when its entry writes a nonempty `needs` |
 | `    pauses` | after a `chapter` line and its `needs` line, when the [pause point](#a-pause-point-saga-stop---after-chapter) stands behind that chapter |
-| `milestone <k>: <label>` | comes before each milestone's chapters, `<k>` its number among the saga's milestones |
 
 - An agent step's line ends ` (round <k>)` while it is active past its first round, and ` (<k> rounds)` once passed after more than one. A rejected `user_review` step's does too.
 - A step whose title itself ends like one of these always ends with one, ` (round 1)` or ` (1 rounds)` included, so a reader taking off one suffix keeps the whole title.
@@ -706,7 +698,7 @@ The numbers come from the system as the command ends, so measuring slows nothing
 #### `--marks`
 
 - `saga status [--saga <name>] --marks` prints one line per step of every saga it covers: the saga's name, the step's number and its gate's name, a space between each. It exits as `saga status` does.
-- The gate is `command_succeed`, `file_exists`, `file_updated`, `file_sections`, `agent_review`, `agent_build` or `user_review`.
+- The gate is `command_succeed`, `agent_review`, `agent_build` or `user_review`.
 - With the `builder` feature off, an `agent_build` step prints as the `command_succeed` it then runs as.
 
 #### `--screens`
@@ -728,7 +720,7 @@ When the user's Accept passes a step, saga keeps copies of its pictures:
 #### `--preview`
 
 - `saga status --preview <saga>` prints the steps a start would lay down, before anything starts. Its argument resolves as `saga start` resolves one, and every include is spliced.
-- It prints the listing `--steps` prints for a saga waiting to begin: its `chapter`, `milestone`, `needs` and step lines, every step `locked` and numbered as a start would number it. Then comes each `warning:` line `saga lint` would print for the same file.
+- It prints the listing `--steps` prints for a saga waiting to begin: its `chapter`, `needs` and step lines, every step `locked` and numbered as a start would number it. Then comes each `warning:` line `saga lint` would print for the same file.
 - It needs no started saga, takes no lock, makes no request and writes nothing, and exits 0. A missing or invalid saga file exits 2 with the refusal `saga start` gives for it.
 - `saga status --preview --marks <saga>` prints each step's gate as `saga status --marks` does.
 - `saga status --preview --inputs <saga>` prints the paths `saga status --inputs` would: the saga file, each included chapter in splice order and both config files. It exits 2 with the splice error after listing a missing include.
@@ -928,17 +920,16 @@ Weak checks:
 
 | A check is weak when it is | The warning says |
 | --- | --- |
-| a `file_exists` check, any `path` | `an empty file at <path> passes; check what it must hold, such as grep -q '<text>' <path>` |
-| a `file_sections` check, any `path` and `sections` | `headings alone in <path> pass; review what each section says, such as an agent_review step after it` |
+| a file test: a `run` whose words are exactly `test -f <path>` or `[ -f <path> ]` | `an empty file at <path> passes; check what it must hold, such as grep -q '<text>' <path>` |
 | a freshness test: a `run` whose words are exactly `test <path> -nt <other>` or `[ <path> -nt <other> ]` | `touching <path> passes; check what was written, such as grep -q '<text>' <path> beside the -nt test` |
-| a line count: a `run` that holds `wc -l`, on a check with no `output` or `output = "0"` | `a count of lines passes on files with nothing in them; count what they must hold, such as grep -c '<text>'` |
+| a line count: a `run` that holds `wc -l` | `a count of lines passes on files with nothing in them; count what they must hold, such as grep -c '<text>'` |
 
-- Each warning is one line on standard output, `warning: step <n>: <reason>; <suggestion>`. The reason is saga's, and the suggestion is the warning's entry of `agent.lint` in [prompts.toml](config.md#prompts), shown above as `saga init` writes it. An empty entry leaves the reason alone, and a missing one is named in the suggestion's place. Steps are numbered as `saga status` numbers them. A fix is written `step <n> fix <k>`. They come in step order with a step's fixes right after it, any newline in a path written as a space.
+- Each warning is one line on standard output, `warning: step <n>: <reason>; <suggestion>`. The reason is saga's, and the suggestion is the warning's entry of `agent.lint` in [prompts.toml](config.md#prompts), shown above as `saga init` writes it. An empty entry leaves the reason alone, and a missing one is named in the suggestion's place. Steps are numbered as `saga status` numbers them. A fix is written `step <n> fix <k>`. They come in step order with a step's fixes right after it.
 - When a saga of that name was started from the same file, lint leaves out each step its run has passed, since a passed step can no longer be edited.
 - The `run` of a `command_succeed` or `agent_build` check is read as text split on whitespace into words, each word's surrounding single or double quotes removed and a trailing `;` dropped from the last.
 - An entry that would [go on past a question](sagas.md#going-on-past-a-question) before the commit that follows the question gets `it goes on while step <k> waits for the user, before the commit at step <m>; commit the work before step <k>`. A step whose `run` holds `git status --porcelain` counts as a commit.
 - A `run` that starts with `!` is never weak, since a negated check inverts what an empty file gives.
-- `wc -l` counts when it is followed by the end, whitespace or a character that is not a letter, digit or `-`. It is matched on the text before any word split, so a pipeline, a redirect and a command substitution such as `$(ls out | wc -l)` match alike. Any other `output` than `"0"` refuses what an empty file prints.
+- `wc -l` counts when it is followed by the end, whitespace or a character that is not a letter, digit or `-`. It is matched on the text before any word split, so a pipeline, a redirect and a command substitution such as `$(ls out | wc -l)` match alike.
 - Other forms that count files or test freshness, such as `test "$(ls out | wc -l)" -gt 0` beside other words, are warned on only when they hold `wc -l`. Any other is left to review.
 
 Edits that break a run:
@@ -955,7 +946,7 @@ Edits that break a run:
 #### Opening on one row, for a screenshot
 
 - `saga-window [-C <dir>]... --tab <saga> [--show <row>] [<project>...]` opens on the tab of the started saga `<saga>` in the first project listing it.
-- With `--show` it places `<row>` just below the list's top fade once its first read draws, so it draws at full strength. `<row>` is a step number, `chapter:<k>` or `milestone:<k>`, numbered as `saga status` prints them.
+- With `--show` it places `<row>` just below the list's top fade once its first read draws, so it draws at full strength. `<row>` is a step number or `chapter:<k>`, numbered as `saga status` prints them.
 - The list then stays where it was placed, never gliding to the active step on a refresh, so a screenshot taken after the first draw shows that row.
 - Such a window checks the tab and row through the CLI before it opens, and reopens that tab when it was closed. It neither sends its projects to a window already running nor listens for another's, so it always opens itself on what it was asked to show.
 - A `--tab` naming no started saga exits 2 before the window opens with `no started saga <saga>`, and a `--show` row the saga does not hold with `<saga> holds no <row>`. When saga refuses to read that saga, it exits 2 with saga's own reason. A `--show` without `--tab` or of any other form, and a flag without its value, exit 2 with the usage.
@@ -988,7 +979,7 @@ What the tab reads:
 What it shows:
 
 - Its header reads `PREVIEW / <n> STEPS / <k> WEAK CHECKS / NOTHING STARTED`, `STEP` and `CHECK` when the count is 1. The saga's TOML name is its title, and `PREVIEW` stands where a started saga shows its state, over an empty progress bar.
-- Its steps draw as a waiting saga's do, every one locked and numbered as a start would number them, with its gate, under its chapter and milestone headings.
+- Its steps draw as a waiting saga's do, every one locked and numbered as a start would number them, with its gate, under its chapter heading.
 - Each step a `warning:` line names draws that warning's reason under its title in amber after the warning icon. A `step <n> fix <k>` warning draws under step `<n>`.
 - A saga `saga status --preview` refuses draws the tab with the refusal alone, as a started saga saga refuses to read draws. The tab stays open, so fixing the file brings the steps back.
 - Its status bar reads `preview: nothing is started; edit <path> and this tab rereads`, `<path>` the saga file relative to the project.

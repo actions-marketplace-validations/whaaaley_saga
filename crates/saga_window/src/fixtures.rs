@@ -209,7 +209,6 @@ pub(crate) fn chapter(label: Label, steps: usize) -> ChapterLine {
     mark: None,
     running: false,
     runs: Vec::new(),
-    milestone: None,
   }
 }
 
@@ -218,7 +217,6 @@ pub(crate) fn asked_view(chapters: Vec<ChapterLine>) -> View {
     name: "release".into(),
     runs: None,
     chapters,
-    milestones: Vec::new(),
     kinds: Vec::new(),
     pauses: None,
   });

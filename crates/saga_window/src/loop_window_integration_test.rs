@@ -460,7 +460,7 @@ fn reviewed_once() -> Read {
     MORNING - 18 * MINUTE
   );
   let current = "Decisions: waiting at step 3 of 3\nstop: waits until 2030-12-08 09:05\nprompt: Collect\ncheck: file a\nnext: stop\n";
-  let marks = "Decisions 1 command_succeed\nDecisions 2 agent_review\nDecisions 3 file_exists\n";
+  let marks = "Decisions 1 command_succeed\nDecisions 2 agent_review\nDecisions 3 command_succeed\n";
   let mut reviewed = waiting("decisions", "Decisions", MORNING);
   reviewed.view = parse::view(fixtures::exited(1, &steps), fixtures::exited(1, current), fixtures::exited(1, marks));
   reviewed

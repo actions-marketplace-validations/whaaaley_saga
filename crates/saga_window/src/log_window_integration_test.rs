@@ -24,7 +24,7 @@ fn exited(printed: &str) -> Run {
 
 fn running(name: &str) -> View {
   let steps: String = (4..=80).map(|step| format!("  locked  {step}. Step {step} of it\n")).collect();
-  let printed = format!("{name}\nmilestone 1: First release\nchapter 1: Export\n  passed  1. Write it\n  passed  2. Review it\nchapter 2: Import\n  active  3. Read it back\n{steps}");
+  let printed = format!("{name}\nchapter 1: Export\n  passed  1. Write it\n  passed  2. Review it\nchapter 2: Import\n  active  3. Read it back\n{steps}");
   parse::view(exited(&printed), fixtures::exited(0, fixtures::ON_3), fixtures::unmarked())
 }
 
@@ -151,7 +151,6 @@ fn the_log_says_what_happened_newest_first(cx: &mut TestAppContext) {
     "Findings answered on step 2",
     "Step 2 passed: Review it",
     "Chapter 1 passed: Export",
-    "Milestone 1 passed: First release",
     "Step 3 waits for the user: sign-off: Read it back. Does it match?",
     "Step 3 is stuck: the check failed 7 times",
     "Saga complete",
@@ -162,16 +161,15 @@ fn the_log_says_what_happened_newest_first(cx: &mut TestAppContext) {
     "log 1: Complete CSV export | Saga complete",
     "log 2: Stuck CSV export | Stuck: the check failed 7 times",
     "log 3: Waiting CSV export | Waits for you: Read it back",
-    "log 4: Chapter CSV export | First release",
-    "log 5: Chapter CSV export | Export",
-    "log 6: Step CSV export | Review it",
-    "log 7: Answered CSV export | Fixed what the review found",
-    "log 8: Rejected CSV export | Review found something: src/export.rs:12: The comma is lost",
-    "log 9: Step CSV export | Write it",
+    "log 4: Chapter CSV export | Export",
+    "log 5: Step CSV export | Review it",
+    "log 6: Answered CSV export | Fixed what the review found",
+    "log 7: Rejected CSV export | Review found something: src/export.rs:12: The comma is lost",
+    "log 8: Step CSV export | Write it",
   ];
   let tops = lines.map(|line| drawn(cx, line).top());
   assert!(tops.is_sorted(), "{tops:?}");
-  assert!(!draws(cx, "log-text-10"));
+  assert!(!draws(cx, "log-text-9"));
 }
 
 #[gpui::test]
@@ -179,15 +177,15 @@ fn lines_of_several_sagas_stand_by_time_under_their_hours(cx: &mut TestAppContex
   let csv = read("csv", &[(MORNING, PASSED), (MORNING, "Chapter 1 passed: Export"), (MORNING + HOUR, "Step 2 passed: Review it")]);
   let pdf = Read {
     view: running("PDF"),
-    ..read("pdf", &[(MORNING + 1000, "Step 1 passed: Draw it"), (MORNING + 1000, "Milestone 1 passed: First release")])
+    ..read("pdf", &[(MORNING + 1000, "Step 1 passed: Draw it"), (MORNING + 1000, "Chapter 1 passed: Export")])
   };
   let (_, cx) = window_of(vec![csv, pdf], cx);
 
   let rows = [
     "hour 0: 0 chapters, 1 step",
     "log 1: Step CSV export | Review it",
-    "hour 2: 1 chapter, 2 steps",
-    "log 3: Chapter PDF | First release",
+    "hour 2: 2 chapters, 2 steps",
+    "log 3: Chapter PDF | Export",
     "log 4: Step PDF | Draw it",
     "log 5: Chapter CSV export | Export",
     "log 6: Step CSV export | Write it",
@@ -200,13 +198,7 @@ fn lines_of_several_sagas_stand_by_time_under_their_hours(cx: &mut TestAppContex
 #[gpui::test]
 fn the_top_counts_what_passed_today(cx: &mut TestAppContext) {
   let at = now();
-  let events = [
-    (MORNING, PASSED),
-    (at, "Step 2 passed: Review it"),
-    (at, "Step 3 passed: Read it back"),
-    (at, "Chapter 2 passed: Import"),
-    (at, "Milestone 1 passed: First release"),
-  ];
+  let events = [(MORNING, PASSED), (at, "Step 2 passed: Review it"), (at, "Step 3 passed: Read it back"), (at, "Chapter 2 passed: Import")];
   let (_, cx) = window_of(vec![read("csv", &events)], cx);
 
   assert!(draws(cx, "today: 1 chapter, 2 steps done"));
@@ -271,16 +263,14 @@ fn a_click_on_a_line_shows_its_step_on_its_tab(cx: &mut TestAppContext) {
   let events = [
     (MORNING, "Step 60 passed: Step 60 of it"),
     (MORNING, "Chapter 1 passed: Export"),
-    (MORNING, "Milestone 1 passed: First release"),
     (MORNING, "Chapter 2 passed: Import"),
     (MORNING, "Saga complete"),
   ];
   let (window, cx) = window_of(vec![read("pdf", &[]), read("csv", &events)], cx);
 
   for (line, step, away) in [
-    ("log 5: Step CSV export | Step 60 of it", 60, 3),
-    ("log 4: Chapter CSV export | Export", 2, 60),
-    ("log 3: Chapter CSV export | First release", 80, 3),
+    ("log 4: Step CSV export | Step 60 of it", 60, 3),
+    ("log 3: Chapter CSV export | Export", 2, 60),
     ("log 2: Chapter CSV export | Import", 80, 3),
     ("log 1: Complete CSV export | Saga complete", 80, 3),
   ] {

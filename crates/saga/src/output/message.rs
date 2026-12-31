@@ -1,4 +1,4 @@
-use crate::output::wording::{self, Fact, Sent, Wording};
+use crate::output::wording::{self, Fact, Sent};
 use lib::local_time::Moment;
 use saga_format::stream::Press;
 
@@ -18,14 +18,14 @@ pub(crate) enum Guide {
 }
 
 impl Guide {
-  /// The words for this stop. A step's own `next` replaces the one of the stop.
-  pub(crate) fn of(said: wording::Said, facts: &[Fact], own: Option<&Wording>) -> Guide {
+  /// The words for this stop.
+  pub(crate) fn of(said: wording::Said, facts: &[Fact]) -> Guide {
     let told = || -> anyhow::Result<Guide> {
       let prompts = wording::load()?;
       Ok(Guide::Told {
         hint: prompts.hint(said)?.filled(facts),
         rule: prompts.rule()?.filled(facts),
-        next: own.cloned().map_or_else(|| prompts.next(said), Ok)?.filled(facts),
+        next: prompts.next(said)?.filled(facts),
       })
     };
     told().unwrap_or_else(|missing| Guide::Missing(missing.to_string()))
@@ -189,10 +189,14 @@ fn block(shown: &Block) -> Vec<String> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::format::saga::Texts;
+  use crate::output::wording::Wording;
+
+  fn worded(text: &str) -> Wording {
+    toml::Value::from(text).try_into().unwrap()
+  }
 
   fn told(hint: &str, rule: &str, next: &str) -> Guide {
-    let sent = |text: &str| toml::from_str::<Texts>(&format!("next = {text:?}")).unwrap().next.unwrap().filled(&[]);
+    let sent = |text: &str| worded(text).filled(&[]);
     Guide::Told {
       hint: sent(hint),
       rule: sent(rule),

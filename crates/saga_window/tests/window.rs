@@ -75,7 +75,18 @@ fn saga_window_runs_the_window_beside_it_and_exits_as_it_does() {
   let ended = runtime.saga(&["window", "Cargo.toml"]);
 
   assert_eq!(ended.code, Some(2));
-  assert!(ended.stderr.contains("usage: saga-window [--all | -a] [-C <dir>]... [--tab <saga> [--show <step|chapter:k|milestone:k>]] [<project>...]"));
+  assert!(ended.stderr.contains("usage: saga-window [--all | -a] [-C <dir>]... [--tab <saga> [--show <step|chapter:k>]] [<project>...]"));
+}
+
+#[test]
+fn a_milestone_to_show_is_refused_with_the_usage() {
+  let runtime = Runtime::new("milestone");
+
+  let ended = runtime.window(&["--tab", "bogus", "--show", "milestone:1"]);
+
+  assert_eq!(ended.code, Some(2));
+  assert!(ended.stderr.contains("usage: saga-window"), "{}", ended.stderr);
+  assert!(!ended.stderr.contains("no started saga"), "{}", ended.stderr);
 }
 
 #[test]

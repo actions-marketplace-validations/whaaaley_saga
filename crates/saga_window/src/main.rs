@@ -1826,7 +1826,6 @@ impl SagaWindow {
       name: shown.status.name.clone(),
       runs: None,
       chapters: top,
-      milestones: Vec::new(),
       kinds: Vec::new(),
       pauses: None,
     };

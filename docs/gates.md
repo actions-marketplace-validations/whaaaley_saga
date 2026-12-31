@@ -15,23 +15,21 @@ prompt = "Review the change"
 check = { gate = "agent_review" }
 ```
 
-## The seven gates
+## The four gates
 
 ```toml
 check = { gate = "command_succeed", run = "cargo fmt --check" }                       # format
 check = { gate = "command_succeed", run = "scripts/check test" }                      # tests pass
 check = { gate = "command_succeed", run = "! scripts/check test" }                    # tests fail first
-check = { gate = "command_succeed", run = "grep -c TODO src/main.rs; test $? -le 1", output = "0" }  # a count is zero
-check = { gate = "file_exists", path = ".saga/probe.md" }                             # a file is there
-check = { gate = "file_updated", path = ".saga/decisions.md" }                        # a file was written this step
-check = { gate = "file_sections", path = "README.md", sections = ["## Install", "## Usage"] }  # a file holds each heading
+check = { gate = "command_succeed", run = "! grep -q TODO src/main.rs" }              # nothing is left
+check = { gate = "command_succeed", run = "grep -qx '## Install' README.md" }         # a file holds a heading
 check = { gate = "agent_review" }                                                     # the reviewer approves
 check = { gate = "agent_review", answers = ["Correctness", "Security"] }              # and answers each point
 check = { gate = "agent_build", run = "scripts/check lint && scripts/check test" }    # the builder writes, the check decides
 check = { gate = "user_review" }                                                      # the user signs off
 ```
 
-[Sagas](sagas.md#what-a-check-holds) states what each check may hold.
+[Sagas](sagas.md#what-a-check-holds) states what each check may hold, and the command for a file that is there, new or in another folder.
 
 ## Who opens a gate
 
@@ -56,7 +54,7 @@ All gates share one lock interface, read from one gate router in `crates/saga/sr
 
 ## Command gates
 
-A command gate is a `command_succeed`, `file_exists`, `file_updated` or `file_sections` step.
+A command gate is a `command_succeed` step.
 
 - A run, as [`saga go`](commands.md#saga-go) states, runs the check itself, under the gate's lock for the whole run.
 - The check runs as its own process group, bounded by [`check_limit`](config.md#rules). A timed-out check rejects with `check timed out` rather than counting as a failing exit.
@@ -123,7 +121,7 @@ When no reviewer can be named, a run reaching the step stops before issuing any 
 | no config file sets `hooks.read`, or it holds only whitespace | `no read hook set: run saga init or add saga.hooks.read to <path>` |
 | a config file cannot be read for any other reason, or is not valid TOML | `cannot read <path>: <reason>` |
 | it holds a `saga` that is not a table | `cannot read <path>: <reason>` |
-| `saga` holds a key other than `hooks`, `rules`, `round_cap`, `remind_after`, `features`, `kinds` and `approve_for_me`. `agents`, `agent_review`, `agent_build` and `issues` directly in it are refused too | the same, named as `saga.<key> is not a saga setting` |
+| `saga` holds a key other than `hooks`, `rules`, `round_cap`, `remind_after`, `features` and `approve_for_me`. `agents`, `agent_review`, `agent_build` and `issues` directly in it are refused too | the same, named as `saga.<key> is not a saga setting` |
 | `hooks.read` is not a string, a list included | the same, named as `saga.hooks.read is not a command` |
 
 ### One reviewer
@@ -156,7 +154,7 @@ Each mistake exits 2 at any command reading the saga config.
 
 ### The brief
 
-The reviewer reads its brief on standard input. It is `reviewer.brief` of [`prompts.toml`](config.md#prompts), or the step's own `reviewer_brief`, with saga's facts in its places. Saga adds no word to it.
+The reviewer reads its brief on standard input. It is `reviewer.brief` of [`prompts.toml`](config.md#prompts), with saga's facts in its places. Saga adds no word to it.
 
 A reply can be read only with the unlock id, so a brief without `{id}` starts no reviewer. Everything else, where to look, how to judge and what an answer looks like, is the text's, and yours to change.
 When the review rejects, saga gives the findings to the working agent, so the brief says nothing to that agent.
@@ -356,7 +354,7 @@ run: ended 1798066789411 check passed
 What goes in it:
 
 - Every builder and reviewer run saga starts, a follow-up included, writes its standard output and standard error as they arrive.
-- So does every check a `command_succeed` or `agent_build` step runs. A `file_exists`, `file_updated` or `file_sections` check runs no command and writes nothing to it, its `passed step <n>` line in the terminal its only record.
+- So does every check a `command_succeed` or `agent_build` step runs.
 - The unlock id saga hands a reviewer is written as `<id>` in every place it appears, so the log never shows a key.
 - Once a builder or reviewer exits, saga waits at most `OUTPUT_GRACE` for its output to reach the log before the run reads as ended. A descendant that left the run's process group and keeps its output open never holds the command, and nothing it prints later reaches the log.
 - A log saga cannot create or write adds one line to stderr starting `warning: ` and changes nothing else, the run and its outcome going on as without it.
@@ -485,7 +483,6 @@ The window's sidebar draws the agent log, one round after another. [Run log](win
 - Its further lines, the agent's prose, saga's lines and a check's printed lines are never colored so, and no line of the agent's text is read as code.
 - A round whose `run: started` line names `check` has a head row reading `CHECK` in place of `ROUND <n>`, each round by its own kind, so a reviewer round before a check keeps `ROUND <n>`.
 - A check's command band holds its command alone. The lines it printed come after, in muted text on the sidebar's own background at its edge padding, then its `Result / <outcome>` bar, green when passed and red otherwise, with its duration at the bar's right.
-- A check with `output` keeps its standard output out of the terminal, while the log and the sidebar carry it.
 
 ### The result bar
 

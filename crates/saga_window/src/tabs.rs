@@ -10,7 +10,7 @@ use crate::{loops, parse, sign_off, socket, version, watch};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub(crate) const USAGE: &str = "usage: saga-window [--all | -a] [-C <dir>]... [--tab <saga> [--show <step|chapter:k|milestone:k>]] [<project>...] | saga-window --preview <saga> | saga-window --version";
+pub(crate) const USAGE: &str = "usage: saga-window [--all | -a] [-C <dir>]... [--tab <saga> [--show <step|chapter:k>]] [<project>...] | saga-window --preview <saga> | saga-window --version";
 
 pub(crate) fn projects(args: &[String]) -> Result<Vec<PathBuf>, String> {
   if args.is_empty() {
@@ -31,7 +31,6 @@ pub(crate) fn projects(args: &[String]) -> Result<Vec<PathBuf>, String> {
 pub(crate) enum Row {
   Step(usize),
   Chapter(usize),
-  Milestone(usize),
 }
 
 impl Row {
@@ -39,7 +38,6 @@ impl Row {
     match self {
       Row::Step(number) => number.to_string(),
       Row::Chapter(number) => format!("chapter:{}", number),
-      Row::Milestone(number) => format!("milestone:{}", number),
     }
   }
 }
@@ -59,7 +57,6 @@ fn row(written: &str) -> Option<Row> {
   let number = |text: &str| text.parse::<usize>().ok().filter(|&number| number > 0);
   match written.split_once(':') {
     Some(("chapter", text)) => number(text).map(Row::Chapter),
-    Some(("milestone", text)) => number(text).map(Row::Milestone),
     Some(_) => None,
     None => number(written).map(Row::Step),
   }
@@ -1238,23 +1235,22 @@ mod tests {
 
   #[test]
   fn tab_and_show_name_the_saga_and_the_row_in_any_order_with_the_projects() {
-    let launch = launch(&words("--show milestone:11 src --tab window-backbone")).unwrap();
+    let launch = launch(&words("--show chapter:11 src --tab window-backbone")).unwrap();
 
     let tab = Some(String::from("window-backbone"));
 
-    assert_eq!((launch.projects, launch.tab, launch.show), (vec![PathBuf::from("src")], tab, Some(Row::Milestone(11))));
+    assert_eq!((launch.projects, launch.tab, launch.show), (vec![PathBuf::from("src")], tab, Some(Row::Chapter(11))));
   }
 
   #[test]
-  fn show_takes_a_step_number_a_chapter_or_a_milestone() {
+  fn show_takes_a_step_number_or_a_chapter() {
     assert_eq!(launch(&words("--tab w --show 698")).unwrap().show, Some(Row::Step(698)));
     assert_eq!(launch(&words("--tab w --show chapter:103")).unwrap().show, Some(Row::Chapter(103)));
-    assert_eq!(launch(&words("--tab w --show milestone:1")).unwrap().show, Some(Row::Milestone(1)));
   }
 
   #[test]
   fn a_show_row_of_any_other_form_is_refused_with_the_usage() {
-    for row in ["0", "chapter:", "milestone:x", "row:3", "-1"] {
+    for row in ["0", "chapter:", "chapter:x", "milestone:1", "row:3", "-1"] {
       let refused = launch(&words(&format!("--tab w --show {}", row))).unwrap_err();
 
       assert!(refused.contains(USAGE), "{}", row);
@@ -1263,7 +1259,7 @@ mod tests {
 
   #[test]
   fn a_shown_row_is_written_back_as_show_takes_it() {
-    for written in ["698", "chapter:103", "milestone:11"] {
+    for written in ["698", "chapter:103"] {
       let show = launch(&words(&format!("--tab w --show {}", written))).unwrap().show.unwrap();
 
       assert_eq!(show.written(), written);
@@ -1320,11 +1316,11 @@ mod tests {
     assert_eq!(launched_tab(&projects, "gone"), Err(String::from("no started saga gone")));
   }
 
-  const SHOWN_STATUS: &str = "Window\nmilestone 2: Release\nchapter 3: Export\n  passed  1. Write it\n  active  2. Ship it\n";
+  const SHOWN_STATUS: &str = "Window\nchapter 3: Export\n  passed  1. Write it\n  active  2. Ship it\n";
 
   #[test]
   fn a_row_the_saga_holds_is_accepted_before_the_window_opens() {
-    for row in [Row::Step(2), Row::Chapter(3), Row::Milestone(2)] {
+    for row in [Row::Step(2), Row::Chapter(3)] {
       assert_eq!(listed_row(SHOWN_STATUS, row), Ok(()), "{:?}", row);
     }
   }

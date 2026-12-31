@@ -341,7 +341,7 @@ rule: never loosen a check, and leave saga accept and saga reject to the user
 Prints the listing a start would lay down, every step `locked`, then `saga lint`'s warnings. `--marks` prints each step's gate, and `--inputs` the files read. Exit 0, or 2 on a bad file.
 
 ```text
-chapter 1: Search
+chapter 1 / feature green: Search
   locked  1. Write the contract for saga search
 ```
 
@@ -482,11 +482,11 @@ work user run 1
 
 #### `saga status --steps [--saga <name>]`
 
-Every step as passed, active, locked or [skipped](commands.md#skipped-steps), under its `chapter <k>:` line, with findings by round under a reviewed step. It exits as the blocks do.
+Every step as passed, active, locked or [skipped](commands.md#skipped-steps), under its chapter's line, with findings by round under a reviewed step. It exits as the blocks do.
 
 ```text
 Search
-chapter 1: Search
+chapter 1 / feature green: Search
     began 1797539398990
   passed  1. Write the contract for saga search (2 rounds)
     round 1 / codex (gpt-6)

@@ -18,7 +18,6 @@ use std::sync::Arc;
 
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum ListRow {
-  Milestone(Header),
   Header(Header),
   Step(ChapterLine),
   Buttons(usize),
@@ -42,13 +41,13 @@ pub(crate) struct PastRun {
 impl ListRow {
   /// Whether rows of its own come under it.
   pub(crate) fn heads(&self) -> bool {
-    matches!(self, ListRow::Step(_) | ListRow::Header(_) | ListRow::Milestone(_) | ListRow::Runs | ListRow::Run(_))
+    matches!(self, ListRow::Step(_) | ListRow::Header(_) | ListRow::Runs | ListRow::Run(_))
   }
 
   fn same_head(&self, other: &ListRow) -> bool {
     match (self, other) {
       (ListRow::Step(one), ListRow::Step(two)) => one.number == two.number,
-      (ListRow::Header(one), ListRow::Header(two)) | (ListRow::Milestone(one), ListRow::Milestone(two)) => one.number == two.number,
+      (ListRow::Header(one), ListRow::Header(two)) => one.number == two.number,
       (ListRow::Run(one), ListRow::Run(two)) => one.run.first == two.run.first,
       (ListRow::Runs, ListRow::Runs) => true,
       _ => false,
@@ -233,7 +232,6 @@ impl LazyList {
         name: status.name.clone(),
         runs: None,
         chapters: chapters.to_vec(),
-        milestones: Vec::new(),
         kinds: status.kinds.clone(),
         pauses: None,
       };
@@ -247,7 +245,7 @@ impl LazyList {
       if open {
         let shown = |steps: &&[ChapterLine]| (run.first..=run.last).contains(&steps[0].number) && (run.outcome != Outcome::Skipped || !loops::waits(status, steps));
         let steps = loops::rounds(status).into_iter().filter(shown).collect::<Vec<_>>().concat();
-        rows.extend(part(&steps).into_iter().filter(|row| !matches!(row, ListRow::Header(_) | ListRow::Milestone(_))));
+        rows.extend(part(&steps).into_iter().filter(|row| !matches!(row, ListRow::Header(_))));
       }
     }
     rows.extend(past.is_empty().then_some(ListRow::NoRuns));
@@ -338,26 +336,9 @@ fn needs_of(chapters: &[ChapterLine], needs: &[String]) -> Vec<Need> {
     .collect()
 }
 
-pub(crate) fn milestone_done(from: &[ChapterLine]) -> bool {
-  let end = from.iter().skip(1).position(|line| line.milestone.is_some()).map_or(from.len(), |at| at + 1);
-  from[..end].iter().all(|line| line.label.past())
-}
-
 pub(crate) fn list_rows(chapters: &[ChapterLine], asking: Option<usize>) -> Vec<ListRow> {
   let mut rows = Vec::new();
-  for (index, chapter) in chapters.iter().enumerate() {
-    if let Some((number, label)) = &chapter.milestone {
-      let state = if milestone_done(&chapters[index..]) { Label::Passed } else { Label::Locked };
-      let heading = Header {
-        number: *number,
-        label: label.clone(),
-        state,
-        began: chapter.began,
-        kind: None,
-        needs: Vec::new(),
-      };
-      rows.push(ListRow::Milestone(heading));
-    }
+  for chapter in chapters {
     if let Some((number, label, state)) = &chapter.group {
       let header = Header {
         number: *number,
@@ -467,13 +448,12 @@ pub(crate) fn placing(target: usize, measured: Option<(f32, f32)>, view: f32) ->
 pub(crate) fn shown_item(rows: &[ListRow], row: Row) -> Result<usize, String> {
   let found = rows.iter().position(|item| match (item, row) {
     (ListRow::Step(line), Row::Step(number)) => line.number == number,
-    (ListRow::Header(header), Row::Chapter(number)) | (ListRow::Milestone(header), Row::Milestone(number)) => header.number == number,
+    (ListRow::Header(header), Row::Chapter(number)) => header.number == number,
     _ => false,
   });
   let kind = match row {
     Row::Step(number) => format!("step {}", number),
     Row::Chapter(number) => format!("chapter {}", number),
-    Row::Milestone(number) => format!("milestone {}", number),
   };
   found.ok_or_else(|| format!("holds no {}", kind))
 }
@@ -682,13 +662,11 @@ pub(crate) mod tests {
       mark: None,
       running: false,
       runs: Vec::new(),
-      milestone: None,
     }
   }
 
   fn shown_list() -> Vec<ListRow> {
     let mut first = chapter(1, Label::Passed, 1);
-    first.milestone = Some((2, String::from("Release")));
     first.group = Some((3, String::from("Export"), Label::Passed));
     let second = chapter(2, Label::Active, 0);
     list_rows(&[first, second], None)
@@ -698,21 +676,14 @@ pub(crate) mod tests {
   fn show_finds_a_step_s_own_row_by_its_number() {
     let rows = shown_list();
 
-    assert_eq!(shown_item(&rows, Row::Step(2)), Ok(4));
+    assert_eq!(shown_item(&rows, Row::Step(2)), Ok(3));
   }
 
   #[test]
   fn show_finds_a_chapter_s_header_by_its_number() {
     let rows = shown_list();
 
-    assert_eq!(shown_item(&rows, Row::Chapter(3)), Ok(1));
-  }
-
-  #[test]
-  fn show_finds_a_milestone_s_header_by_its_number() {
-    let rows = shown_list();
-
-    assert_eq!(shown_item(&rows, Row::Milestone(2)), Ok(0));
+    assert_eq!(shown_item(&rows, Row::Chapter(3)), Ok(0));
   }
 
   #[test]
@@ -721,7 +692,6 @@ pub(crate) mod tests {
 
     assert_eq!(shown_item(&rows, Row::Step(9)), Err(String::from("holds no step 9")));
     assert_eq!(shown_item(&rows, Row::Chapter(4)), Err(String::from("holds no chapter 4")));
-    assert_eq!(shown_item(&rows, Row::Milestone(1)), Err(String::from("holds no milestone 1")));
   }
 
   #[test]
@@ -755,80 +725,11 @@ pub(crate) mod tests {
     assert_eq!(rows, expected);
   }
 
-  #[test]
-  fn a_milestone_heads_its_first_chapter_above_the_chapter_s_own_header() {
-    let mut first = grouped(1, "Build", Label::Active, &[]);
-    first.milestone = Some((1, String::from("Release")));
-
-    let rows = list_rows(std::slice::from_ref(&first), None);
-
-    let milestone = Header {
-      number: 1,
-      label: String::from("Release"),
-      state: Label::Locked,
-      began: None,
-      kind: None,
-      needs: Vec::new(),
-    };
-
-    assert_eq!(rows[..2], [ListRow::Milestone(milestone), header(&first)]);
-  }
-
-  #[test]
-  fn a_milestone_header_takes_its_first_chapters_start_time_once_it_began() {
-    let mut first = grouped(1, "Build", Label::Active, &[]);
-    first.milestone = Some((1, String::from("Release")));
-    first.began = Some(5);
-
-    let rows = list_rows(std::slice::from_ref(&first), None);
-
-    let milestone = Header {
-      number: 1,
-      label: String::from("Release"),
-      state: Label::Locked,
-      began: Some(5),
-      kind: None,
-      needs: Vec::new(),
-    };
-    assert_eq!(rows[0], ListRow::Milestone(milestone));
-  }
-
-  #[test]
-  fn a_milestone_is_done_once_every_step_up_to_the_next_milestone_passed() {
-    let mut first = chapter(1, Label::Passed, 0);
-    first.milestone = Some((1, String::from("Release")));
-    let second = chapter(2, Label::Passed, 0);
-    let mut next = chapter(3, Label::Locked, 0);
-    next.milestone = Some((2, String::from("Next")));
-
-    assert!(milestone_done(&[first, second, next]));
-  }
-
-  #[test]
-  fn a_milestone_with_a_step_not_yet_passed_is_not_done() {
-    let mut first = chapter(1, Label::Passed, 0);
-    first.milestone = Some((1, String::from("Release")));
-
-    assert!(!milestone_done(&[first, chapter(2, Label::Active, 0)]));
-  }
-
   fn grouped(number: usize, label: &str, state: Label, needs: &[&str]) -> ChapterLine {
     let mut line = chapter(number * 10, state.clone(), 0);
     line.group = Some((number, String::from(label), state));
     line.needs = needs.iter().map(|need| String::from(*need)).collect();
     line
-  }
-
-  fn header(line: &ChapterLine) -> ListRow {
-    let Some((number, label, state)) = line.group.clone() else { panic!("ungrouped fixture") };
-    ListRow::Header(Header {
-      number,
-      label,
-      state,
-      began: None,
-      kind: None,
-      needs: Vec::new(),
-    })
   }
 
   fn needs_at(rows: &[ListRow], number: usize) -> (usize, Vec<Need>) {
@@ -1181,7 +1082,6 @@ pub(crate) mod tests {
       name: String::from("Release"),
       runs: None,
       chapters: (1..=200).map(|number| chapter(number, Label::Locked, 0)).collect(),
-      milestones: Vec::new(),
       kinds: Vec::new(),
       pauses: None,
     });
@@ -1210,7 +1110,6 @@ pub(crate) mod tests {
         name: String::from("Release"),
         runs: None,
         chapters: vec![line],
-        milestones: Vec::new(),
         kinds: Vec::new(),
         pauses: None,
       })
@@ -1316,7 +1215,6 @@ pub(crate) mod tests {
         name: String::from(name),
         runs: None,
         chapters: skipping(),
-        milestones: Vec::new(),
         kinds: Vec::new(),
         pauses: None,
       })

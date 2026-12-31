@@ -373,7 +373,7 @@ const LOGGED: [(&str, u64, &str); 12] = [
     "Step 3 passed: Write failing tests for the night rate, one for each hour where the price changes, so that nobody has to guess it again.",
   ),
   ("CSV export", 3_400, "Saga complete"),
-  ("CSV export", 3_400, "Milestone 1 passed: The first release"),
+  ("CSV export", 3_400, "Chapter 1 passed: The first release"),
   ("CSV export", 3_400, "Step 9 passed: Commit the work"),
   ("Billing", 2_000, "Step 5 is stuck: the check failed 7 times"),
   ("Tolls", 1_200, "Step 2 passed: Read the plan"),
@@ -820,7 +820,7 @@ fn headings() -> Vec<State> {
   let shown = |name, status| {
     let saga = samples::saga(1, status, "");
     state(name, COLUMN, None, move |_, cx| {
-      let rows: Vec<ListRow> = listed(&saga, None).into_iter().filter(|row| matches!(row, ListRow::Milestone(_) | ListRow::Header(_))).collect();
+      let rows: Vec<ListRow> = listed(&saga, None).into_iter().filter(|row| matches!(row, ListRow::Header(_))).collect();
       column_of(&rows, &drawn(&rows, columns_in(COLUMN, &saga, cx)))
     })
   };
@@ -832,7 +832,7 @@ fn headings() -> Vec<State> {
     div().p(px(EDGE)).flex().flex_col().gap_3().children(rows).into_any_element()
   });
   vec![
-    shown("Milestones and chapters: passed, active, locked", samples::RUNNING),
+    shown("Chapters: passed, active, locked", samples::RUNNING),
     shown("Needs still open, one waiting on you", samples::NEEDS_OPEN),
     shown("Needs met", samples::NEEDS_MET),
     kinds,
@@ -1606,11 +1606,10 @@ pub(crate) const COLORS: [(&str, u32, &str); 20] = [
   ("SCRIM", style::SCRIM, "the dark behind a dialog, half clear"),
 ];
 
-pub(crate) const MIXES: [(&str, u32, &str, u32, &str); 8] = [
+pub(crate) const MIXES: [(&str, u32, &str, u32, &str); 7] = [
   ("HOVERED", style::HOVERED, "LINE", 30, "a tab under the pointer"),
   ("BAND", style::BAND, "LINE", 50, "the active step's row, commands and results in the run log"),
   ("SURFACE", style::SURFACE, "LINE", 65, "the shown tab, pills and toasts"),
-  ("RULE", style::RULE, "MUTED", 45, "an unpassed milestone's tick"),
   ("FAINT", style::FAINT, "MUTED", 70, "token counts"),
   ("DING", style::DING, "BLUE", 40, "a step or tab that just changed, the active segment at its dimmest"),
   ("WAITING", style::WAITING, "AMBER", 40, "a waiting tab at its brightest"),

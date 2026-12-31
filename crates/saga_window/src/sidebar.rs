@@ -272,28 +272,12 @@ mod tests {
     assert_eq!(key_route(open(false, false, true), false), KeyRoute::Nothing);
   }
 
-  const FILES: &str = "Saga\nchapter 1: First\n  passed  1. Write it\n  passed  2. Touch it\n  passed  3. Update it\n  passed  4. Head it\n  active  5. Commit\n";
-  const FILE_MARKS: &str = "Saga 1 command_succeed\nSaga 2 file_exists\nSaga 3 file_updated\nSaga 4 file_sections\nSaga 5 command_succeed\n";
-
   #[test]
-  fn a_file_check_keeps_no_run_so_a_click_passes_it_by() {
-    let lines = chapters(FILES, FILE_MARKS);
-
-    let ran: Vec<usize> = lines.iter().filter(|line| crate::components::chapter_row::ran(line)).map(|line| line.number).collect();
-
-    assert_eq!(ran, vec![1, 5]);
-  }
-
-  #[test]
-  fn the_step_keys_walk_past_every_file_check() {
-    assert_eq!(walked_steps(&chapters(FILES, FILE_MARKS), Some(5)), vec![1]);
-  }
-
-  #[test]
-  fn a_click_on_a_file_check_keeps_the_selection() {
-    let lines = chapters(FILES, FILE_MARKS);
+  fn a_click_on_a_step_that_was_skipped_keeps_the_selection() {
+    let steps = "Saga\nchapter 1: First\n  passed  1. Write it\n  skipped 2. Time it\n  active  3. Commit\n";
+    let lines = chapters(steps, "Saga 1 command_succeed\nSaga 2 command_succeed\nSaga 3 command_succeed\n");
     let touched = crate::components::chapter_row::ran(&lines[1]);
 
-    assert_eq!(selection_after_click(Some(1), 2, Some(5), touched), Some(1));
+    assert_eq!(selection_after_click(Some(1), 2, Some(3), touched), Some(1));
   }
 }

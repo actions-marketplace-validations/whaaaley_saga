@@ -87,10 +87,10 @@ regex = 'serde_json::from_str'
 hits = ["serde_json::from_str(&text)\n"]
 misses = ["toml::from_str(&text)\n"]
 
-[patterns.checks-an-observer-can-see-in-a-named-fo]
-regex = '(?s)pub\(crate\) enum Check \{\s*Command \{ run: String, output: Option<String>, cwd: Option<String> \},\s*Exists \{ path: String, cwd: Option<String> \},\s*Updated \{ path: String, cwd: Option<String> \},\s*Sections \{ path: String, sections: Vec<String>, cwd: Option<String> \},\s*Build \{ run: String, output: Option<String>, cwd: Option<String> \},\s*Verdict \{ answers: Vec<String> \},\s*\}'
-hits = ["pub(crate) enum Check {\n  Command { run: String, output: Option<String>, cwd: Option<String> },\n  Exists { path: String, cwd: Option<String> },\n  Updated { path: String, cwd: Option<String> },\n  Sections { path: String, sections: Vec<String>, cwd: Option<String> },\n  Build { run: String, output: Option<String>, cwd: Option<String> },\n  Verdict { answers: Vec<String> },\n}\n"]
-misses = ["pub(crate) enum Check {\n  Command { run: String, output: Option<String>, cwd: Option<String> },\n  Exists { path: String, cwd: Option<String> },\n  Updated { path: String, cwd: Option<String> },\n  Sections { path: String, sections: Vec<String>, cwd: Option<String> },\n  Build { run: String, output: Option<String>, cwd: Option<String> },\n}\n"]
+[patterns.checks-an-observer-can-see]
+regex = '(?s)pub\(crate\) enum Check \{\s*Command \{ run: String \},\s*Build \{ run: String \},\s*Verdict \{ answers: Vec<String> \},\s*\}'
+hits = ["pub(crate) enum Check {\n  Command { run: String },\n  Build { run: String },\n  Verdict { answers: Vec<String> },\n}\n"]
+misses = ["pub(crate) enum Check {\n  Command { run: String },\n  Exists { path: String },\n  Build { run: String },\n  Verdict { answers: Vec<String> },\n}\n"]
 
 [patterns.a-check-gate-settles-its-attempt-through]
 regex = 'Event::Checked \{ answer, cap \}'
@@ -496,17 +496,6 @@ Decided on 2026-12-23.
 """
 
 [[rule]]
-title = "Guidance written in the saga"
-paths = ["docs/commands.md"]
-claims = [
-  { op = "contains", value = "and `next_dirty` replaces it on a rejected review" },
-]
-why = """
-A step or its saga file may carry next texts replacing saga's own next: line, so a saga carries its own method; no pin covers them, since guidance says how to work a step, not what passing it means.
-Decided on 2026-12-03.
-"""
-
-[[rule]]
 title = "Entries declare what they need"
 paths = ["docs/sagas.md"]
 claims = [
@@ -526,17 +515,6 @@ claims = [
 why = """
 Saga and chapter files declare the format version they are written for, and list and the window skip a saga whose file declares none or another, so no old saga stops the rest.
 Decided on 2026-12-04.
-"""
-
-[[rule]]
-title = "A milestone is a collection of chapters"
-paths = ["docs/sagas.md"]
-claims = [
-  { op = "contains", value = "An entry holding only `milestone = \"<label>\"`" },
-]
-why = """
-A saga file declares a milestone with an entry holding only its label, placed in the step list, and the window marks it in the progress bar and heads its chapters in the list.
-Decided on 2026-12-06.
 """
 
 [[rule]]
@@ -574,37 +552,23 @@ Decided on 2026-12-11, and moved from saga show on 2026-12-21.
 """
 
 [[rule]]
-title = "Checks an observer can see, in a named folder"
+title = "Checks an observer can see"
 paths = ["crates/saga/src/format/saga.rs"]
 claims = [
-  { op = "matches", pattern = "checks-an-observer-can-see-in-a-named-fo" },
+  { op = "matches", pattern = "checks-an-observer-can-see" },
 ]
 why = """
-A check is a command's exit status, a file's presence, a fresh write or its listed headings, or a reviewer's recorded verdict, never the working agent's own judgment, since an agent judging its own step passes itself.
+A check is a command's exit status, or a reviewer's or the user's recorded verdict, never the working agent's own judgment, since an agent judging its own step passes itself.
 The check kinds are this closed set, so a new kind is a decision of its own.
-A command or file check may name the folder it runs in, so a chapter checks another repository's files; the check line names that folder, so an observer sees where it ran.
-It rejects a cd inside run, which leaves file checks no way to reach another repository.
-Decided on 2026-12-11.
+A command looks at files, at another folder and at what is printed, so those need no gate and no key of their own.
+Decided on 2026-12-31.
 """
 
 [[rule.rejected]]
-option = "Checks an observer can see"
+option = "Gates for files, and a folder and an output named on a check"
 why = """
-A check is a command's exit status, a file's presence, a fresh write or its listed headings, or a reviewer's recorded verdict, never the working agent's own judgment, since an agent judging its own step passes itself.
-The check kinds are this closed set, so a new kind is a decision of its own.
-Decided on 2026-12-02.
-"""
-
-[[rule]]
-title = "A sections gate for documents"
-paths = ["crates/saga/src/gates/router.rs"]
-claims = [
-  { op = "contains", value = "Check::Sections { .. } => \"file_sections\"" },
-]
-why = """
-file_sections is a seventh gate, a command gate saga runs itself, opening once a file holds a whole line reading each listed heading, so a doc step proves its required sections exist without a grep written as shell.
-It rejects matching a heading anywhere in a line, which a sentence mentioning it would pass, and judging what each section says, which an agent_review step after it does.
-Decided on 2026-12-11.
+A file's presence, a fresh write or its listed headings were gates, and a check could name its folder and the output it wanted.
+The user approved taking them out on 2026-12-31, since one line of shell says each.
 """
 
 [[rule]]
@@ -691,10 +655,10 @@ Decided on 2026-12-05.
 title = "Positive gates named for who opens them"
 paths = ["docs/gates.md"]
 claims = [
-  { op = "contains", value = "`command_succeed`, `file_exists`, `file_updated` or `file_sections` step" },
+  { op = "contains", value = "A command gate is a `command_succeed` step." },
 ]
 why = """
-A step names its gate, command_succeed, file_exists, file_updated, agent_review, agent_build or user_review, each opening only when its condition holds, never on a failure, read from one gate router.
+A step names its gate, command_succeed, agent_review, agent_build or user_review, each opening only when its condition holds, never on a failure, read from one gate router.
 Decided on 2026-12-07.
 """
 
@@ -1263,7 +1227,7 @@ claims = [
 why = """
 Saga says what to do, calls a hook, and checks the result. It has two hooks for agents, read and write, each one command, and one prompt for each step. The words around that prompt stand in prompts.toml.
 Which agent runs, on which model and at which effort, is the user's choice, made inside that command, so saga never reads a command to find it.
-It rejects named agents, lists of reviewers, and an agent, a model or an effort as a key of a step or of the config. A step's own reviewer_brief or builder_brief is allowed since 2026-12-29: it replaces the text of prompts.toml and adds nothing to a text of saga's.
+It rejects named agents, lists of reviewers, and an agent, a model or an effort as a key of a step or of the config.
 Decided on 2026-12-24.
 """
 

@@ -132,6 +132,7 @@ Give a step, or a whole chapter, a `when`: a command that lists what there is to
 ```toml
 [[step]]
 label = "Benchmarks"
+kind = "performance"
 saga = "bench"
 when = "find src -newer \"$SAGA_STATE\""
 ```
@@ -195,6 +196,7 @@ name = "Search"
 
 [[step]]
 label = "Search command"
+kind = "feature"
 saga = "feature"
 ```
 
@@ -212,10 +214,7 @@ Each step has a prompt, which holds the instructions, and a check, which names t
 A check that fails or cannot run leaves the gate shut, and the agent has no way to open any of them by itself:
 
 ```
-command_succeed  a command exits 0, and prints the output the step names when it names one
-file_exists      a file is there
-file_updated     a file was written since the step began
-file_sections    a file holds each heading the step lists
+command_succeed  a command exits 0
 agent_review     the reviewer you set up approves
 agent_build      a second agent has done the work, and the step's command then succeeds
 user_review      you press Accept, or your reviewer approves for you

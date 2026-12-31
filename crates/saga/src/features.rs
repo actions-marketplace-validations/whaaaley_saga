@@ -62,40 +62,6 @@ pub(crate) fn refuse_unknown(path: &Path, tools: &serde_json::Map<String, serde_
   Ok(())
 }
 
-const KIND_COLORS: [&str; 5] = ["blue", "green", "red", "amber", "muted"];
-
-pub(crate) fn kinds() -> anyhow::Result<std::collections::HashMap<String, String>> {
-  let (path, read) = crate::config::load();
-  let path = path.as_path();
-  let text = read.unwrap_or_default();
-  let config: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-  let Some(tools) = config.get("saga").and_then(serde_json::Value::as_object) else { return Ok(Default::default()) };
-  refuse_bad_kinds(path, tools)?;
-  let Some(kinds) = tools.get("kinds").and_then(serde_json::Value::as_object) else { return Ok(Default::default()) };
-  Ok(kinds.iter().filter_map(|(kind, color)| Some((kind.clone(), String::from(color.as_str()?)))).collect())
-}
-
-#[must_use]
-pub(crate) fn names_a_kind(word: &str) -> bool {
-  !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
-}
-
-pub(crate) fn refuse_bad_kinds(path: &Path, tools: &serde_json::Map<String, serde_json::Value>) -> anyhow::Result<()> {
-  let Some(kinds) = tools.get("kinds") else { return Ok(()) };
-  let kinds = kinds.as_object().with_context(|| format!("cannot read {}: saga.kinds is not an object", path.display()))?;
-  for (kind, color) in kinds {
-    anyhow::ensure!(names_a_kind(kind), "cannot read {}: saga.kinds names {:?}, which is not lowercase letters and dashes", path.display(), kind);
-    anyhow::ensure!(
-      color.as_str().is_some_and(|color| KIND_COLORS.contains(&color)),
-      "cannot read {}: saga.kinds gives {} a color other than {}",
-      path.display(),
-      kind,
-      KIND_COLORS.join(", ")
-    );
-  }
-  Ok(())
-}
-
 pub(crate) fn list() -> crate::Outcome {
   let (path, read) = crate::config::load();
   let approves = approves(review::tools_config_of(&path, &read)?.as_ref());

@@ -34,7 +34,6 @@ pub(crate) struct ChapterLine {
   pub(crate) mark: Option<Mark>,
   pub(crate) running: bool,
   pub(crate) runs: Vec<Ran>,
-  pub(crate) milestone: Option<(usize, String)>,
 }
 
 /// What one agent did in one round of a step, as `saga status --tokens` prints it.
@@ -55,7 +54,6 @@ impl Ran {
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub(crate) enum Mark {
   Check,
-  File,
   Review,
   Build,
   User,
@@ -63,7 +61,7 @@ pub(crate) enum Mark {
 
 pub(crate) fn mark_word(mark: Mark) -> &'static str {
   match mark {
-    Mark::Check | Mark::File => "command gate",
+    Mark::Check => "command gate",
     Mark::Review => "agent review gate",
     Mark::Build => "agent builder gate",
     Mark::User => "user gate",
@@ -96,7 +94,6 @@ pub(crate) struct Status {
   pub(crate) name: String,
   pub(crate) runs: Option<String>,
   pub(crate) chapters: Vec<ChapterLine>,
-  pub(crate) milestones: Vec<usize>,
   pub(crate) kinds: Vec<(usize, (String, String))>,
   pub(crate) pauses: Option<usize>,
 }
@@ -269,7 +266,6 @@ pub(crate) fn parse_marks(text: &str) -> Vec<(usize, Mark)> {
     let (Some(mark), Some(number)) = (words.next(), words.next()) else { continue };
     let mark = match mark {
       "command_succeed" => Mark::Check,
-      "file_exists" | "file_updated" | "file_sections" => Mark::File,
       "agent_review" => Mark::Review,
       "agent_build" => Mark::Build,
       "user_review" => Mark::User,
@@ -287,22 +283,13 @@ pub(crate) fn parse_status(text: &str) -> Status {
   let name = lines.next().unwrap_or_default().to_string();
   let mut chapters: Vec<ChapterLine> = Vec::new();
   let mut group = None;
-  let mut milestones = Vec::new();
-  let mut open: Option<usize> = None;
   let mut needs = Vec::new();
   let mut began = None;
   let mut kinds = Vec::new();
   let mut pauses = None;
   let mut runs = None;
-  let mut milestone = None;
   for line in lines {
-    if line.starts_with("milestone ") {
-      milestone = milestone_heading(line);
-      if open.is_some_and(|start| start < chapters.len()) {
-        milestones.push(chapters.len() - 1);
-      }
-      open = Some(chapters.len());
-    } else if let Some(label) = chapter_heading(line) {
+    if let Some(label) = chapter_heading(line) {
       if let Some(kind) = chapter_kind(line) {
         kinds.push((label.0, kind));
       }
@@ -334,12 +321,8 @@ pub(crate) fn parse_status(text: &str) -> Status {
       chapter.group = group.take().map(|(number, label)| (number, label, Label::Locked));
       chapter.needs = std::mem::take(&mut needs);
       chapter.began = began.take();
-      chapter.milestone = milestone.take();
       chapters.push(chapter);
     }
-  }
-  if open.is_some_and(|start| start < chapters.len()) {
-    milestones.push(chapters.len() - 1);
   }
   let starts: Vec<usize> = chapters.iter().enumerate().filter(|(_, line)| line.group.is_some()).map(|(index, _)| index).collect();
   for (k, &start) in starts.iter().enumerate() {
@@ -349,14 +332,7 @@ pub(crate) fn parse_status(text: &str) -> Status {
       group.2 = state;
     }
   }
-  Status {
-    name,
-    runs,
-    chapters,
-    milestones,
-    kinds,
-    pauses,
-  }
+  Status { name, runs, chapters, kinds, pauses }
 }
 
 pub(crate) fn chapter_state(labels: impl Iterator<Item = Label> + Clone) -> Label {
@@ -373,11 +349,6 @@ pub(crate) fn chapter_state(labels: impl Iterator<Item = Label> + Clone) -> Labe
     return Label::Active;
   }
   Label::Locked
-}
-
-pub(crate) fn milestone_heading(line: &str) -> Option<(usize, String)> {
-  let (number, label) = line.strip_prefix("milestone ")?.split_once(": ")?;
-  Some((number.parse().ok()?, String::from(label)))
 }
 
 pub(crate) fn chapter_kind(line: &str) -> Option<(String, String)> {
@@ -442,7 +413,6 @@ pub(crate) fn chapter_line(label: Label, number: &str, title: String, rounds: us
     mark: None,
     running: false,
     runs: Vec::new(),
-    milestone: None,
   })
 }
 
@@ -721,17 +691,9 @@ mod tests {
 
   #[test]
   fn marks_lines_read_each_gate_by_chapter_number() {
-    let marks = parse_marks("my saga 1 command_succeed\nmy saga 2 agent_review\nmy saga 3 agent_build\nmy saga 4 user_review\nmy saga 5 other\nmy saga 6 file_updated\n");
+    let marks = parse_marks("my saga 1 command_succeed\nmy saga 2 agent_review\nmy saga 3 agent_build\nmy saga 4 user_review\nmy saga 5 other\n");
 
-    assert_eq!(marks, vec![(1, Mark::Check), (2, Mark::Review), (3, Mark::Build), (4, Mark::User), (6, Mark::File)]);
-  }
-
-  #[test]
-  fn a_sections_gate_reads_as_a_command_gate_that_keeps_no_run() {
-    let marks = parse_marks("my saga 1 file_sections\n");
-
-    assert_eq!(marks, vec![(1, Mark::File)]);
-    assert_eq!(mark_word(Mark::File), "command gate");
+    assert_eq!(marks, vec![(1, Mark::Check), (2, Mark::Review), (3, Mark::Build), (4, Mark::User)]);
   }
 
   #[test]
@@ -765,35 +727,6 @@ mod tests {
   }
 
   #[test]
-  fn a_milestone_of_unlabeled_steps_ends_at_its_own_last_step() {
-    let status = parse_status("Plan\nmilestone 1: Release\n  passed  1. Build it\n  active  2. Ship it\nmilestone 2: Next\n  locked  3. Grow it\n");
-
-    assert_eq!(status.milestones, vec![1, 2]);
-  }
-
-  #[test]
-  fn a_milestone_heading_ends_at_the_last_chapter_before_the_next_milestone() {
-    let status = parse_status("Plan\nmilestone 1: Release\nchapter 1: Build\n  passed  1. Build it\nchapter 2: Ship\n  active  2. Ship it\nmilestone 2: Next\nchapter 3: Grow\n  locked  3. Grow it\n");
-
-    assert_eq!(status.chapters[1].group, Some((2, String::from("Ship"), Label::Active)));
-    assert_eq!(status.milestones, vec![1, 2]);
-  }
-
-  #[test]
-  fn a_milestone_line_names_the_first_step_after_it_with_its_number_and_label() {
-    let status = parse_status("Plan\nmilestone 1: Release\nchapter 1: Build\n  passed  1. Build it\nchapter 2: Ship\n  active  2. Ship it\nmilestone 2: Next steps\nchapter 3: Grow\n  locked  3. Grow it\n");
-
-    let milestones: Vec<Option<(usize, String)>> = status.chapters.iter().map(|line| line.milestone.clone()).collect();
-    assert_eq!(milestones, vec![Some((1, String::from("Release"))), None, Some((2, String::from("Next steps")))]);
-  }
-
-  #[test]
-  fn milestone_heading_pattern_reads_a_number_and_label() {
-    assert_eq!(milestone_heading("milestone 10: Headers, panels and text"), Some((10, String::from("Headers, panels and text"))));
-    assert_eq!(milestone_heading("milestone x: Release"), None);
-  }
-
-  #[test]
   fn status_reads_each_chapter_label_number_and_title() {
     let chapters = parse_status(STATUS).chapters;
 
@@ -812,7 +745,6 @@ mod tests {
           mark: None,
           running: false,
           runs: Vec::new(),
-          milestone: None,
         },
         ChapterLine {
           label: Label::Active,
@@ -826,7 +758,6 @@ mod tests {
           mark: None,
           running: false,
           runs: Vec::new(),
-          milestone: None,
         },
         ChapterLine {
           label: Label::Locked,
@@ -840,7 +771,6 @@ mod tests {
           mark: None,
           running: false,
           runs: Vec::new(),
-          milestone: None,
         },
       ]
     );
@@ -1377,7 +1307,7 @@ mod tests {
     let asked = sign_off::sign_off("plan", &fixtures::polled(ASIDE, &open), &[]).map(|asked| (asked.number, asked.title, asked.id));
     assert_eq!(asked, Some((2, String::from("Show it (to them)"), String::from("91b7"))));
     assert_eq!(sign_off::sign_off("plan", &fixtures::polled(ASIDE, &answered), &[]), None);
-    let rows = |text: &str| sign_off::band(parse_current(text).as_ref(), &[], Some(Mark::File));
+    let rows = |text: &str| sign_off::band(parse_current(text).as_ref(), &[], Some(Mark::Check));
     assert_eq!(rows(&answered)[2], (String::from("meanwhile"), String::from("step 2 was accepted, taken up once this chapter ends")));
     assert_eq!(rows(&open)[2], (String::from("meanwhile"), String::from("step 2 waits for the user: Show it (to them)")));
   }

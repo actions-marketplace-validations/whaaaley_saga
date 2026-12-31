@@ -1,7 +1,6 @@
 use crate::features;
-use crate::format::include::folder_of;
 use crate::format::saga::{Check, Saga};
-use crate::gates::check::{Launched, OUTPUT_GRACE, Printed};
+use crate::gates::check::{OUTPUT_GRACE, Printed};
 use crate::gates::findings::last_words;
 use crate::gates::outcome::Answer;
 use crate::gates::{after, check, keys, review, router};
@@ -14,7 +13,7 @@ use crate::state::{runners, store};
 use anyhow::Context;
 use lib::process;
 use std::path::Path;
-use std::process::{ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +26,7 @@ pub(crate) fn brief(saga: &Saga, state: &State) -> anyhow::Result<Sent> {
   let at = state.at(saga);
   let chapter = &saga.chapter[at];
   let working = state.fixing().map_or(chapter, |index| &chapter.steps[index]);
-  let wording = wording::load()?.builder(working.texts.builder_brief.as_ref())?;
+  let wording = wording::load()?.builder()?;
   let entry = saga.entries.iter().find(|entry| entry.first <= at && at < entry.first + entry.count);
   let open = state.findings().iter().enumerate().filter(|(_, finding)| state.fixing().is_some() && !finding.answered);
   let findings: Vec<String> = open.map(|(index, finding)| format!("{}. {}", index + 1, finding.text)).collect();
@@ -80,19 +79,15 @@ pub(crate) fn prepare(saga: &Saga, state: &State) -> anyhow::Result<Option<Prepa
   Ok(Some(prepared))
 }
 
-pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launched: Launched, (check, rules): (&Check, &Rules)) -> anyhow::Result<Answer> {
-  if let Some(cwd) = folder_of(check).filter(|cwd| !std::path::Path::new(cwd).is_dir()) {
-    check::discard(launched);
-    return Ok(Answer::Reject(format!("working folder {} does not exist", cwd)));
-  }
+pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launched: Child, (run, rules): (&str, &Rules)) -> anyhow::Result<Answer> {
   let hash = keys::hash_key(id);
-  let pid = launched.pid();
+  let pid = launched.id();
   let log = Log::begin(name, "builder", prepared.step, &prepared.title, None, prepared.counted.clone(), false).named(prepared.builder.name);
   let moved = format!("step {} changed while the builder ran", prepared.step);
   let answer = match run_builder((&prepared.builder.command, &prepared.brief), name, &hash, &log, rules.build_limit) {
     Ok(Built::Exited { failed }) => {
       let guard = store::lock()?;
-      let checking = store::read_state(name).ok().and_then(|now| machine::with_phase(now, &hash, Gate::Check, pid.and_then(process::identity)));
+      let checking = store::read_state(name).ok().and_then(|now| machine::with_phase(now, &hash, Gate::Check, process::identity(pid)));
       let Some(checking) = checking else {
         drop(guard);
         check::discard(launched);
@@ -101,7 +96,7 @@ pub(crate) fn build_then_check(prepared: Prepared, name: &str, id: &str, launche
       };
       store::write_state(name, &checking)?;
       drop(guard);
-      match (check::run_runner(launched, check, &log, rules), failed) {
+      match (check::run_runner(launched, run, &log, rules), failed) {
         (Answer::Reject(why), Some(said)) => Answer::Reject(format!("the builder failed: {}\n{}", said, why)),
         (answer, _) => answer,
       }
@@ -158,7 +153,7 @@ fn run_builder((builder, brief): (&str, &Sent), name: &str, hash: &str, log: &Lo
   std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
   let build_dir = format!("{}/", folder.display());
   let expanded = crate::gates::placeholders::expand(builder, "build_dir", std::path::Path::new(&build_dir));
-  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_BUILD_DIR", std::ffi::OsStr::new(&build_dir))], None);
+  let mut command = lib::spawn::command(&expanded, lib::spawn::Start::Released, &[("SAGA_BUILD_DIR", std::ffi::OsStr::new(&build_dir))]);
   command.stdout(Stdio::piped()).stderr(Stdio::piped());
   let mut child = command.spawn().with_context(|| format!("could not start the builder `{}`", builder))?;
   let (printed, errors) = (Printed::default(), Printed::default());

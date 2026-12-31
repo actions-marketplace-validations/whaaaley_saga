@@ -400,16 +400,6 @@ mod the_agents_stop {
     assert_eq!(named.code, 2, "{}", named.text);
     assert_eq!(project.lines("runs.txt"), 2);
   }
-
-  #[test]
-  fn a_steps_own_next_replaces_the_line_while_the_agent_works_it() {
-    let project = Project::new();
-    project.start("ship", &format!("{}next = \"write ok, then go\"\n", saga_of("Ship", &[("First", NEEDS_OK)])));
-
-    let go = project.saga(&["go"]);
-
-    assert!(go.text.ends_with("next: write ok, then go\n"), "{}", go.text);
-  }
 }
 
 mod the_round_cap {
@@ -1652,7 +1642,7 @@ mod a_pause_point {
 
   // One entry of the saga file: a label begins a chapter, and an entry without one belongs to the chapter before it.
   fn entry(id: &str, label: Option<&str>, more: &str, check: &str) -> String {
-    let label = label.map_or(String::new(), |label| format!("label = \"{}\"\n", label));
+    let label = label.map_or(String::new(), |label| format!("label = \"{}\"\nkind = \"feature\"\n", label));
     format!("\n[[step]]\nid = \"{}\"\n{}{}prompt = \"Work {}\"\ncheck = {}\n", id, label, more, id, check)
   }
 
@@ -3167,7 +3157,7 @@ mod a_when {
   }
 
   fn chapter(id: &str, saga: &str, more: &str) -> String {
-    format!("\n[[step]]\nid = \"{}\"\nlabel = \"{}\"\nsaga = \"{}\"\n{}\n", id, id.to_uppercase(), saga, more)
+    format!("\n[[step]]\nid = \"{}\"\nlabel = \"{}\"\nkind = \"feature\"\nsaga = \"{}\"\n{}\n", id, id.to_uppercase(), saga, more)
   }
 
   fn saga(steps: &[String]) -> String {
@@ -3250,7 +3240,7 @@ mod a_when {
 
   #[test]
   fn a_chapter_ends_with_its_last_step_and_not_with_its_labeled_one() {
-    let labeled = |label: &str, prompt: &str, when: &str| step(prompt, when, PASS).replacen("[[step]]\n", &format!("[[step]]\nlabel = \"{label}\"\n"), 1);
+    let labeled = |label: &str, prompt: &str, when: &str| step(prompt, when, PASS).replacen("[[step]]\n", &format!("[[step]]\nlabel = \"{label}\"\nkind = \"feature\"\n"), 1);
     let nothing = "when = \"true\"";
     for (first, second, word) in [("", "", "passed"), ("", nothing, "passed"), (nothing, "", "passed"), (nothing, nothing, "skipped")] {
       let project = started(
@@ -3308,7 +3298,7 @@ mod a_when {
   fn an_empty_answer_skips_a_whole_chapter_and_meets_the_needs_on_it() {
     let bench = [step("Run it", "", FAILS), step("Read it", "", REVIEW)];
     let more = "when = \"\"\"\ntrue\n  true\"\"\"";
-    let after = "\n[[step]]\nid = \"b\"\nlabel = \"B\"\nneeds = [\"a\"]\nprompt = \"After\"\ncheck = { gate = \"command_succeed\", run = \"exit 0\" }\n";
+    let after = "\n[[step]]\nid = \"b\"\nlabel = \"B\"\nkind = \"feature\"\nneeds = [\"a\"]\nprompt = \"After\"\ncheck = { gate = \"command_succeed\", run = \"exit 0\" }\n";
     let project = started(&[("bench", &bench)], &[chapter("a", "bench", more), String::from(after)]);
 
     let run = go(&project);
@@ -3329,19 +3319,6 @@ mod a_when {
   }
 
   #[test]
-  fn a_milestone_passes_unless_all_its_steps_were_skipped() {
-    let milestone = |label: &str| format!("\n[[step]]\nmilestone = \"{}\"\n", label);
-    let skipped = || step("Skip", "when = \"true\"", PASS);
-    let project = started(&[], &[milestone("None"), skipped(), milestone("Some"), step("Do", "", PASS), skipped()]);
-
-    go(&project);
-
-    let events = events(&project).join("\n");
-    lacks(&events, "Milestone 1 passed");
-    has(&events, "Milestone 2 passed: Some\nSaga complete");
-  }
-
-  #[test]
   fn a_chapter_with_one_passed_step_passes_when_its_last_is_skipped() {
     let work = [step("Do", "", PASS), step("Extra", "when = \"true\"", PASS)];
     let project = started(&[("work", &work)], &[chapter("a", "work", "")]);
@@ -3354,7 +3331,7 @@ mod a_when {
 
   #[test]
   fn a_when_that_fails_stops_for_the_agent_and_is_asked_again() {
-    let project = started(&[], &[step("Build", "next = \"mend the build\"\nwhen = \"echo listed; echo broken >&2; test -f ok\"", PASS)]);
+    let project = started(&[], &[step("Build", "when = \"echo listed; echo broken >&2; test -f ok\"", PASS)]);
 
     let run = go(&project);
 
@@ -3530,7 +3507,6 @@ mod a_when {
     let on = |check: &str| refusal(&saga(&[step("Look", "when = \"true\"", check)]));
     let blank = refusal(&saga(&[step("Do", "when = \" \"", PASS)]));
     let fix = refusal(&saga(&[step("Look", "on_dirty = \"fix\"", REVIEW)]));
-    let milestone = refusal(&saga(&[String::from("\n[[step]]\nmilestone = \"M\"\nwhen = \"true\"\n"), step("Do", "", PASS)]));
 
     let said = |gate: &str| format!("step 1 of sagas/ship.toml: when is not allowed on {} step: put it on the chapter\n", gate);
     for (run, wanted) in [
@@ -3538,7 +3514,6 @@ mod a_when {
       (on(USER), said("a user_review")),
       (blank, String::from("step 1 of sagas/ship.toml: when must name a command\n")),
       (fix, String::from("the fix `Fix it` in chapters/fix.toml holds when or not_before, which a fix does not take\n")),
-      (milestone, String::from("step 1 of sagas/ship.toml: a milestone entry holds only its label\n")),
     ] {
       assert_eq!(run.code, 2, "{}", run.text);
       has(&run.text, &wanted);
@@ -3574,7 +3549,7 @@ mod a_time_to_wait_for {
   }
 
   fn entry(id: &str, saga: &str, more: &str) -> String {
-    format!("\n[[step]]\nid = \"{}\"\nlabel = \"{}\"\nsaga = \"{}\"\n{}\n", id, id.to_uppercase(), saga, more)
+    format!("\n[[step]]\nid = \"{}\"\nlabel = \"{}\"\nkind = \"feature\"\nsaga = \"{}\"\n{}\n", id, id.to_uppercase(), saga, more)
   }
 
   fn until(time: &str) -> String {
@@ -3721,10 +3696,10 @@ mod a_time_to_wait_for {
 
   #[test]
   fn a_step_that_has_begun_never_waits_again() {
-    let project = started(&[step("First", "label = \"One\"", NEEDS_OK)]);
+    let project = started(&[step("First", "label = \"One\"\nkind = \"feature\"", NEEDS_OK)]);
     assert_eq!(go(&project).code, 2);
 
-    edited(&project, "label = \"One\"", &format!("label = \"One\"\n{}", until(FAR)));
+    edited(&project, "label = \"One\"\nkind = \"feature\"", &format!("label = \"One\"\nkind = \"feature\"\n{}", until(FAR)));
     project.write("ok", "");
     let run = go(&project);
 
@@ -3944,8 +3919,6 @@ mod a_time_to_wait_for {
     }
     let fixing = refused(&saga(&[step("Review it", "on_dirty = \"fix\"", REVIEW)]));
     has(&fixing, "the fix `Fix it` in chapters/fix.toml holds when or not_before, which a fix does not take\n");
-    let milestone = refused(&format!("{}{}", saga(&[format!("\n[[step]]\nmilestone = \"One\"\n{}\n", until(FAR))]), step("First", "", PASS)));
-    has(&milestone, "a milestone entry holds only its label\n");
   }
 }
 
@@ -4407,7 +4380,7 @@ mod a_reminder {
 
   const HOOK: &str = r#"hooks.remind = "{ echo \"$SAGA_NAME for $SAGA_SESSION\"; cat; } >> told""#;
   const LASTS: &str = "touch began; while [ ! -f a.txt ]; do sleep 0.05; done; echo yes";
-  const WAITS: &str = r#"{ gate = "file_exists", path = "a.txt" }"#;
+  const WAITS: &str = r#"{ gate = "command_succeed", run = "test -f a.txt" }"#;
 
   fn configure(project: &Project, lines: &str) {
     project.write(".saga/config.toml", &format!("[saga]\nhooks.read = \"sh reviewer.sh\"\n{}\n", lines));
@@ -5451,33 +5424,33 @@ no_reason = "almond"
 
 [agent.lint]
 file_exists = "birch {path}"
-file_sections = "cedar {path}"
 freshness = "dune {path}"
 line_count = "elm"
 uncommitted = "fern {question}"
 "#;
 
-  const WEAK: [(&str, &str); 6] = [
-    ("Exists", r#"{ gate = "file_exists", path = "a.md" }"#),
-    ("Sections", r##"{ gate = "file_sections", path = "b.md", sections = ["# One"] }"##),
+  const WEAK: [(&str, &str); 5] = [
+    ("Exists", r#"{ gate = "command_succeed", run = "test -f a.md" }"#),
     ("Fresh", r#"{ gate = "command_succeed", run = "test c.md -nt d.md" }"#),
     ("Count", r#"{ gate = "command_succeed", run = "ls | wc -l" }"#),
     ("Show it", USER),
     ("Commit", r#"{ gate = "command_succeed", run = "git status --porcelain" }"#),
   ];
 
-  const FOUND: [&str; 5] = [
+  const FOUND: [&str; 4] = [
     "warning: step 1: an empty file at a.md passes",
-    "warning: step 2: headings alone in b.md pass",
-    "warning: step 3: touching c.md passes",
-    "warning: step 4: a count of lines passes on files with nothing in them",
-    "warning: step 7: it goes on while step 5 waits for the user, before the commit at step 6",
+    "warning: step 2: touching c.md passes",
+    "warning: step 3: a count of lines passes on files with nothing in them",
+    "warning: step 6: it goes on while step 4 waits for the user, before the commit at step 5",
   ];
 
   fn weak() -> Project {
     let project = Project::new();
     let saga = saga_of("Weak", &WEAK);
-    project.write(".saga/sagas/weak.toml", &format!("{saga}\n[[step]]\nid = \"after\"\nlabel = \"After\"\nneeds = []\nprompt = \"After\"\ncheck = {NEEDS_OK}\n"));
+    project.write(
+      ".saga/sagas/weak.toml",
+      &format!("{saga}\n[[step]]\nid = \"after\"\nlabel = \"After\"\nkind = \"feature\"\nneeds = []\nprompt = \"After\"\ncheck = {PASS}\n"),
+    );
     project
   }
 
@@ -5492,7 +5465,7 @@ uncommitted = "fern {question}"
 
     let runs = [project.saga(&["lint", "weak"]), project.saga(&["status", "--preview", "weak"])];
 
-    let advice = ["birch a.md", "cedar b.md", "dune c.md", "elm", "fern 5"];
+    let advice = ["birch a.md", "dune c.md", "elm", "fern 4"];
     let expected: Vec<String> = FOUND.iter().zip(advice).map(|(found, advice)| format!("{found}; {advice}")).collect();
     assert_eq!(runs.each_ref().map(warned), [expected.clone(), expected]);
     assert_eq!(runs.map(|run| run.code), [1, 0]);
@@ -5501,16 +5474,16 @@ uncommitted = "fern {question}"
   #[test]
   fn advice_that_is_empty_is_left_out_and_advice_that_is_missing_is_named() {
     let project = weak();
-    project.write(FILE, "[agent.lint]\nfile_exists = \"\"\nfile_sections = \"one\\ntwo\\n\"\n");
+    project.write(FILE, "[agent.lint]\nfile_exists = \"\"\nfreshness = \"one\\ntwo\\n\"\n");
 
     let run = project.saga(&["lint", "weak"]);
 
     let lines = warned(&run);
     assert_eq!(lines[..2], [String::from(FOUND[0]), format!("{}; one two", FOUND[1])]);
-    for (line, (found, entry)) in lines[2..].iter().zip(FOUND[2..].iter().zip(["freshness", "line_count", "uncommitted"])) {
+    for (line, (found, entry)) in lines[2..].iter().zip(FOUND[2..].iter().zip(["line_count", "uncommitted"])) {
       assert!(line.starts_with(&format!("{found}; /")) && line.ends_with(&format!("prompts.toml has no agent.lint.{entry}")), "{}", line);
     }
-    assert_eq!((lines.len(), run.code), (5, 1), "{}", run.text);
+    assert_eq!((lines.len(), run.code), (4, 1), "{}", run.text);
   }
 
   #[test]
@@ -5585,7 +5558,7 @@ uncommitted = "fern {question}"
     project.write("reply", "{\"verdict\": \"approve\", \"id\": \"ID\"}\n");
     project.write(
       "sagas/ship.toml",
-      &format!("version = 1\nname = \"Ship\"\n\n[[step]]\nlabel = \"Harbor\"\nprompt = \"\"\"{}\"\"\"\ncheck = {}\n", prompt, check),
+      &format!("version = 1\nname = \"Ship\"\n\n[[step]]\nlabel = \"Harbor\"\nkind = \"feature\"\nprompt = \"\"\"{}\"\"\"\ncheck = {}\n", prompt, check),
     );
     project.write(".saga/repos", "");
     let start = project.saga(&["start", "ship"]);
@@ -5710,19 +5683,19 @@ uncommitted = "fern {question}"
       project
     };
     let step = |more: &str| format!("\n[[step]]\nprompt = \"Do it\"\n{}\n", more);
-    let command = step(&format!("check = {}", NEEDS_OK));
+    let command = step("check = { gate = \"command_succeed\", run = \"test -e ok\" }");
 
     let failing = project(&command);
     says(&failing.saga(&["status", "--preview", "ship"]), "not_started", "Ship\n  locked  1. Do it\n");
     says(&failing.saga(&["lint", "ship"]), "lint", "");
     let root = failing.root.display();
     let files = format!("state: {root}/.saga/state/ship.toml\nwindow: saga window {root}\nconfig: {root}/config-home/saga/config.toml\nconfig: {root}/.saga/config.toml\n");
-    let ready = format!("Ship: running step 1 of 1\n{files}prompt: Do it\ncheck: command `test -f ok` must pass\n");
+    let ready = format!("Ship: running step 1 of 1\n{files}prompt: Do it\ncheck: command `test -e ok` must pass\n");
     says(&failing.saga(&["start", "ship"]), "ready", &ready);
     says(
       &failing.saga(&["go"]),
       "check_failed",
-      &at("stopped at step 1 of 1, for the agent", "check failed: exit status: 1, expected 0", "Do it", "check: command `test -f ok` must pass\n"),
+      &at("stopped at step 1 of 1, for the agent", "check failed: exit status: 1, expected 0", "Do it", "check: command `test -e ok` must pass\n"),
     );
     says(&failing.saga(&["stop"]), "paused", "Ship: paused at step 1 of 1\n");
     says(&failing.saga(&["stop", "--hold"]), "stopped_by_the_user", "Ship: stopped by the user at step 1 of 1\n");
@@ -5945,49 +5918,6 @@ uncommitted = "fern {question}"
 
     assert_eq!(go.code, 0, "{}", go.text);
     assert_eq!(fs::read_to_string(project.root.join("build-brief.txt")).unwrap(), "\n  First Build  \n\n\nSecond\n");
-  }
-
-  #[test]
-  fn a_step_or_its_chapter_replaces_the_whole_brief() {
-    let project = Project::new();
-    project.write("builder.sh", "cat > built\n");
-    let step = |more: &str| format!("\n[[step]]\nprompt = \"Do it\"\n{}\n", more);
-    let own = step(&format!("reviewer_brief = \"own {{prompt}} {{id}}\\nunlock id: {{id}}\"\ncheck = {}", REVIEW));
-    let of_the_file = step("check = { gate = \"agent_build\", run = \"true\" }");
-    project.start("ship", &format!("version = 1\nname = \"Ship\"\nbuilder_brief = \"for all: {{prompt}}\"\n{}{}", own, of_the_file));
-
-    let go = project.saga(&["go"]);
-
-    assert_eq!(go.code, 0, "{}", go.text);
-    let brief = fs::read_to_string(project.root.join("brief.txt")).unwrap();
-    let id = id_in(&brief);
-    assert_eq!(brief, format!("own Do it {}\nunlock id: {}\n", id, id));
-    assert_eq!(fs::read_to_string(project.root.join("built")).unwrap(), "for all: Do it\n");
-  }
-
-  #[test]
-  fn a_brief_a_step_cannot_use_is_refused_before_it_starts() {
-    let cases = [
-      (format!("reviewer_brief = \"b {{id}}\"\ncheck = {}", PASS), "step 1 of sagas/ship.toml holds reviewer_brief, which only a reviewed step takes"),
-      (format!("builder_brief = \"b\"\ncheck = {}", REVIEW), "step 1 of sagas/ship.toml holds builder_brief, which only an agent_build step takes"),
-      (
-        format!("reviewer_brief = \"b\"\ncheck = {}", REVIEW),
-        "reviewer_brief in sagas/ship.toml has no {id}, so saga could not read the reviewer's answer",
-      ),
-      (
-        String::from("builder_brief = \"{id}\"\ncheck = { gate = \"agent_build\", run = \"true\" }"),
-        "builder_brief in sagas/ship.toml uses {id}, and takes step, saga, prompt, chapter, check, failed, decisions, findings",
-      ),
-    ];
-    for (step, wanted) in cases {
-      let project = Project::new();
-      project.write("sagas/ship.toml", &format!("version = 1\nname = \"Ship\"\n\n[[step]]\nprompt = \"Do it\"\n{}\n", step));
-
-      let start = project.saga(&["start", "ship"]);
-
-      assert_eq!(start.code, 2, "{}", start.text);
-      has(&start.text, wanted);
-    }
   }
 
   #[test]

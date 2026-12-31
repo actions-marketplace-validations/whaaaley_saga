@@ -188,8 +188,7 @@ It parses only these lines:
 - `saga status --steps --saga <name>`: a first line holding the saga's name, then the lines below, then `complete` once the saga is complete.
   - Each step is two spaces, its label `passed`, `active`, `locked` or `skipped` padded to seven characters, a space, `<n>. ` and its title, ending ` (round <k>)` or ` (<k> rounds)`.
   - The fix, `stop` and `asks` lines come under the active step, and `    reason   <reason>` under a skipped one.
-  - Each labeled chapter's steps are preceded by an unindented `chapter <k>: <label>` line, or `chapter <k> / <kind> <color>: <label>` for a chapter with a kind.
-  - Each milestone's chapters are preceded by an unindented `milestone <k>: <label>` line.
+  - Each labeled chapter's steps are preceded by an unindented `chapter <k> / <kind> <color>: <label>` line.
 
 The window reads no other tool's decided records, state folders or names.
 It knows another tool only by the requests it files and the `accept` and `reject` commands each press runs, so a tool the user adds needs no change to the window.
@@ -237,11 +236,10 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Review rejected on step <n>: <findings>` | an agent review gate's `reject` |
 | `Rejected by the user on step <n>: <reason>` | the user's reject |
 | `Reason added by the user on step <n>: <reason>` | the reason that followed a reject |
-| `Check failed on step <n>: <reason>` | each failed check a run starts, a fix's and a `when` that fails included, `<reason>` as its stop gives it. For a command that exits with a failure it is the last line the command printed, or the command itself when it printed nothing, then the exit status, as `` `test -s notes.md` (exit status: 1, expected 0) ``. For a check that printed other output it is both outputs, as `expected output hello, got helo` |
+| `Check failed on step <n>: <reason>` | each failed check a run starts, a fix's and a `when` that fails included, `<reason>` as its stop gives it. For a command that exits with a failure it is the last line the command printed, or the command itself when it printed nothing, then the exit status, as `` `test -s notes.md` (exit status: 1, expected 0) ``. |
 | `Run ended on step <n>: <agent> <outcome> <duration ms> <lines> <new> <cached> <output> <calls> <cpu ms> <memory KiB>` | each builder, reviewer or check run as it ends, with the [tokens](gates.md#token-counts) it reported and [what its check used](commands.md#what-a-check-used), each 0 when there is none |
 | `Chapter <k> passed: <label>` | the command that leaves every step of labeled chapter `<k>` passed or skipped, at least one of them passed |
 | `Chapter <k> skipped: <label>` | the command that leaves every step of it skipped |
-| `Milestone <k> passed: <label>` | the command that passes milestone `<k>`'s last entry, unless all its steps were skipped |
 | `Findings answered on step <n>` | the `saga go` that closes the open findings of step `<n>`'s live round |
 | `Paused at step <n>` | `saga stop`, once the pause takes hold |
 | `Stopped by the user at step <n>` | `saga stop --hold`, once the stop takes hold |
@@ -255,7 +253,7 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Saga complete` | any command that completes the saga |
 | `Saga restarted: <name>` | any `start` that replaces a started saga of that name: `--force` over one not complete, or a plain `start` over a complete one |
 
-- One command writes its events in this order: a rejected line before the `waits for the user` line of the same outcome; `Step <n> passed` or `skipped`, then `Chapter <k> passed` or `skipped`, then `Milestone <k> passed`, then `Saga complete`.
+- One command writes its events in this order: a rejected line before the `waits for the user` line of the same outcome; `Step <n> passed` or `skipped`, then `Chapter <k> passed` or `skipped`, then `Saga complete`.
 - In a `Run ended` line, `<agent>` and `<outcome>` are as the `run:` lines in the agent log name them, `<duration ms>` runs from the start to the end, and `<lines>` is how many lines the run printed. A run's numbers therefore outlast the agent log, which empties at the next step's run.
 - A saga reopened on reading, as when steps are appended to a complete saga, writes no event, since reading never saves the state and so could not log it once.
 - Only the command that caused an event records it, under the state lock. It numbers each event and keeps it in the same write as the state it caused, then appends it to the history, and clears it from the state in its next write.
@@ -294,7 +292,7 @@ What gets a line:
 | Event | Its text | Its mark |
 | --- | --- | --- |
 | `Step <n> passed` | the step's title, and ` (approved for the user)` when the reviewer answered a user gate | green check |
-| `Chapter <k> passed`, `Milestone <k> passed` | the label, in bold | green disc with a check |
+| `Chapter <k> passed` | the label, in bold | green disc with a check |
 | `Step <n> skipped` | `Skipped: `, the step's title and the reason, muted | muted skip icon |
 | `Saga complete` | `Saga complete`, in bold | green disc with a check |
 | `Review rejected on step <n>` | `Review found something: ` and the first finding, without its number | red arrow back |
@@ -312,12 +310,12 @@ How a line reads:
 - It holds the time as `10:34:25`, the mark, the saga's name up to its first `: `, and the text.
 - The text ends at its first sentence. What is still too long for the window fades out.
 - Each hour's lines stand under a heading, `10:00`, with `<n> chapters, <m> steps` at its right for what passed in that hour. On an earlier day the heading reads `DEC 23, 10:00`. It is the heading of every view, with the line that fades at both ends.
-- The top reads `Log`, and at its right `today: <n> chapters, <m> steps done`. Milestones are not counted. One is written `1 chapter` or `1 step`.
+- The top reads `Log`, and at its right `today: <n> chapters, <m> steps done`. One is written `1 chapter` or `1 step`.
 - New lines come in on top. A log scrolled down keeps the lines it shows where they are.
 
 A click on a line:
 
-- It shows that saga's tab, opening it again when it was closed, with the line's step in view. A chapter's or milestone's line goes to its last step, and `Saga complete` to the saga's last step.
+- It shows that saga's tab, opening it again when it was closed, with the line's step in view. A chapter's line goes to its last step, and `Saga complete` to the saga's last step.
 - A hovered line lights its surface from the window's left edge to its right edge, at every size, to show it takes the click. The whole lit strip takes it. A line of a saga that is no longer started does neither.
 
 In a window under 720 pixels wide each entry takes two lines, with the time, mark and saga's name on the first and the text at full width on the second. It stands on the lines of [the grid](#the-grid), as every view does.
@@ -535,10 +533,7 @@ The bar itself:
 
 - The bar has one segment for each chapter, as `.saga/design/progress-segments.png` draws. The steps before the first labeled chapter form one segment of their own. A chapter skipped as a whole has none.
 - Each segment is a gray track that fills blue from the left by the share of its steps passed, skipped ones left out, then amber for a step waiting on the user. The fill of the chapter holding the active step pulses while saga runs that step's gate, and is still blue at any other time. Every track is full green once the saga is complete.
-- Each milestone is a short upright tick after the last segment of its chapters, dim gray until they pass and blue after. It stands one 6px gap from the tracks beside it, the same gap as between segments.
-- The bar folds each passed milestone's chapters into a short passed block ending at its tick, with a tick between neighbouring blocks, so the bar shows how many milestones are done.
-- It folds only while every step before that tick is passed or skipped. An active or locked step before it keeps the bar unfolded.
-- Every segment not folded takes an even share of the rest, so only finished work ever narrows.
+- Every segment takes an even share of the bar, with a 6px gap between two while there is room.
 
 ### Step list
 
@@ -557,7 +552,7 @@ Each step's row shows its number, icon and title:
 
 | Mark | Gate | Steps |
 | --- | --- | --- |
-| a small terminal | `command gate` | `command_succeed`, `file_exists`, `file_updated` and `file_sections`, and `agent_build` with the `builder` feature off |
+| a small terminal | `command gate` | `command_succeed`, and `agent_build` with the `builder` feature off |
 | a robot | `agent review gate` | `agent_review` |
 | a robot | `agent builder gate` | `agent_build` |
 | a person | `user gate` | `user_review` |
@@ -567,17 +562,11 @@ Each step's row shows its number, icon and title:
 A chapter's header, as `.saga/design/shared-header-list.png` draws:
 
 - It reads `CHAPTER <n>` in capitals, then a rule running right in the dim color of the window's borders, which fades out over the outer 8% at each end, then a time, with the chapter's label wrapping on the line below.
-- A chapter with a kind adds a muted `/` and its kind in capitals in the kind's color after `CHAPTER <n>`, drawn as the sidebar's `Result / <verdict>` bar is, as `.saga/design/chapter-kinds.png` draws.
+- A chapter with a kind adds a muted `/` and its kind in capitals in [the kind's color](sagas.md#kinds) after `CHAPTER <n>`, drawn as the sidebar's `Result / <verdict>` bar is, as `.saga/design/chapter-kinds.png` draws.
 - The time is when the chapter's first step became active, with no word before it, once the chapter has begun, under way or finished. It is the `began <epoch ms>` line `saga status` prints under the chapter's line.
 - That line names the chapter by its entry id, so it holds when steps are added or moved, and only a chapter not yet reached shows no time.
 - The header and label are colored as the steps are: passed green, active white and the rest muted. The gap above each header is the same as above the sidebar's rounds.
 - The chapter heading and the sidebar's round row are one header component drawn alike, in Inter at the secondary size.
-
-A milestone's header:
-
-- It sits above its first chapter's header and is drawn by the same component: `MILESTONE <k>` in capitals, the same rule, its label on the line below, and its first chapter's start time once that has begun.
-- It is always muted, as the sidebar's round headings are, and set apart from the list above by twice a chapter header's gap, so the list divides where the progress bar's ticks do.
-- Chapters before the first milestone draw no milestone header.
 
 A chapter that needs others shows them in its heading line, after the rule and before the time, as `.saga/design/needs-in-heading.png` draws, so they take no row. They come from the `needs` line under the chapter's line:
 
@@ -628,7 +617,7 @@ A chapter that needs others shows them in its heading line, after the rule and b
 - The window draws its text in Inter. The agent's text and commands, saga's lines in the sidebar, diffs and stderr blocks are in JetBrains Mono. The fonts are both bundled inside `saga-window` and loaded at startup, so it looks the same whatever fonts the machine has.
 - Every dimmed text takes the palette's muted color, `MUTED` in `crates/saga_window/src/style.rs`. Only a round's token count takes the faint color, one step dimmer.
 - No text at rest is dimmed by opacity. Every dialog fades whole through the shared dialog component as it opens and closes, which is a transition and not a dimmed text.
-- No two window components or helpers draw the same element or compute the same value. Each such pair is one shared component, an argument keeping each caller's look, as the milestone and chapter headings share one.
+- No two window components or helpers draw the same element or compute the same value. Each such pair is one shared component, an argument keeping each caller's look, as the chapter heading and the sidebar's round row share one.
 - A file name or path too long for its place, under a thumbnail or in the sign-off dialog, is cut with `…` at the middle of the width it has, as Finder cuts one, so as much of its start shows as of its ending.
 - Text is drawn with the platform's smoothing, on Linux subpixel wherever the GPU supports it, unless `subpixel_text = false` draws every glyph of every label, list, run log and diff grayscale.
 
@@ -749,7 +738,6 @@ Going back to the newest line:
 
 - A click on an earlier step row that ran a builder, reviewer or command check selects it. The run log then shows that step's kept runs, read with `saga status --saga <name> --agent-output --step <n>` each time the window reads that saga.
 - They are drawn exactly as a run in progress is, with nothing added, as `.saga/design/past-runs.png` draws. The selected row takes a lighter fill running edge to edge as the active row's does, with no border.
-- A `file_exists`, `file_updated` or `file_sections` step runs no command and keeps no run, so it takes no click and the step keys pass it by.
 - A selected step with no kept run shows one muted line, centered where the empty sidebar's text sits: `No run kept for step <n>: it ran before saga kept each step's run.`
 - A `--step` read that exits 2 keeps the lines last read, with the command's first line of stderr above them.
 - A click on the active step's row, a second click on the selected row, or Ctrl+G clears the selection, and the log follows the run in progress again.

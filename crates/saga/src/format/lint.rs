@@ -82,14 +82,13 @@ fn needed(saga: &Saga, at: usize) -> Vec<&str> {
 
 pub(crate) fn weakness(check: &Check) -> Option<String> {
   match check {
-    Check::Exists { path, .. } => Some(advised(&format!("an empty file at {} passes", path), "agent.lint.file_exists", &[("path", path)])),
-    Check::Sections { path, .. } => Some(advised(&format!("headings alone in {} pass", path), "agent.lint.file_sections", &[("path", path)])),
-    Check::Command { run, output, .. } | Check::Build { run, output, .. } if !run.trim_start().starts_with('!') => {
-      if let Some(path) = freshness_path(run) {
-        return Some(advised(&format!("touching {} passes", path), "agent.lint.freshness", &[("path", &path)]));
+    Check::Command { run } | Check::Build { run } if !run.trim_start().starts_with('!') => {
+      match words_of(run).as_slice() {
+        ["test", "-f", path] | ["[", "-f", path, "]"] => return Some(advised(&format!("an empty file at {} passes", path), "agent.lint.file_exists", &[("path", path)])),
+        ["test", path, "-nt", _] | ["[", path, "-nt", _, "]"] => return Some(advised(&format!("touching {} passes", path), "agent.lint.freshness", &[("path", path)])),
+        _ => {}
       }
-      let counts_anything = output.as_deref().is_none_or(|expected| expected == "0");
-      if counts_anything && counts_lines(run) {
+      if counts_lines(run) {
         return Some(advised("a count of lines passes on files with nothing in them", "agent.lint.line_count", &[]));
       }
       None
@@ -98,16 +97,12 @@ pub(crate) fn weakness(check: &Check) -> Option<String> {
   }
 }
 
-pub(crate) fn freshness_path(run: &str) -> Option<String> {
+fn words_of(run: &str) -> Vec<&str> {
   let mut words: Vec<&str> = run.split_whitespace().collect();
   if let Some(last) = words.last_mut() {
     *last = last.strip_suffix(';').unwrap_or(last);
   }
-  let words: Vec<&str> = words.iter().map(|word| unquoted(word)).collect();
-  match words.as_slice() {
-    ["test", path, "-nt", _] | ["[", path, "-nt", _, "]"] => Some(String::from(*path)),
-    _ => None,
-  }
+  words.into_iter().map(unquoted).collect()
 }
 
 pub(crate) fn unquoted(word: &str) -> &str {

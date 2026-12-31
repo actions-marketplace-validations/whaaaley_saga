@@ -310,13 +310,23 @@ fn print_steps(shown: &Shown, seen: &Seen) -> anyhow::Result<()> {
   Ok(())
 }
 
+/// The color saga gives a kind of chapter, one of the window's own.
+fn color_of(kind: &str) -> &'static str {
+  match kind {
+    "feature" => "green",
+    "bugfix" => "red",
+    "design" => "blue",
+    "performance" | "audit" => "amber",
+    _ => "muted",
+  }
+}
+
 pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
   if let Some(runs) = &saga.runs {
     println!("    runs {}", runs);
   }
   let passed = passed_places(saga, state);
   let mut labeled = 0;
-  let mut milestones = 0;
   let chapter_of: Vec<usize> = saga
     .entries
     .iter()
@@ -329,16 +339,9 @@ pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
   for entry in &saga.entries {
     let active = state.active.as_ref().filter(|active| active.entry == entry.id);
     let aside = state.aside.as_ref().filter(|aside| aside.active.entry == entry.id && aside.reply.is_none());
-    if let Some(label) = &entry.milestone {
-      milestones += 1;
-      println!("milestone {}: {}", milestones, label);
-    }
-    if let Some(group) = &entry.group {
+    if let (Some(group), Some(kind)) = (&entry.group, &entry.kind) {
       labeled += 1;
-      match &entry.kind {
-        Some((kind, color)) => println!("chapter {} / {} {}: {}", labeled, kind, color, group),
-        None => println!("chapter {}: {}", labeled, group),
-      }
+      println!("chapter {} / {} {}: {}", labeled, kind, color_of(kind), group);
       if let Some(began) = state.began.iter().find(|began| began.id == entry.id) {
         println!("    began {}", began.at);
       }

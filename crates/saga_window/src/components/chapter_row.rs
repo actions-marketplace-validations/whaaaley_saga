@@ -189,7 +189,7 @@ pub fn mark_glyph(mark: Option<Mark>, size: IconSize) -> Div {
   let place = div().flex_none().w(px(BIG_ICON.pixels())).h(px(ICON_BOX)).flex().items_center().justify_center();
   let Some(mark) = mark else { return place };
   let path = match mark {
-    Mark::Check | Mark::File => GATE_PATH,
+    Mark::Check => GATE_PATH,
     Mark::Review | Mark::Build => ROBOT_PATH,
     Mark::User => PERSON_PATH,
   };
@@ -218,7 +218,7 @@ fn mark_column(mark: Option<Mark>, running: bool, width: f32, named: String) -> 
 
 pub fn mark_meaning(mark: Mark) -> &'static str {
   match mark {
-    Mark::Check | Mark::File => "Command gate: saga runs the command or file check, and only a pass opens it",
+    Mark::Check => "Command gate: saga runs the command, and only a pass opens it",
     Mark::Review => "Agent review gate: only the reviewer agent holds its key",
     Mark::Build => "Agent builder gate: the builder writes the change, then saga runs its check",
     Mark::User => "User gate: only you open it, with Accept or Reject",
@@ -286,17 +286,10 @@ pub fn step_row(step: &Step, going: TabState) -> AnyElement {
   under_step("finding-row").flex().items_start().child(icon).child(title).into_any_element()
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Heading {
-  Chapter,
-  Milestone,
-}
-
-pub(crate) fn heading_color(heading: Heading, state: &Label) -> Rgba {
-  match (heading, state) {
-    (Heading::Milestone, _) => rgb(MUTED),
-    (Heading::Chapter, Label::Passed) => rgb(GREEN),
-    (Heading::Chapter, Label::Active) => rgb(TEXT),
+pub(crate) fn heading_color(state: &Label) -> Rgba {
+  match state {
+    Label::Passed => rgb(GREEN),
+    Label::Active => rgb(TEXT),
     _ => rgb(MUTED),
   }
 }
@@ -306,11 +299,10 @@ fn heading_block(text: AnyElement, gap: f32) -> Div {
   div().px(px(EDGE)).pt(px(gap)).pb_1().child(text)
 }
 
-fn header(header: &Header, heading: Heading, glide: &Glide, pauses: Option<&Pauses>) -> AnyElement {
-  let color = heading_color(heading, &header.state);
-  let gap = if heading == Heading::Milestone { HEADING_GAP * 2. } else { HEADING_GAP };
-  let pause = pauses.filter(|_| heading == Heading::Chapter && !header.state.past()).map(|pauses| pause_icon(header.number, pauses));
-  heading_block(header_text(header, heading, color, glide, pause), gap).text_color(color).into_any_element()
+fn header(header: &Header, glide: &Glide, pauses: Option<&Pauses>) -> AnyElement {
+  let color = heading_color(&header.state);
+  let pause = pauses.filter(|_| !header.state.past()).map(|pauses| pause_icon(header.number, pauses));
+  heading_block(header_text(header, color, glide, pause), HEADING_GAP).text_color(color).into_any_element()
 }
 
 #[derive(Debug, PartialEq)]
@@ -468,11 +460,8 @@ fn needs_aside(header: &Header, glide: &Glide) -> Option<AnyElement> {
   Some(shown.pl_3().into_any_element())
 }
 
-fn header_text(header: &Header, heading: Heading, color: Rgba, glide: &Glide, pause: Option<AnyElement>) -> AnyElement {
-  let title = match heading {
-    Heading::Chapter => format!("Chapter {}", header.number),
-    Heading::Milestone => format!("Milestone {}", header.number),
-  };
+fn header_text(header: &Header, color: Rgba, glide: &Glide, pause: Option<AnyElement>) -> AnyElement {
+  let title = format!("Chapter {}", header.number);
   let kicker = section_heading::section_heading(&title, header.kind.as_ref().map(section_heading::Aside::Kind), needs_aside(header, glide), header.began, color, rgb(MUTED)).children(pause);
   let label = div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(header.label.clone());
   div().flex().flex_col().gap_1().child(kicker).child(label).into_any_element()
@@ -515,8 +504,7 @@ fn skipped_row(skips: &Skips, fold: &Fold) -> AnyElement {
 pub fn list_row(row: &ListRow, drawing: &Drawn, pick: &Pick) -> AnyElement {
   let (buttons, columns) = (&drawing.buttons, drawing.columns);
   let drawn = match row {
-    ListRow::Milestone(milestone) => self::header(milestone, Heading::Milestone, &drawing.glide, None),
-    ListRow::Header(chapter) => self::header(chapter, Heading::Chapter, &drawing.glide, drawing.pauses.as_ref()),
+    ListRow::Header(chapter) => self::header(chapter, &drawing.glide, drawing.pauses.as_ref()),
     ListRow::Step(chapter) => {
       let (number, ran, pick) = (chapter.number, ran(chapter), pick.clone());
       let at = TextAt::List(number);
@@ -591,10 +579,8 @@ mod tests {
   }
 
   #[test]
-  fn a_milestone_heading_stays_muted_whatever_its_state_while_a_passed_chapter_turns_green() {
-    let drawn = (heading_color(Heading::Milestone, &Label::Passed), heading_color(Heading::Chapter, &Label::Passed));
-
-    assert_eq!(drawn, (rgb(MUTED), rgb(GREEN)));
+  fn a_locked_chapter_heading_stays_muted_and_a_passed_one_turns_green() {
+    assert_eq!([Label::Locked, Label::Passed].map(|state| heading_color(&state)), [rgb(MUTED), rgb(GREEN)]);
   }
 
   #[gpui::test]
@@ -617,42 +603,9 @@ mod tests {
     assert_eq!(top, Some(HEADING_GAP));
   }
 
-  #[gpui::test]
-  fn a_milestone_header_sits_twice_as_far_below_the_row_above_as_a_chapter_header(cx: &mut gpui::TestAppContext) {
-    let cx = cx.add_empty_window();
-    let tops: Rc<RefCell<Vec<f32>>> = Rc::new(RefCell::new(Vec::new()));
-    struct Shown(Rc<RefCell<Vec<f32>>>);
-    impl Render for Shown {
-      fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut column = div().flex().flex_col();
-        for (number, heading, state) in [(1, Heading::Milestone, Label::Passed), (2, Heading::Chapter, Label::Locked)] {
-          let named = Header {
-            number,
-            label: String::from("Release"),
-            state,
-            began: Some(0),
-            kind: None,
-            needs: Vec::new(),
-          };
-          let tops = self.0.clone();
-          let marker = canvas(move |bounds, _, _| tops.borrow_mut().push(f32::from(bounds.top())), |_, _, _, _| {}).h(px(1.)).w_full();
-          column = column.child(div().h(px(100.)).child(marker)).child(header(&named, heading, &unglided(), None));
-        }
-        column
-      }
-    }
-    let view = tops.clone();
-    cx.draw(point(px(0.), px(0.)), size(px(600.), px(2_000.)), move |_, cx| cx.new(|_| Shown(view)).into_any_element());
-
-    let drawn = tops.borrow().clone();
-
-    assert_eq!(drawn.len(), 2);
-    assert!(drawn[1] - drawn[0] > 100. + HEADING_GAP * 2.);
-  }
-
   #[test]
   fn an_active_chapter_heading_draws_in_the_text_color() {
-    assert_eq!(heading_color(Heading::Chapter, &Label::Active), rgb(TEXT));
+    assert_eq!(heading_color(&Label::Active), rgb(TEXT));
   }
 
   #[gpui::test]
@@ -671,7 +624,7 @@ mod tests {
   }
 
   #[gpui::test]
-  fn a_locked_step_a_round_with_tokens_and_both_headings_draw_as_list_rows(cx: &mut gpui::TestAppContext) {
+  fn a_locked_step_a_round_with_tokens_and_a_heading_draw_as_list_rows(cx: &mut gpui::TestAppContext) {
     let cx = cx.add_empty_window();
     let drawn: Rc<RefCell<usize>> = Rc::new(RefCell::new(0));
     struct Shown(Rc<RefCell<usize>>);
@@ -697,11 +650,9 @@ mod tests {
           mark: Some(parse::Mark::Check),
           running: false,
           runs: Vec::new(),
-          milestone: None,
         };
         let labeled = |label: Label| parse::ChapterLine { label, ..locked.clone() };
         let rows = [
-          ListRow::Milestone(heading.clone()),
           ListRow::Header(heading),
           ListRow::Step(labeled(Label::Locked)),
           ListRow::Step(labeled(Label::Waiting)),
@@ -732,7 +683,7 @@ mod tests {
     let view = drawn.clone();
     cx.draw(point(px(0.), px(0.)), size(px(900.), px(2_000.)), move |_, cx| cx.new(|_| Shown(view)).into_any_element());
 
-    assert_eq!(*drawn.borrow(), 8);
+    assert_eq!(*drawn.borrow(), 7);
   }
 
   #[gpui::test]
@@ -883,7 +834,7 @@ mod tests {
 
   impl gpui::Render for Heading4 {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-      div().size_full().child(header(&self.0, Heading::Chapter, &unglided(), None))
+      div().size_full().child(header(&self.0, &unglided(), None))
     }
   }
 

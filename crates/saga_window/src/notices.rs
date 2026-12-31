@@ -599,11 +599,6 @@ mod tests {
   }
 
   #[test]
-  fn a_passed_milestone_plays_the_chapter_ding() {
-    assert_eq!(event_ding("Milestone 2 passed: Release"), Some(Ding::Chapter));
-  }
-
-  #[test]
   fn an_event_reads_as_its_number_its_time_and_its_text() {
     let read = |line: &str| events_read(crate::fixtures::exited(0, line));
     let event = read("2 9 Step 2 passed: Write it\n");

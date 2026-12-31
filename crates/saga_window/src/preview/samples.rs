@@ -61,7 +61,6 @@ const TOKENS: &str = "\
 
 pub(super) const RUNNING: &str = "\
 CSV export
-milestone 1: Export from the command line
 chapter 1 / design blue: Settle the export's contract
     began 1797738023289
   passed  1. Show the user the design
@@ -84,7 +83,6 @@ chapter 2 / feature green: Write the rows
       open     1. high harm, likely: tests/export.rs:77: No test covers a value holding a comma and a quote. (rule: every value reads back)
       open     2. medium harm, certain: tests/export.rs:96: The empty table case asserts nothing. (rule: every row is written)
   locked  7. Implement the export until every test passes
-milestone 2: Export from the window
 chapter 3 / feature green: Add the export button
     needs 2
   locked  8. Draw the button beside the table's title
@@ -190,7 +188,6 @@ next: stop
 
 pub(super) const COMPLETE: &str = "\
 CSV export
-milestone 1: Export from the command line
 chapter 1: Settle the export's contract
   passed  1. Show the user the design
   passed  2. Write the export command into README.md as the contract
