@@ -368,7 +368,6 @@ pub(crate) struct Project {
   pub(crate) failure: Option<String>,
   pub(crate) agent: Option<Prepared>,
   pub(crate) agent_failure: Option<String>,
-  pub(crate) sidebar_off: bool,
   pub(crate) worked: Option<Worked>,
 }
 
@@ -410,8 +409,6 @@ pub(crate) struct ProjectRead {
   pub(crate) polled: Polled,
   pub(crate) heard: HeardPoll,
   pub(crate) inputs: Inputs,
-  /// Whether it wants sounds, once its settings could be read.
-  pub(crate) sound: Option<bool>,
 }
 
 pub(crate) fn read_project(sagas: &[PathBuf], project: &Path, known: Inputs, selected: &HashMap<SagaTab, usize>) -> ProjectRead {
@@ -424,11 +421,9 @@ pub(crate) fn read_project(sagas: &[PathBuf], project: &Path, known: Inputs, sel
         polled: (project.to_path_buf(), Err(problem)),
         heard: (project.to_path_buf(), None),
         inputs: known,
-        sound: None,
       };
     }
   };
-  let sidebar_off = report.features.is_some_and(|features| !features.sidebar);
   let requests = socket::project_requests(project);
   let sagas: Vec<form::Saga> = report.sagas.into_iter().filter(|saga| version::is_listed(project, &saga.name)).collect();
   let mut views = Vec::new();
@@ -448,7 +443,6 @@ pub(crate) fn read_project(sagas: &[PathBuf], project: &Path, known: Inputs, sel
       screens: crate::screens::shown(&view),
       looped: loops::is_loop(project, &saga.name),
       worked: saga.worked,
-      sidebar_off,
     };
     heard.push((RunKey { tab, run: saga.run }, events));
     let listed = Listed {
@@ -462,7 +456,6 @@ pub(crate) fn read_project(sagas: &[PathBuf], project: &Path, known: Inputs, sel
     polled: (project.to_path_buf(), Ok(views)),
     heard: (project.to_path_buf(), Some(heard)),
     inputs: updated_inputs(known, &sagas),
-    sound: report.features.map(|features| features.sound),
   }
 }
 
@@ -822,7 +815,6 @@ mod tests {
       failure: None,
       agent: None,
       agent_failure: None,
-      sidebar_off: false,
       worked: None,
     };
 
@@ -1014,12 +1006,7 @@ mod tests {
   }
 
   fn read_of(name: &str, sagas: Vec<form::Saga>, chosen: Option<usize>) -> ProjectRead {
-    let features = form::Features { sound: true, ..form::Features::default() };
-    let report = form::Report {
-      features: Some(features),
-      sagas,
-      ..form::Report::default()
-    };
+    let report = form::Report { sagas, ..form::Report::default() };
     let (project, saga) = project(name, &serde_json::to_string(&report).unwrap(), 0);
     let selected = chosen.map(|step| (fixtures::tab(&project.to_string_lossy(), "run"), step)).into_iter().collect();
     let read = read_project(&[saga], &project, Inputs::new(), &selected);
@@ -1062,10 +1049,10 @@ mod tests {
 
     let events: Vec<(u64, u64)> = read.heard.1.iter().flatten().flat_map(|(_, events)| events.iter().flatten()).map(|event| (event.seq, event.at)).collect();
     assert_eq!(events, [(1, 20), (2, 30)]);
-    assert_eq!((read.sound, read.inputs.get("run").cloned()), (Some(true), Some(vec![PathBuf::from("/p/run.toml")])));
+    assert_eq!(read.inputs.get("run").cloned(), Some(vec![PathBuf::from("/p/run.toml")]));
     let (listed, _, waiting) = only(read);
     assert_eq!((listed.name.as_str(), listed.run, listed.lifecycle), ("run", 7, Lifecycle::Agent));
-    assert_eq!((waiting.worked, waiting.sidebar_off, waiting.agent), (worked, true, Some(Ok(None))));
+    assert_eq!((waiting.worked, waiting.agent), (worked, Some(Ok(None))));
     assert_eq!(waiting.screens.iter().map(|(number, screens)| (*number, screens.len())).collect::<Vec<_>>(), [(1, 1)]);
   }
 
@@ -1087,7 +1074,7 @@ mod tests {
     let _ = std::fs::remove_dir_all(&project);
 
     assert!(matches!(read.polled.1, Err(View::Refused(_))) && read.heard.1.is_none());
-    assert_eq!((read.inputs, read.sound), (known, None));
+    assert_eq!(read.inputs, known);
   }
 
   #[test]

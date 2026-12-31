@@ -3,7 +3,7 @@ use crate::commands::{edit, remind, worked};
 use crate::format::saga::Saga;
 use crate::gates::drive::{Gates, Live, Manner};
 use crate::gates::outcome::Answer;
-use crate::gates::{after, attempt, build, check, outcome, review};
+use crate::gates::{attempt, build, check, outcome, review};
 use crate::output::message::{self, Block, Message};
 use crate::output::print::{self, Shown};
 use crate::output::{texts, warn};
@@ -237,14 +237,6 @@ impl Gates for Real {
   fn unchanged(&self, name: &str, state: &State) -> bool {
     let rejected = remind::last_event(name, state, |event| event.starts_with(machine::REJECTED));
     rejected.ok().flatten().is_some_and(|at| !worked::changed_since(at))
-  }
-
-  fn hooked(&self) -> bool {
-    after::runs()
-  }
-
-  fn wait_for_hook(&self) {
-    after::wait();
   }
 
   fn shows(&self, name: &str) -> anyhow::Result<()> {

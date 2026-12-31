@@ -59,9 +59,8 @@ fn review(hook: &str, hidden: bool, number: usize) -> Asked {
     "sagas/real.toml",
     &format!("version = 1\nname = \"Real\"\n\n[[step]]\nprompt = \"{}\"\ncheck = {{ gate = \"agent_review\", answers = [{}] }}\n", prompt, listed),
   );
-  write(".saga/config.toml", "[saga]\nhooks.read = \"sh .saga/reviewer.sh\"\n");
   write("config-home/saga/prompts.toml", include_str!("../../../library/prompts.toml"));
-  write("config-home/saga/config.toml", include_str!("../../../library/rules.toml"));
+  write("config-home/saga/config.toml", &format!("[saga.hooks]\nread = \"sh .saga/reviewer.sh\"\n\n{}", include_str!("../../../library/rules.toml")));
   write(".saga/reviewer.sh", REVIEWER);
   write(".saga/hook", hook);
   write("total.sh", TOTAL);

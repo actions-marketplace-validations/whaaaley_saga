@@ -278,9 +278,6 @@ pub(crate) struct Attempt {
   /// Its reviewer was asked for quotes once, so a finding whose quote saga still can't find is skipped.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub(crate) asked_for_quotes: bool,
-  /// Its builder's run began, which holds on once the attempt has become the check of that build.
-  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-  pub(crate) wrote: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Clone, Debug)]

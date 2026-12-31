@@ -103,7 +103,7 @@ hooks.read = "via claude --read-only"
 
 ### Naming the reviewer
 
-- The saga config is the person's. It is read from the global `config.toml` and the project's `.saga/config.toml`, as [Where saga finds its config](config.md#where-saga-finds-its-config) states, and the most specific `hooks.read` counts.
+- The saga config is the person's. It is one file, in which a project may have a `hooks.read` of its own, as [Where saga finds its config](config.md#where-saga-finds-its-config) states.
 - Saga runs the command through `sh -c` in the project folder.
 - Saga reads the reviewer from there alone. A saga file holding `reviewer` is invalid as any unknown key is, and no environment variable names one.
 
@@ -118,16 +118,16 @@ When no reviewer can be named, a run reaching the step stops before issuing any 
 
 | What is wrong | It prints |
 | --- | --- |
-| no config file sets `hooks.read`, or it holds only whitespace | `no read hook set: run saga init or add saga.hooks.read to <path>` |
-| a config file cannot be read for any other reason, or is not valid TOML | `cannot read <path>: <reason>` |
+| the config sets no `hooks.read`, or it holds only whitespace | `no read hook set: run saga init or add saga.hooks.read to <path>` |
+| the config cannot be read for any other reason, or is not valid TOML | `cannot read <path>: <reason>` |
 | it holds a `saga` that is not a table | `cannot read <path>: <reason>` |
-| `saga` holds a key other than `hooks`, `rules`, `round_cap`, `remind_after`, `features` and `approve_for_me`. `agents`, `agent_review`, `agent_build` and `issues` directly in it are refused too | the same, named as `saga.<key> is not a saga setting` |
+| `saga` holds a key other than `hooks`, `rules`, `round_cap`, `remind_after` and `approve_for_me`. `agents`, `agent_review`, `agent_build` and `issues` directly in it are refused too | the same, named as `saga.<key> is not a saga setting` |
 | `hooks.read` is not a string, a list included | the same, named as `saga.hooks.read is not a command` |
 
 ### One reviewer
 
 - A review step hands the work to one reviewer, whatever command `hooks.read` holds. Saga never looks inside the command, so it knows no agent, model or effort.
-- `review_limit`, one of the [rules](config.md#rules), bounds the whole review, from the reviewer's start to its last answer. When it passes, saga stops the reviewer and the review rejects with `review timed out`.
+- `agent_limit`, one of the [rules](config.md#rules), bounds the whole review, from the reviewer's start to its last answer. When it passes, saga stops the reviewer and the review rejects with `review timed out`.
 - A review whose run dies leaves its reviewer running, and the next command that takes the lock takes the review over, as [Reviews](commands.md#reviews) states.
 
 ### Placeholders in a command
@@ -140,12 +140,12 @@ hooks.read = "via claude --read-only --add-dir {review_dir}"
 ```
 
 - Each placeholder is the lowercased name of a `SAGA_*` variable the command's run is given, in braces.
-  `hooks.read` takes `{review_dir}`, `hooks.write` takes `{build_dir}`, and `hooks.after_read`, `hooks.after_write`, `hooks.issues` and `hooks.remind` take none.
+  `hooks.read` takes `{review_dir}`, `hooks.write` takes `{build_dir}`, and `hooks.issues` and `hooks.remind` take none.
 - Saga expands a placeholder only as a run starts, to that run's own value: `review/<saga>/` or `.saga/build/<saga>/`. The value is written single-quoted as one word, then the command runs through `sh -c`.
 - Every other command reading the saga config, `saga init` and `saga issues` included, reads each configured command as written, since the values differ by saga.
 
 Each mistake exits 2 at any command reading the saga config.
-`<key>` is `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues` or `hooks.remind`:
+`<key>` is `hooks.read`, `hooks.write`, `hooks.issues` or `hooks.remind`:
 
 | Mistake | It prints |
 | --- | --- |
@@ -196,7 +196,7 @@ The reviewer prints its reply on standard output and ends it with one JSON line,
 Anything else is no answer: text, a code fence after the JSON line, a JSON line that does not parse, one naming another id, a verdict, level or harm saga does not know, a missing key or an extra one, or a finding with a blank part. Saga then asks again, as often as [`asks_for_verdict`](config.md#rules) says:
 
 - It runs the same `hooks.read` command again with `reviewer.no_verdict` on standard input, which holds the whole brief again with the same id. So a reviewer that remembers nothing can answer as well as one that resumes its session. Saga reads that reply's last line the same way.
-- Only when the last follow-up also gives no answer, or `review_limit` passes first, does saga present `escalate` with `the reviewer gave no answer`.
+- Only when the last follow-up also gives no answer, or `agent_limit` passes first, does saga present `escalate` with `the reviewer gave no answer`.
 - When that last run also exited with a failure, the reviewer itself broke, and the reason says so: `the reviewer failed: <line>`. `<line>` is the last thing it printed, such as `There's an issue with the selected model`, or the last line of its standard error when it printed nothing else, or `it printed nothing`. Blank lines and lines that open with `{` are passed over. The window's log shows the same reason.
 
 ### Points a review must answer
@@ -229,7 +229,7 @@ When a point has no such answer, saga asks again:
 3. It repeats this until every point has an answer. Then the verdict counts, a `reject` with its findings and an `approve` as a pass.
 4. After as many follow-ups as [`asks_for_points`](config.md#rules) says, saga stops asking. The step is [stuck](commands.md#stuck-steps) with `no answer to <points>`, and the findings so far after it, which the agent tells the user. It never passes.
 
-- Asking again is no review round, so it takes nothing from the round cap. All of it is within the one `review_limit` of the review. When that passes after a first reply, the step is stuck in the same way.
+- Asking again is no review round, so it takes nothing from the round cap. All of it is within the one `agent_limit` of the review. When that passes after a first reply, the step is stuck in the same way.
 - A follow-up whose reply can't be read counts as one that answered nothing.
 - An `escalate` needs no answers, since the step is stuck anyway.
 - A quote saga can't find goes back first, as [Which findings stand](#which-findings-stand) states, and the points after it.
@@ -293,7 +293,7 @@ Only findings that stand reach the agent. Saga decides on each in this order, by
 4. A finding whose quote is still not found is skipped, its reason `the quoted lines are not in <file>`, unless `unproven_findings` says `send`. When the follow-up gives no answer, the first answer counts and its findings with no quote found are skipped so.
 5. Every other one stands, `certain` or `likely`. The level goes with it, so the agent knows which to look at twice.
 
-- A reviewer is sent back for its quotes as often as `asks_for_quotes` says, for a reply saga cannot read as often as `asks_for_verdict` says, and for [points it left out](#points-a-review-must-answer) as often as `asks_for_points` says, all within the one `review_limit` of its review.
+- A reviewer is sent back for its quotes as often as `asks_for_quotes` says, for a reply saga cannot read as often as `asks_for_verdict` says, and for [points it left out](#points-a-review-must-answer) as often as `asks_for_points` says, all within the one `agent_limit` of its review.
 - A step none of whose findings stand passes, as an approval does, and the output says how many were skipped. With `empty_rejection` on `ask`, it counts as `escalate` instead, with the reason `the reviewer rejected, and saga skipped every finding`.
 - Under the output of the run that decided it, saga writes one line in the agent log for each skipped finding, `saga: skipped: <finding>: <reason>`. The reviewer's own answer above keeps each finding whole.
 - `review timed out` and `review interrupted` are saga's own words, not a reviewer's finding, so they always stand.
@@ -302,7 +302,7 @@ Only findings that stand reach the agent. Saga decides on each in this order, by
 ## Agent builder gates
 
 An agent builder gate is an `agent_build` step, `check = { gate = "agent_build", run = "<command>" }`.
-Its work goes to the builder the user sets as `hooks.write`, beside the reviewer. The agent working the saga manages it, while another agent, such as a local model, writes the code:
+Its work goes to the builder you set as `hooks.write`, beside the reviewer. The agent working the saga manages it, while another agent, such as a local model, writes the code:
 
 ```toml
 [saga]
@@ -321,8 +321,8 @@ The check alone decides:
 
 - The builder's work comes back as its edits to the working tree, never as a verdict. Once it exits, saga runs `run` under the gate's lock, and the gate opens only when that exits 0. A builder that exits non-zero still has its check run. When that check fails too, the reason opens with `the builder failed: <line>`, the last line the builder printed, its last error when it printed nothing else, or `it printed nothing`.
 - A failed check stops the run with `stop: build failed: <reason>` and counts one failure as any failed check does. `saga go` hands the step to the builder again.
-- A builder that runs past [`build_limit`](config.md#rules) is stopped with its process group. The run stops with `stop: build failed: builder timed out`, counting one failure and running no check.
-- A run reaching the step stops before running anything with `no write hook set: add saga.hooks.write to <path>` when the saga config names no builder or `hooks.write` holds only whitespace. It stops with `cannot read <path>: <reason>` for an unreadable config.
+- A builder that runs past [`agent_limit`](config.md#rules) is stopped with its process group. The run stops with `stop: build failed: builder timed out`, counting one failure and running no check.
+- With no `hooks.write`, or a blank one, the working agent writes the step itself and a run starts only its check. The step then reads in `saga status` and the window as a `command_succeed` step does, so one saga runs either way without an edit.
 
 ### Keeping one session across steps
 

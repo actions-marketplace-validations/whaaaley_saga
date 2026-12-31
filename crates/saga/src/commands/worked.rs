@@ -24,7 +24,7 @@ pub(crate) fn add_to(sagas: &mut [Saga]) -> anyhow::Result<()> {
     let turn = turn_began(&saga.name);
     let seen = [modified(Path::new(&store::state_path(&saga.name))), edited, turn].into_iter().flatten().max();
     let Some(seen) = seen else { continue };
-    let until = turn.map(|turn| turn + rules.idle_after_waking.time()).into_iter().fold(seen + rules.idle_after.time(), SystemTime::max);
+    let until = turn.map(|turn| turn + rules.idle_after.time()).into_iter().fold(seen + rules.idle_after.time(), SystemTime::max);
     saga.worked = Some(Worked { at: millis(seen), until: millis(until) });
   }
   Ok(())

@@ -88,10 +88,8 @@ mod sign_off;
 mod sign_off_facts;
 #[cfg(test)]
 mod small_window_test;
-mod smoothing;
 mod socket;
 mod sound;
-mod start_shortcuts;
 mod style;
 #[cfg_attr(unix, path = "linux.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -274,7 +272,6 @@ struct SagaWindow {
   writing: bool,
   focus_next: Option<FocusHandle>,
   backlogs: HashMap<PathBuf, issues::Backlog>,
-  muted: HashSet<PathBuf>,
   others_failure: Option<String>,
   toasts: Toasts,
   toast_wake: Option<std::time::Instant>,
@@ -457,7 +454,6 @@ impl SagaWindow {
       writing: false,
       focus_next: None,
       backlogs: HashMap::new(),
-      muted: HashSet::new(),
       others_failure: None,
       toasts: Toasts::default(),
       toast_wake: None,
@@ -1348,7 +1344,7 @@ impl SagaWindow {
         let Some(state) = this.states.get_mut(&tab) else { return };
         match read {
           Ok(read) => {
-            state.agent = read.filter(|_| !state.sidebar_off);
+            state.agent = read;
             state.agent_failure = None;
           }
           Err(problem) => state.agent_failure = Some(problem),
@@ -1367,7 +1363,7 @@ impl SagaWindow {
   }
 
   fn read_tab_past(&mut self, tab: SagaTab, cx: &mut Context<Self>) {
-    let shown = self.states.get(&tab).filter(|state| !state.sidebar_off).and_then(|state| state.view.as_ref());
+    let shown = self.states.get(&tab).and_then(|state| state.view.as_ref());
     let Some(View::Saga { status, state, .. }) = shown else { return };
     let mut past = sidebar::past_steps(&status.chapters, parse::active_number(status, state.complete()));
     if self.shown_loop.as_ref() == Some(&tab) {
@@ -1835,7 +1831,7 @@ impl SagaWindow {
   }
 
   fn sidebar_available(&self) -> bool {
-    self.shown_tab().and_then(|tab| self.states.get(tab)).is_some_and(|state| !state.sidebar_off)
+    self.shown_tab().and_then(|tab| self.states.get(tab)).is_some()
   }
 
   /// Begins a poll, and names the projects to read though nothing told of a change.
@@ -2726,7 +2722,6 @@ impl SagaWindow {
     let event = notices::Event::Poll {
       polls: &notice_polls,
       heard: &heard,
-      muted: &self.muted,
       shown: shown.as_ref(),
     };
     let (seen, noticed) = notices::notice(&self.notices, &event);
@@ -2744,7 +2739,7 @@ impl SagaWindow {
       }
     }
     self.pulses.retain(|_, at| at.elapsed() < animation::DING_FADE);
-    if let Some(ding) = noticed.ding {
+    if let Some(ding) = noticed.ding.filter(|_| !self.player.is_empty()) {
       let player = self.player.clone();
       std::thread::spawn(move || sound::played_through(&player, ding));
     }
@@ -2759,14 +2754,13 @@ impl SagaWindow {
         failure: None,
         agent: None,
         agent_failure: None,
-        sidebar_off: false,
         worked: None,
         screens: Vec::new(),
       });
       state.sign_off = waiting.sign_off;
       state.screens = waiting.screens;
       if let View::Saga { status, .. } = &view {
-        (state.worked, state.sidebar_off) = (waiting.worked, waiting.sidebar_off);
+        state.worked = waiting.worked;
         let steps: Vec<usize> = status.chapters.iter().map(|chapter| chapter.number).collect();
         if sidebar::kept_selection(self.selected.get(&tab).copied(), &steps).is_none() && self.selected.remove(&tab).is_some() {
           cleared.push(tab.clone());
@@ -2782,7 +2776,7 @@ impl SagaWindow {
           if let Some(worker) = read.as_ref().and_then(|read| read.worker.clone()) {
             self.loop_workers.insert(tab.clone(), (place, worker));
           }
-          state.agent = read.filter(|_| !state.sidebar_off);
+          state.agent = read;
           state.agent_failure = None;
         }
         Some(Err(problem)) => state.agent_failure = Some(problem),
@@ -2901,14 +2895,6 @@ fn main() {
   if let Some(line) = warning {
     eprintln!("{}", line);
   }
-  let (smoothing, warning) = smoothing::configured_smoothing(env::var_os("XDG_CONFIG_HOME").as_deref(), env::var_os("HOME").as_deref());
-  if let Some(line) = warning {
-    eprintln!("{}", line);
-  }
-  let (shortcuts_on_start, warning) = start_shortcuts::configured_shortcuts(env::var_os("XDG_CONFIG_HOME").as_deref(), env::var_os("HOME").as_deref());
-  if let Some(line) = warning {
-    eprintln!("{}", line);
-  }
   let layout_file = layout::layout_path(env::var_os("XDG_CONFIG_HOME").as_deref(), env::var_os("HOME").as_deref());
   let (layout_file, layout) = match layout_file {
     Some(path) => match layout::loaded_layout(fs::read_to_string(&path)) {
@@ -2926,7 +2912,6 @@ fn main() {
   system::before_window();
   let application = gpui_platform::application().with_assets(Assets);
   application.run(move |cx: &mut App| {
-    cx.set_text_rendering_mode(smoothing);
     let inter = vec![Cow::Borrowed(INTER_REGULAR), Cow::Borrowed(INTER_SEMIBOLD)];
     if let Err(error) = cx.text_system().add_fonts(inter) {
       eprintln!("cannot load Inter: {}", error);
@@ -3029,7 +3014,6 @@ fn main() {
               let results = tabs::replayed(&mut cache, &open);
               let open = open.clone();
               let landed = move |window: &mut SagaWindow, cx: &mut Context<SagaWindow>| {
-                notices::mute(&mut window.muted, project, read.sound);
                 window.first_read = window.first_read.progressed();
                 window.polled(results, open, started, cx);
               };
@@ -3048,7 +3032,6 @@ fn main() {
             let everything = open.clone();
             let settled = |window: &mut SagaWindow, cx: &mut Context<SagaWindow>| {
               window.backlogs.retain(|project, _| open.contains(project));
-              window.muted.retain(|project| open.contains(project));
               window.others = open.iter().map(|project| (project.clone(), socket::project_requests(project))).collect();
               window.others_failure = window.others_failure.take().filter(|_| window.others_pressing.is_some());
               window.first_read = window.first_read.settle();
@@ -3077,7 +3060,6 @@ fn main() {
           layout_file: layout_file.clone(),
           layout: layout.clone(),
           player: player.clone(),
-          showing_shortcuts: shortcuts_on_start && system::trouble().is_none(),
           sagas: sagas.clone(),
           executable: executable.clone(),
           started_build,
@@ -3139,7 +3121,6 @@ mod tests {
         failure: None,
         agent: None,
         agent_failure: None,
-        sidebar_off: false,
         worked: None,
         screens: Vec::new(),
       };

@@ -1,4 +1,4 @@
-use crate::features;
+use crate::config;
 use crate::format::saga::{Chapter, Check, Saga};
 use crate::gates::{outcome, router};
 use crate::output::message::{self, Block, Guide, Message};
@@ -84,7 +84,7 @@ impl Shown<'_> {
   }
 
   fn builds(&self) -> anyhow::Result<bool> {
-    Ok(matches!(self.working().map(|working| &working.check), Some(Check::Build { .. })) && features::enabled(features::BUILDER)?)
+    Ok(matches!(self.working().map(|working| &working.check), Some(Check::Build { .. })) && config::load()?.hook("write").is_some())
   }
 
   pub(crate) fn stop_words(&self, seen: &Seen) -> anyhow::Result<Option<String>> {

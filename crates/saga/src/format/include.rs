@@ -1,4 +1,4 @@
-use crate::features;
+use crate::config;
 use crate::format::ids;
 use crate::format::saga::{Asks, Chapter, ChapterEntry, Check, Entry, INCLUDE_DEPTH, Saga, SagaFile, When, WrittenCheck};
 use crate::format::version::SAGA_VERSION;
@@ -248,7 +248,7 @@ pub(crate) fn splice(path: &str, text: &str, open: Vec<PathBuf>) -> anyhow::Resu
           check,
           by_user,
           user_only,
-          stand_in: by_user && !user_only && features::approves_for_user(),
+          stand_in: by_user && !user_only && config::load().is_ok_and(|settings| settings.approve_for_me()),
           steps,
           whens: Vec::new(),
         };

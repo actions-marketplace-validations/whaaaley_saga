@@ -223,11 +223,6 @@ impl Wording {
 }
 
 impl Sent {
-  /// The record a hook after an agent's run reads: facts in fixed keys, and no words.
-  pub(crate) fn record(line: &crate::gates::after::Line) -> anyhow::Result<Sent> {
-    Ok(Sent(serde_json::to_string(line)?))
-  }
-
   pub(crate) fn as_str(&self) -> &str {
     &self.0
   }

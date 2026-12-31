@@ -1,14 +1,10 @@
-use crate::config;
-use crate::gates::review;
+use crate::config::{self, Settings};
 use anyhow::Context;
 use serde_json::{Map, Value};
 use std::time::Duration;
 
 /// What `saga init` writes into a config that lacks it. Nothing else reads it, so a missing rule is never filled from here.
 pub(crate) const STARTER: &str = include_str!("../../../library/rules.toml");
-
-/// How a rule's key begins once the config's tables are merged.
-pub(crate) const PREFIX: &str = "rules.";
 
 enum Takes {
   Time,
@@ -17,15 +13,12 @@ enum Takes {
   Empty,
 }
 
-const RULES: [(&str, Takes); 16] = [
+const RULES: [(&str, Takes); 13] = [
   ("check_limit", Takes::Time),
-  ("review_limit", Takes::Time),
-  ("build_limit", Takes::Time),
-  ("hook_limit", Takes::Time),
-  ("after_hook_limit", Takes::Time),
+  ("agent_limit", Takes::Time),
+  ("script_limit", Takes::Time),
   ("wait_limit", Takes::Time),
   ("idle_after", Takes::Time),
-  ("idle_after_waking", Takes::Time),
   ("shown_lines", Takes::Count { least: 1 }),
   ("asks_for_verdict", Takes::Count { least: 0 }),
   ("asks_for_quotes", Takes::Count { least: 0 }),
@@ -69,13 +62,12 @@ pub(crate) struct Fate {
 #[derive(Clone, Debug)]
 pub(crate) struct Rules {
   pub(crate) check_limit: Limit,
-  pub(crate) review_limit: Limit,
-  pub(crate) build_limit: Limit,
-  pub(crate) hook_limit: Limit,
-  pub(crate) after_hook_limit: Limit,
+  /// For a reviewer and a builder alike.
+  pub(crate) agent_limit: Limit,
+  /// For the scripts behind `hooks.issues` and `hooks.remind`.
+  pub(crate) script_limit: Limit,
   pub(crate) wait_limit: Limit,
   pub(crate) idle_after: Limit,
-  pub(crate) idle_after_waking: Limit,
   pub(crate) shown_lines: Count,
   pub(crate) asks_for_verdict: Count,
   pub(crate) asks_for_quotes: Count,
@@ -126,15 +118,13 @@ pub(crate) fn refused(rules: &Map<String, Value>) -> Option<String> {
   })
 }
 
-struct Set {
-  tools: Map<String, Value>,
-}
+struct Set(Settings);
 
 impl Set {
   fn read<T>(&self, name: &str, read: impl Fn(&Value) -> Option<T>) -> anyhow::Result<T> {
-    let file = config::global_file().unwrap_or_else(|| config::LOCAL_CONFIG.into());
+    let file = config::file()?;
     let missing = || format!("{} has no saga.rules.{}: run saga init, which adds it", file.display(), name);
-    self.tools.get(&format!("{}{}", PREFIX, name)).and_then(read).with_context(missing)
+    self.0.rule(name).and_then(read).with_context(missing)
   }
 
   fn limit(&self, name: &str) -> anyhow::Result<Limit> {
@@ -151,22 +141,17 @@ impl Set {
 }
 
 pub(crate) fn load() -> anyhow::Result<Rules> {
-  let (path, read) = config::load();
-  let tools = review::tools_config_of(&path, &read)?.unwrap_or_default();
-  of(tools)
+  of(config::load()?)
 }
 
-fn of(tools: Map<String, Value>) -> anyhow::Result<Rules> {
-  let set = Set { tools };
+fn of(settings: Settings) -> anyhow::Result<Rules> {
+  let set = Set(settings);
   Ok(Rules {
     check_limit: set.limit("check_limit")?,
-    review_limit: set.limit("review_limit")?,
-    build_limit: set.limit("build_limit")?,
-    hook_limit: set.limit("hook_limit")?,
-    after_hook_limit: set.limit("after_hook_limit")?,
+    agent_limit: set.limit("agent_limit")?,
+    script_limit: set.limit("script_limit")?,
     wait_limit: set.limit("wait_limit")?,
     idle_after: set.limit("idle_after")?,
-    idle_after_waking: set.limit("idle_after_waking")?,
     shown_lines: set.count("shown_lines")?,
     asks_for_verdict: set.count("asks_for_verdict")?,
     asks_for_quotes: set.count("asks_for_quotes")?,
@@ -184,10 +169,7 @@ pub(crate) mod first {
   use super::*;
 
   pub(crate) fn rules() -> Rules {
-    let starter: Value = toml::from_str(STARTER).unwrap();
-    let rules = starter["saga"]["rules"].as_object().unwrap();
-    assert_eq!(refused(rules), None);
-    of(rules.iter().map(|(name, value)| (format!("{}{}", PREFIX, name), value.clone())).collect()).unwrap()
+    of(config::merged(STARTER, std::path::Path::new("/")).unwrap()).unwrap()
   }
 
   pub(crate) fn limit(time: Duration) -> Limit {

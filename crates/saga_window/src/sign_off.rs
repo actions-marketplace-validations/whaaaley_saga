@@ -102,7 +102,6 @@ pub(crate) struct SignOffs {
   pub(crate) screens: Vec<(usize, Vec<crate::screens::Screen>)>,
   pub(crate) looped: bool,
   pub(crate) worked: Option<Worked>,
-  pub(crate) sidebar_off: bool,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]

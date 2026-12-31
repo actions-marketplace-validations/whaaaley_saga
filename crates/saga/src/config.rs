@@ -1,24 +1,62 @@
-use crate::features::APPROVE_FOR_ME;
-use crate::gates::review;
+use crate::gates::{placeholders, review};
 use crate::rules;
 use crate::state::agents::UNNAMED;
+use anyhow::Context;
+use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(crate) const LOCAL_CONFIG: &str = ".saga/config.toml";
-pub(crate) const READ: &str = "hooks.read";
-pub(crate) const WRITE: &str = "hooks.write";
-pub(crate) const AFTER_READ: &str = "hooks.after_read";
-pub(crate) const AFTER_WRITE: &str = "hooks.after_write";
-pub(crate) const ISSUES: &str = "hooks.issues";
-pub(crate) const REMIND: &str = "hooks.remind";
-pub(crate) const READ_NAME: &str = "hooks.read.name";
-pub(crate) const WRITE_NAME: &str = "hooks.write.name";
-const COMMAND_KEYS: [&str; 6] = [READ, WRITE, AFTER_READ, AFTER_WRITE, ISSUES, REMIND];
-const HOOKS: [&str; 6] = ["read", "write", "after_read", "after_write", "issues", "remind"];
+/// The hooks there are, with the places saga fills in each one's command.
+const HOOKS: [(&str, &[&str]); 4] = [("read", &["review_dir"]), ("write", &["build_dir"]), ("issues", &[]), ("remind", &[])];
 
-type Table = serde_json::Map<String, serde_json::Value>;
-type Failure = (PathBuf, std::io::Result<String>);
+const LOCAL_CONFIG: &str = ".saga/config.toml";
+
+pub(crate) const DEFAULT_ROUND_CAP: usize = 10;
+const DEFAULT_MINUTES: u64 = 60;
+
+type Table = Map<String, Value>;
+
+/// A hook's command, and the name its agent is shown under. They are read together, so a name never goes to a run of another command.
+#[derive(Clone)]
+pub(crate) struct Hook {
+  pub(crate) command: String,
+  pub(crate) name: Option<String>,
+}
+
+/// What the config says of the project saga runs in.
+#[derive(Default)]
+pub(crate) struct Settings {
+  saga: Table,
+}
+
+impl Settings {
+  /// The hook with this name, if it has a command. A blank one turns off what the settings for every project name.
+  pub(crate) fn hook(&self, name: &str) -> Option<Hook> {
+    let hook = read_hook(name, self.saga.get("hooks")?.get(name)?).ok()?;
+    Some(hook).filter(|hook| !hook.command.trim().is_empty())
+  }
+
+  pub(crate) fn reviewer(&self) -> anyhow::Result<Hook> {
+    let missing = || file().map(|path| format!("no read hook set: run saga init or add saga.hooks.read to {}", path.display())).unwrap_or_default();
+    self.hook("read").with_context(missing)
+  }
+
+  pub(crate) fn rule(&self, name: &str) -> Option<&Value> {
+    self.saga.get("rules")?.get(name)
+  }
+
+  pub(crate) fn approve_for_me(&self) -> bool {
+    self.saga.get("approve_for_me").and_then(Value::as_bool).unwrap_or(false)
+  }
+
+  pub(crate) fn round_cap(&self) -> usize {
+    self.saga.get("round_cap").and_then(Value::as_u64).map_or(DEFAULT_ROUND_CAP, |cap| cap as usize)
+  }
+
+  pub(crate) fn remind_after(&self) -> u64 {
+    self.saga.get("remind_after").and_then(Value::as_u64).unwrap_or(DEFAULT_MINUTES)
+  }
+}
 
 pub(crate) fn global_dir() -> Option<PathBuf> {
   match std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
@@ -27,8 +65,9 @@ pub(crate) fn global_dir() -> Option<PathBuf> {
   }
 }
 
-pub(crate) fn global_file() -> Option<PathBuf> {
-  global_dir().map(|folder| folder.join("config.toml"))
+/// The one file that holds settings.
+pub(crate) fn file() -> anyhow::Result<PathBuf> {
+  global_dir().map(|folder| folder.join("config.toml")).context("no folder for config.toml: set XDG_CONFIG_HOME or HOME")
 }
 
 fn home() -> Option<PathBuf> {
@@ -39,163 +78,86 @@ pub(crate) fn project() -> PathBuf {
   fs::canonicalize(".").unwrap_or_else(|_| PathBuf::from("."))
 }
 
-pub(crate) fn local_file() -> PathBuf {
-  project().join(LOCAL_CONFIG)
-}
-
 pub(crate) fn search_folders() -> Vec<PathBuf> {
   let mut folders = vec![project()];
   folders.extend(global_dir());
   folders
 }
 
-pub(crate) fn inputs() -> Vec<PathBuf> {
-  let mut files: Vec<PathBuf> = global_file().into_iter().collect();
-  files.push(local_file());
-  files
+fn read_hook(name: &str, set: &Value) -> Result<Hook, String> {
+  let not_a_command = || format!("saga.hooks.{} is not a command", name);
+  let plain = |set: &Value| set.as_str().map(String::from).ok_or_else(not_a_command);
+  let Some(table) = set.as_object().filter(|_| ["read", "write"].contains(&name)) else {
+    return Ok(Hook { command: plain(set)?, name: None });
+  };
+  if let Some(key) = table.keys().find(|key| !["name", "run"].contains(&key.as_str())) {
+    return Err(format!("saga.hooks.{} holds {}, and takes only name and run", name, key));
+  }
+  let command = plain(table.get("run").ok_or_else(|| format!("saga.hooks.{} has no run", name))?)?;
+  let words = |called: &Value| called.as_str().map(|called| called.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|called| !called.is_empty());
+  match table.get("name").map(words) {
+    Some(None) => Err(format!("saga.hooks.{} has a name that is not a nonempty string", name)),
+    Some(Some(called)) if called == UNNAMED => Err(format!("saga.hooks.{} has the name {}, which stands for no name", name, UNNAMED)),
+    called => Ok(Hook { command, name: called.flatten() }),
+  }
 }
 
-pub(crate) fn sources() -> Vec<PathBuf> {
-  inputs().into_iter().filter(|file| file.is_file()).collect()
+fn hooks_fault(hooks: &Value) -> Option<String> {
+  let Some(hooks) = hooks.as_object() else { return Some(String::from("saga.hooks is not a table")) };
+  hooks.iter().find_map(|(name, set)| {
+    let Some((_, places)) = HOOKS.iter().find(|(hook, _)| hook == name) else {
+      return Some(format!("saga.hooks.{} is not a hook", name));
+    };
+    match read_hook(name, set) {
+      Ok(hook) => placeholders::refused(&hook.command, &format!("hooks.{}", name), places),
+      Err(fault) => Some(fault),
+    }
+  })
 }
 
-fn refused(path: &Path, reason: String) -> Failure {
-  (path.to_path_buf(), Err(std::io::Error::other(reason)))
+/// What is wrong with one table of settings, if anything is.
+fn fault(saga: &Table) -> Option<String> {
+  let whole = |value: &Value| value.as_u64().is_some_and(|number| number >= 1);
+  saga.iter().find_map(|(key, value)| match key.as_str() {
+    "hooks" => hooks_fault(value),
+    "rules" => value.as_object().map_or_else(|| Some(String::from("saga.rules is not a table")), rules::refused),
+    "round_cap" | "remind_after" => (!whole(value)).then(|| format!("saga.{} is not a whole number of at least 1", key)),
+    "approve_for_me" => (!value.is_boolean()).then(|| format!("saga.{} takes true or false", key)),
+    _ => Some(format!("saga.{} is not a saga setting", key)),
+  })
 }
 
-fn rebase_commands(table: &mut Table, folder: &Path) {
-  for key in COMMAND_KEYS {
-    if let Some(serde_json::Value::String(command)) = table.get_mut(key) {
+/// One table of settings, once nothing is wrong with it. A script a hook names is looked for beside the config.
+fn table(saga: &Value, folder: &Path) -> anyhow::Result<Table> {
+  let mut saga = saga.as_object().cloned().context("saga is not a table")?;
+  if let Some(fault) = fault(&saga) {
+    anyhow::bail!(fault);
+  }
+  for set in saga.get_mut("hooks").and_then(Value::as_object_mut).into_iter().flat_map(Map::values_mut) {
+    let command = if set.is_object() { set.get_mut("run") } else { Some(set) };
+    if let Some(Value::String(command)) = command {
       *command = review::rebase_command(command, folder);
     }
   }
+  Ok(saga)
 }
 
-struct Layer {
-  saga: Option<Table>,
-  window: Option<Table>,
-}
-
-fn flatten(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
-  if let Some(key) = saga.keys().find(|key| key.contains('.')) {
-    return Err(refused(shown, format!("saga.{} is not a saga setting", key)));
-  }
-  flatten_rules(shown, saga)?;
-  let Some(hooks) = saga.remove("hooks") else { return Ok(()) };
-  let Some(hooks) = hooks.as_object() else { return Err(refused(shown, String::from("saga.hooks is not a table"))) };
-  for (hook, set) in hooks {
-    if !HOOKS.contains(&hook.as_str()) {
-      return Err(refused(shown, format!("saga.hooks.{} is not a hook", hook)));
-    }
-    let key = format!("hooks.{}", hook);
-    let nameless = [AFTER_READ, AFTER_WRITE, ISSUES, REMIND].contains(&key.as_str());
-    let (command, name) = if nameless {
-      (set.clone(), None)
-    } else {
-      command_and_name(set).map_err(|reason| refused(shown, format!("saga.{} {}", key, reason)))?
-    };
-    if !nameless {
-      saga.insert(format!("{}.name", key), name.map_or(serde_json::Value::Null, serde_json::Value::String));
-    }
-    saga.insert(key, command);
-  }
-  Ok(())
-}
-
-fn flatten_rules(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
-  let Some(set) = saga.remove("rules") else { return Ok(()) };
-  let Some(set) = set.as_object() else { return Err(refused(shown, String::from("saga.rules is not a table"))) };
-  if let Some(reason) = rules::refused(set) {
-    return Err(refused(shown, reason));
-  }
-  saga.extend(set.iter().map(|(rule, value)| (format!("{}{}", rules::PREFIX, rule), value.clone())));
-  Ok(())
-}
-
-/// A plain command names nobody, which also takes back the name another config gave the hook it replaces.
-fn command_and_name(set: &serde_json::Value) -> Result<(serde_json::Value, Option<String>), String> {
-  let Some(table) = set.as_object() else { return Ok((set.clone(), None)) };
-  if let Some(key) = table.keys().find(|key| !["name", "run"].contains(&key.as_str())) {
-    return Err(format!("holds {}, and takes only name and run", key));
-  }
-  let Some(run) = table.get("run") else { return Err(String::from("has no run")) };
-  let named = table.get("name").map(|name| name.as_str().map(|name| name.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|name| !name.is_empty()));
-  match named {
-    Some(None) => Err(String::from("has a name that is not a nonempty string")),
-    Some(Some(name)) if name == UNNAMED => Err(format!("has the name {}, which stands for no name", UNNAMED)),
-    named => Ok((run.clone(), named.flatten())),
-  }
-}
-
-fn layer_of(shown: &Path, tables: &Table, folder: Option<&Path>) -> Result<Layer, Failure> {
-  let table = |name: &str| tables.get(name).and_then(serde_json::Value::as_object).cloned();
-  let mut saga = table("saga");
-  if let Some(saga) = saga.as_mut() {
-    flatten(shown, saga)?;
-  }
-  if let (Some(saga), Some(folder)) = (saga.as_mut(), folder) {
-    rebase_commands(saga, folder);
-  }
-  Ok(Layer { saga, window: table("saga-window") })
-}
-
-fn checked(shown: &Path, tables: &Table, layer: &Layer) -> Result<(), Failure> {
-  let mut probe = Table::new();
-  for (name, value) in tables {
-    if name != "project" {
-      probe.insert(name.clone(), value.clone());
+/// Hooks and rules are replaced one by one, any other setting whole.
+fn overlay(into: &mut Table, over: Table) {
+  for (key, value) in over {
+    let own = if ["hooks", "rules"].contains(&key.as_str()) { into.get_mut(&key).and_then(Value::as_object_mut) } else { None };
+    match (own, value) {
+      (Some(own), Value::Object(over)) => own.extend(over),
+      (_, value) => drop(into.insert(key, value)),
     }
   }
-  if let Some(saga) = &layer.saga {
-    probe.insert(String::from("saga"), serde_json::Value::Object(saga.clone()));
-  }
-  if let Some(window) = &layer.window {
-    probe.insert(String::from("saga-window"), serde_json::Value::Object(window.clone()));
-  }
-  let text = serde_json::Value::Object(probe).to_string();
-  match review::tools_config_of(shown, &Ok(text.clone())) {
-    Ok(_) => Ok(()),
-    Err(_) => Err((shown.to_path_buf(), Ok(text))),
-  }
 }
 
-fn parsed(path: &Path, shown: &Path) -> Result<Option<Table>, Failure> {
-  let text = match fs::read_to_string(path) {
-    Ok(text) => text,
-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-    Err(error) => return Err((shown.to_path_buf(), Err(error))),
-  };
-  toml::from_str::<Table>(&text).map(Some).map_err(|error| refused(shown, error.message().trim().to_string()))
-}
-
-const MACHINE_ONLY: [&str; 3] = ["sound_command", "subpixel_text", "shortcuts_on_start"];
-
-fn sound_elsewhere(shown: &Path, window: &Option<Table>) -> Result<(), Failure> {
-  if let Some(key) = MACHINE_ONLY.iter().find(|key| window.as_ref().is_some_and(|window| window.contains_key(**key))) {
-    let global = global_file().map(|file| file.display().to_string()).unwrap_or_default();
-    return Err(refused(shown, format!("saga-window.{} is allowed only in the top-level [saga-window] of {}", key, global)));
-  }
-  Ok(())
-}
-
-fn approval_elsewhere(shown: &Path, saga: &Option<Table>) -> Result<(), Failure> {
-  if saga.as_ref().is_some_and(|saga| saga.contains_key(APPROVE_FOR_ME)) {
-    let reason = format!("{} in {} belongs in the global config", APPROVE_FOR_ME, shown.display());
-    return Err((shown.to_path_buf(), Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, reason))));
-  }
-  Ok(())
-}
-
-fn machine_settings_taken(shown: &Path, window: &mut Table) -> Result<(), Failure> {
-  for key in ["subpixel_text", "shortcuts_on_start"] {
-    if window.get(key).is_some_and(|value| !value.is_boolean()) {
-      return Err(refused(shown, format!("saga-window.{} takes true or false", key)));
-    }
-  }
-  for key in MACHINE_ONLY {
-    window.remove(key);
-  }
-  Ok(())
+fn check_window(tables: &Table) -> anyhow::Result<()> {
+  let Some(window) = tables.get("saga-window") else { return Ok(()) };
+  let window = window.as_object().context("saga-window is not a table")?;
+  let unknown = window.keys().find(|key| *key != "sound_command");
+  unknown.map_or(Ok(()), |key| Err(anyhow::anyhow!("saga-window.{} is not a saga-window setting", key)))
 }
 
 fn expanded(key: &str) -> Option<PathBuf> {
@@ -205,83 +167,56 @@ fn expanded(key: &str) -> Option<PathBuf> {
   Path::new(key).is_absolute().then(|| PathBuf::from(key))
 }
 
+/// The folder a project's block names, and whether it means every project inside it.
+fn named(key: &str) -> Option<(PathBuf, bool)> {
+  let (folder, every) = key.strip_suffix("/**").map_or((key, false), |folder| (folder, true));
+  let folder = folder.strip_suffix('/').filter(|folder| !folder.is_empty()).unwrap_or(folder);
+  expanded(folder).map(|folder| (folder, every))
+}
+
+/// How closely a block names this project, if it does: its own path before a folder above it, and a longer path before a shorter.
 pub(crate) fn rank(key: &str, here: &Path) -> Option<(bool, usize)> {
-  let (folder, every) = match key.strip_suffix("/**") {
-    Some(folder) => (folder, true),
-    None => (key.strip_suffix('/').filter(|folder| !folder.is_empty()).unwrap_or(key), false),
-  };
-  let folder = expanded(folder)?;
+  let (folder, every) = named(key)?;
   let folder = fs::canonicalize(&folder).unwrap_or(folder);
   let matches = if every { here.starts_with(&folder) && here != folder } else { here == folder };
   matches.then(|| (!every, folder.as_os_str().len()))
 }
 
-fn project_layers(path: &Path, tables: &Table, folder: &Path) -> Result<Vec<Layer>, Failure> {
+/// The settings for this project alone, the closest last. Every block is checked, also another project's.
+fn blocks(tables: &Table, folder: &Path) -> anyhow::Result<Vec<Table>> {
   let Some(projects) = tables.get("project") else { return Ok(Vec::new()) };
-  let Some(projects) = projects.as_object() else { return Err(refused(path, String::from("project is not a table"))) };
+  let projects = projects.as_object().context("project is not a table")?;
   let here = project();
   let mut matched = Vec::new();
-  for (key, value) in projects {
-    let folder_key = key.strip_suffix("/**").unwrap_or(key);
-    let (Some(value), Some(_)) = (value.as_object(), expanded(folder_key.strip_suffix('/').filter(|folder| !folder.is_empty()).unwrap_or(folder_key))) else {
-      return Err(refused(path, format!("project.{} is not an absolute or ~/ path", key)));
-    };
-    let layer = layer_of(path, value, Some(folder))?;
-    sound_elsewhere(path, &layer.window)?;
-    checked(path, &Table::new(), &layer)?;
-    if let Some(found) = rank(key, &here) {
-      matched.push((found, layer));
+  for (key, block) in projects {
+    let block = block.as_object().filter(|_| named(key).is_some()).with_context(|| format!("project.{} is not an absolute or ~/ path", key))?;
+    if let Some(other) = block.keys().find(|name| *name != "saga") {
+      anyhow::bail!("project.{} holds {}, and takes only saga", key, other);
     }
+    let saga = block.get("saga").map(|saga| table(saga, folder)).transpose()?.unwrap_or_default();
+    matched.extend(rank(key, &here).map(|rank| (rank, saga)));
   }
-  matched.sort_by_key(|(found, _)| *found);
-  Ok(matched.into_iter().map(|(_, layer)| layer).collect())
+  matched.sort_by_key(|(rank, _)| *rank);
+  Ok(matched.into_iter().map(|(_, saga)| saga).collect())
 }
 
-fn layers() -> Result<Vec<Layer>, Failure> {
-  let mut found = Vec::new();
-  if let Some(path) = global_file()
-    && let Some(tables) = parsed(&path, &path)?
-  {
-    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut top = layer_of(&path, &tables, Some(&folder))?;
-    if let Some(window) = top.window.as_mut() {
-      machine_settings_taken(&path, window)?;
-    }
-    checked(&path, &tables, &top)?;
-    found.push(top);
-    found.extend(project_layers(&path, &tables, &folder)?);
-  }
-  let shown = PathBuf::from(LOCAL_CONFIG);
-  if let Some(tables) = parsed(&local_file(), &shown)? {
-    let local = layer_of(&shown, &tables, None)?;
-    approval_elsewhere(&shown, &local.saga)?;
-    sound_elsewhere(&shown, &local.window)?;
-    checked(&shown, &tables, &local)?;
-    found.push(local);
-  }
-  Ok(found)
+/// Settings from the config's text, its hooks' scripts looked for in this folder.
+pub(crate) fn merged(text: &str, folder: &Path) -> anyhow::Result<Settings> {
+  let tables: Table = toml::from_str(text).map_err(|error| anyhow::anyhow!("{}", error.message().trim()))?;
+  check_window(&tables)?;
+  let mut saga = tables.get("saga").map(|saga| table(saga, folder)).transpose()?.unwrap_or_default();
+  blocks(&tables, folder)?.into_iter().for_each(|block| overlay(&mut saga, block));
+  Ok(Settings { saga })
 }
 
-pub(crate) fn load() -> Failure {
-  let shown = PathBuf::from(LOCAL_CONFIG);
-  let found = match layers() {
-    Ok(found) => found,
-    Err(failure) => return failure,
+pub(crate) fn load() -> anyhow::Result<Settings> {
+  let path = file()?;
+  let own = format!("cannot read {}: settings stand in {} alone, this project's under [project.\"{}\".saga]", LOCAL_CONFIG, path.display(), project().display());
+  anyhow::ensure!(!Path::new(LOCAL_CONFIG).exists(), own);
+  let text = match fs::read_to_string(&path) {
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Settings::default()),
+    text => text.map_err(anyhow::Error::from),
   };
-  if found.is_empty() {
-    return (shown, Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
-  }
-  let mut saga: Option<Table> = None;
-  let mut window: Option<Table> = None;
-  for layer in found {
-    for (slot, table) in [(&mut saga, layer.saga), (&mut window, layer.window)] {
-      if let Some(table) = table {
-        slot.get_or_insert_with(Table::new).extend(table);
-      }
-    }
-  }
-  let mut merged = Table::new();
-  merged.extend(saga.map(|table| (String::from("saga"), serde_json::Value::Object(table))));
-  merged.extend(window.map(|table| (String::from("saga-window"), serde_json::Value::Object(table))));
-  (shown, Ok(serde_json::Value::Object(merged).to_string()))
+  let settings = text.and_then(|text| merged(&text, path.parent().unwrap_or(&path)));
+  settings.map_err(|error| anyhow::anyhow!("cannot read {}: {:#}", path.display(), error))
 }

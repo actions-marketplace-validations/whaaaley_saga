@@ -1,5 +1,5 @@
 use crate::commands::{status, worked};
-use crate::features;
+use crate::config;
 use crate::format::include;
 use crate::format::saga::{Chapter, Entry, Saga};
 use crate::gates::{outcome, router};
@@ -25,10 +25,8 @@ pub(crate) fn print(chosen: Option<String>) -> crate::Outcome {
   };
   let here = std::env::current_dir().and_then(fs::canonicalize).with_context(|| "cannot read the working folder")?;
   let mut sagas: Vec<form::Saga> = names.iter().filter_map(|name| read(name, &here)).collect();
-  let features = features::all();
-  let error = features.as_ref().err().map(|error| format!("{:#}", error));
-  let error = error.or(worked::add_to(&mut sagas).err().map(|error| format!("{:#}", error)));
-  let report = form::Report { error, features: features.ok(), sagas };
+  let error = config::load().and_then(|_| worked::add_to(&mut sagas)).err().map(|error| format!("{:#}", error));
+  let report = form::Report { error, sagas };
   crate::output::print::write(format_args!("{}\n", serde_json::to_string(&report)?));
   Ok(0)
 }
@@ -38,7 +36,7 @@ fn read(name: &str, here: &Path) -> Option<form::Saga> {
   include::tried_inputs();
   let loaded = store::load(name);
   let tried = include::tried_inputs().into_iter().map(|path| fs::canonicalize(&path).unwrap_or_else(|_| here.join(&path)));
-  let inputs: Vec<PathBuf> = tried.chain(crate::config::inputs()).collect();
+  let inputs: Vec<PathBuf> = tried.chain(config::file()).collect();
   let known = form::Saga {
     name: String::from(name),
     run,
@@ -118,7 +116,7 @@ fn with_files(chapters: Vec<form::Chapter>, shown: &Shown, seen: &Seen, here: &P
 
 /// The saga's chapters and steps, as `saga status --steps` prints them too.
 pub(crate) fn chapters(saga: &Saga, state: &State) -> anyhow::Result<Vec<form::Chapter>> {
-  let builder = features::enabled(features::BUILDER)?;
+  let builder = config::load()?.hook("write").is_some();
   let passed = status::passed_places(saga, state);
   let pauses = state.point.as_ref().and_then(|point| point::standing(saga, point));
   let pauses = pauses.as_ref().and_then(|point| point.through.last());

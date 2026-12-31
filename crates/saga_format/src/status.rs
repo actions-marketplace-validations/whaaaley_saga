@@ -8,17 +8,7 @@ pub struct Report {
   /// Why the settings can't be read.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub error: Option<String>,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  pub features: Option<Features>,
   pub sagas: Vec<Saga>,
-}
-
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy, Default)]
-pub struct Features {
-  pub approve_for_me: bool,
-  pub builder: bool,
-  pub sidebar: bool,
-  pub sound: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy, Default)]

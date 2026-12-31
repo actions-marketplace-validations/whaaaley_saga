@@ -24,6 +24,7 @@ fn malformed(file: &str) -> String {
   format!("warning: sound_command in {} is not a list of nonempty strings; sounds play through {}", file, system::PLAYER_NAME)
 }
 
+/// Who plays the sounds. An empty list means nobody.
 pub(crate) fn sound_player(read: std::io::Result<String>) -> (Vec<String>, Option<String>) {
   let Ok(text) = read else { return (ding_command(), None) };
   let Ok(table) = toml::from_str::<toml::Table>(&text) else { return (ding_command(), None) };
@@ -32,8 +33,8 @@ pub(crate) fn sound_player(read: std::io::Result<String>) -> (Vec<String>, Optio
   };
   let named: Option<Vec<String>> = setting.as_array().and_then(|items| items.iter().map(|item| item.as_str().filter(|text| !text.is_empty()).map(String::from)).collect());
   match named {
-    Some(player) if !player.is_empty() => (player, None),
-    _ => (ding_command(), Some(malformed("config.toml"))),
+    Some(player) => (player, None),
+    None => (ding_command(), Some(malformed("config.toml"))),
   }
 }
 
@@ -79,9 +80,13 @@ mod tests {
   }
 
   #[test]
+  fn an_empty_sound_command_names_no_player() {
+    assert_eq!(sound_player(Ok(String::from("[saga-window]\nsound_command = []\n"))), (Vec::new(), None));
+  }
+
+  #[test]
   fn a_malformed_sound_command_plays_through_paplay_with_a_warning_naming_the_file() {
     for text in [
-      "[saga-window]\nsound_command = []\n",
       "[saga-window]\nsound_command = [\"\"]\n",
       "[saga-window]\nsound_command = \"paplay\"\n",
       "[saga-window]\nsound_command = [\"pw-play\", \"\"]\n",
@@ -101,7 +106,7 @@ mod tests {
       std::fs::create_dir_all(root.join(folder)).unwrap();
     }
     std::fs::write(root.join("config/saga/config.toml"), "[saga-window]\nsound_command = [\"pw-play\", \"-\"]\n").unwrap();
-    std::fs::write(root.join("home/.config/saga/config.toml"), "[saga-window]\nsound_command = []\n").unwrap();
+    std::fs::write(root.join("home/.config/saga/config.toml"), "[saga-window]\nsound_command = 3\n").unwrap();
 
     let configured = configured_player(Some(root.join("config").as_os_str()), Some(root.join("home").as_os_str()));
     let (player, warning) = configured_player(None, Some(root.join("home").as_os_str()));

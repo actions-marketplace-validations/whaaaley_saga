@@ -1,5 +1,4 @@
 use crate::commands::hook;
-use crate::gates::review;
 use crate::rules;
 use crate::state::store;
 use anyhow::Context;
@@ -9,21 +8,14 @@ use std::process::Stdio;
 const KEYS: [&str; 7] = ["id", "title", "status", "priority", "labels", "deps", "link"];
 
 pub(crate) fn issues() -> anyhow::Result<i32> {
-  let (path, read) = crate::config::load();
-  let path = path.as_path();
-  let not_a_command = || format!("cannot read {}: saga.hooks.issues is not a command", path.display());
-  let tools = review::tools_config_of(path, &read)?.unwrap_or_default();
   let rules = rules::load()?;
-  let Some(setting) = tools.get(crate::config::ISSUES) else {
+  let idle = store::started()?.is_empty();
+  let hook = crate::config::load()?.hook("issues");
+  let Some(hook) = hook.filter(|_| !idle) else {
     println!("issues off");
     return Ok(0);
   };
-  let command = setting.as_str().filter(|command| !command.trim().is_empty()).with_context(not_a_command)?;
-  if store::started()?.is_empty() {
-    println!("issues off");
-    return Ok(0);
-  }
-  let printed = hook::run(command, None, &[], Stdio::piped(), rules.hook_limit).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
+  let printed = hook::run(&hook.command, None, &[], Stdio::piped(), rules.script_limit).map_err(|why| anyhow::anyhow!("saga.hooks.issues {}", why))?;
   let issues = printed
     .lines()
     .enumerate()

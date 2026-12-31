@@ -1,6 +1,6 @@
 use crate::format::include;
 use crate::format::saga::Saga;
-use crate::gates::{after, check, end, keys, review};
+use crate::gates::{check, end, keys, review};
 use crate::output::warn;
 use crate::progression::machine::{self, Event, Progression};
 use crate::progression::types::{Attempt, Gate, Judged, Receipt, State};
@@ -58,22 +58,10 @@ pub(crate) fn attempt(saga: &Saga, state: &State, gate: Gate, id: &str) -> anyho
     held: None,
     unquoted: None,
     asked_for_quotes: false,
-    wrote: false,
   })
 }
 
-/// Every run of a gate ends here, also one whose own `saga go` was stopped, so the hook of its agent starts here.
 pub(crate) fn settle_attempt(name: &str, stored: State, attempt: Attempt, answer: Answer, unshown: bool) -> anyhow::Result<Receipt> {
-  let ran = after::Ran {
-    agent: after::agent_of(&attempt),
-    step: step_of(&stored, &attempt),
-  };
-  let receipt = settle_answer(name, stored, attempt, answer, unshown)?;
-  after::start(name, ran, receipt.passed.is_some());
-  Ok(receipt)
-}
-
-fn settle_answer(name: &str, stored: State, attempt: Attempt, answer: Answer, unshown: bool) -> anyhow::Result<Receipt> {
   let cleared = machine::without_attempt(stored.clone(), &attempt.hash);
   let read = include::read_saga(&stored.saga);
   if !attempt.reviewer.is_empty() && attempt.reviewer != review::reviewer_set() {
@@ -97,7 +85,7 @@ fn settle_answer(name: &str, stored: State, attempt: Attempt, answer: Answer, un
     (Gate::Review, Answer::Escalate(_)) => "escalated",
     _ => "",
   };
-  let cap = review::round_cap()?;
+  let cap = crate::config::load()?.round_cap();
   let event = match attempt.gate {
     Gate::Review => Event::Reviewed { answer, cap },
     Gate::When => Event::Asked { answer, cap },

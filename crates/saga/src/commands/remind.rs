@@ -1,8 +1,8 @@
 use crate::Outcome;
 use crate::commands::{hook, status};
-use crate::config::{self, REMIND};
+use crate::config;
 use crate::format::saga::Saga;
-use crate::gates::{outcome, review};
+use crate::gates::outcome;
 use crate::output::message::{self, Message, TOOK_EDIT};
 use crate::output::print::Shown;
 use crate::output::wording::{self, Sent, Wording};
@@ -22,8 +22,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const DEFAULT_MINUTES: u64 = 60;
-
 const MINUTE: u64 = 60 * 1000;
 
 const HALF_HOUR: u64 = 30 * MINUTE;
@@ -35,19 +33,16 @@ const TOLD_PAUSED: &str = "reminded-paused";
 const NANOS_IN_A_MILLI: u64 = 1_000_000;
 
 pub(crate) fn remind() -> Outcome {
-  let (path, read) = config::load();
-  let tools = review::tools_config_of(&path, &read)?.unwrap_or_default();
-  let after = review::whole_number(&path, &tools, "remind_after")?.unwrap_or(DEFAULT_MINUTES);
+  let settings = config::load()?;
+  let after = settings.remind_after();
   let rules = rules::load()?;
-  let Some(command) = tools.get(REMIND).and_then(|command| command.as_str()).filter(|command| !command.trim().is_empty()) else {
-    return Ok(0);
-  };
+  let Some(reminding) = settings.hook("remind") else { return Ok(0) };
   let wording = wording::load()?.reminder()?;
   let mut failures = Vec::new();
   for name in status::listed()? {
     let Some((session, reminder)) = due(&name, after.saturating_mul(MINUTE), &wording)? else { continue };
     let env = [("SAGA_NAME", OsStr::new(&name)), ("SAGA_SESSION", OsStr::new(&session))];
-    match hook::run(command, Some(&reminder), &env, Stdio::null(), rules.hook_limit) {
+    match hook::run(&reminding.command, Some(&reminder), &env, Stdio::null(), rules.script_limit) {
       Ok(_) => println!("reminded: {}", name),
       Err(why) => failures.push(format!("saga.hooks.remind failed for {}: {}", name, why)),
     }

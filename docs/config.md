@@ -1,7 +1,7 @@
 # Configuration
 
 Saga's config holds the commands saga calls, its hooks, and your settings.
-This page has one to start from, then every setting, and how the global file and a project's file combine.
+This page has one to start from, then every setting, and how a project gets its own.
 
 ```toml
 [saga]
@@ -12,7 +12,7 @@ That one line, in `~/.config/saga/config.toml`, is enough for most projects.
 
 ## Recommended config
 
-This global config has a reviewer and a builder, each a [via](https://github.com/whaaaley/via) target:
+This config has a reviewer and a builder for every project, each a [via](https://github.com/whaaaley/via) target:
 
 ```toml
 [saga]
@@ -21,9 +21,8 @@ hooks.write = { name = "Codex", run = "via codex --write" }
 ```
 
 The names are what the window shows beside each review and build.
-A project's `.saga/config.toml` overrides any of it, as [Where saga finds its config](#where-saga-finds-its-config) states.
 
-The window's own settings go in the same global file, under `[saga-window]`. Pick the line for your sound player:
+The window plays its sounds through the program you name. Pick the line for yours:
 
 ```toml
 [saga-window]
@@ -31,43 +30,44 @@ sound_command = ["paplay"]                  # PulseAudio or PipeWire
 sound_command = ["pw-play", "-"]            # PipeWire alone
 sound_command = ["aplay", "-q"]             # ALSA
 sound_command = ["afplay"]                  # a Mac, and the default there
-```
-
-The same table can open the window with its keyboard shortcuts shown:
-
-```toml
-shortcuts_on_start = true
+sound_command = []                          # no sounds
 ```
 
 ## Every setting
 
-In `[saga]`:
+These are all there are:
 
-| Key | Holds |
-| --- | --- |
-| `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues`, `hooks.remind` | the commands saga runs for you, as [Hooks](#hooks) states |
-| `rules` | how long saga waits, how often it asks again and what becomes of a finding, as [Rules](#rules) states |
-| `round_cap` | how many failures a step may have before it is stuck, as [The round cap](commands.md#the-round-cap) states; `10` unless set |
-| `remind_after` | after how many minutes without movement [`saga remind`](commands.md#saga-remind) runs `hooks.remind`; `60` unless set |
-| `features` | optional features turned on or off, as [Features](#features) states |
-| `approve_for_me` | whether the reviewer answers a `user_review` step first, as [Approve for me](gates.md#approve-for-me) states; global file only, top-level or in a `[project."<path>"]` table; `false` unless set |
-
-In `[saga-window]`:
-
-| Key | Holds | Default |
+| Setting | At first | What it decides |
 | --- | --- | --- |
-| `sidebar` | whether the window shows the run log | `true` |
-| `sound` | whether it plays sounds for the project | `true` |
-| `sound_command` | the sound player; global file only | `["paplay"]`, on a Mac `["afplay"]` |
-| `subpixel_text` | whether text is drawn with subpixel smoothing; global file only | `true` |
-| `shortcuts_on_start` | whether the window opens with its shortcuts shown; global file only | `false` |
+| `saga.hooks.read` | none | the command that [reviews](gates.md#naming-the-reviewer) |
+| `saga.hooks.write` | none | the command that [builds](gates.md#agent-builder-gates). Without one the working agent writes those steps itself |
+| `saga.hooks.issues` | none | the command that lists the project's [issues](commands.md#saga-issues) |
+| `saga.hooks.remind` | none | the command that is told when [nothing moves](commands.md#saga-remind) |
+| `saga.approve_for_me` | `false` | whether the reviewer answers a `user_review` step [before you do](gates.md#approve-for-me) |
+| `saga.round_cap` | `10` | how many failures a step may have before it is [stuck](commands.md#the-round-cap) |
+| `saga.remind_after` | `60` | after how many minutes without movement `hooks.remind` runs |
+| `saga.rules.check_limit` | `"30m"` | when a check is stopped, and with it the check of a `when` |
+| `saga.rules.agent_limit` | `"1h"` | when a reviewer or a builder is stopped |
+| `saga.rules.script_limit` | `"30s"` | when `hooks.issues` or `hooks.remind` is stopped |
+| `saga.rules.wait_limit` | `"12h"` | when `saga go --session` stops waiting for you. Your answer still counts later, and wakes nobody unless a saga of that project still waits for a time |
+| `saga.rules.idle_after` | `"15m"` | when an agent that did nothing counts as idle, as the `worked` of [`saga status --json`](commands.md#who-works-on-a-saga) says |
+| `saga.rules.shown_lines` | `40` | how many of a failed check's last lines the agent or the builder gets |
+| `saga.rules.asks_for_verdict` | `1` | how often one review is sent back for an answer saga can read |
+| `saga.rules.asks_for_quotes` | `1` | how often it is sent back for quoted lines that aren't in the file |
+| `saga.rules.asks_for_points` | `5` | how often it is sent back for points it left out |
+| `saga.rules.doubtful_findings` | `"drop"` | whether a `doubtful` finding goes to the agent, `send`, or stays in the log, `drop` |
+| `saga.rules.unproven_findings` | `"drop"` | the same for one whose quoted lines aren't in the file, once saga has asked for them |
+| `saga.rules.low_harm_findings` | `"send"` | the same for one of `low` harm |
+| `saga.rules.empty_rejection` | `"pass"` | what a rejection comes to when all its findings were dropped: the step passes, `pass`, or it counts as a reviewer that escalates, `ask` |
+| `saga-window.sound_command` | `["paplay"]`, on a Mac `["afplay"]` | the program that plays the window's [sounds](window.md#sounds) |
 
+[Hooks](#hooks) and [Rules](#rules) state what each takes.
 The window accepts nothing for you: only a `user_review` step asks. You answer it, or your reviewer does once you set `approve_for_me`.
 
 ## Where saga finds its config
 
-Saga's settings belong to the person, not the project, so no committed file of a project holds them. They live in your home folder, as git's do in `~/.gitconfig`, or in the project's uncommitted `.saga/`.
-One global file can hold them all, a project's own included:
+All settings stand in one file of yours, `$XDG_CONFIG_HOME/saga/config.toml`, or `$HOME/.config/saga/config.toml` when that variable is unset.
+A project has a block of its own there, for whatever differs in it:
 
 ```toml
 [saga]
@@ -84,42 +84,20 @@ hooks.read = "via claude --read-only --model <other model>"
 round_cap = 3
 ```
 
-Saga reads two files and no others:
-
-| File | Holds |
-| --- | --- |
-| `$XDG_CONFIG_HOME/saga/config.toml`, or `$HOME/.config/saga/config.toml` when that variable is unset | your defaults for every project in the top-level `[saga]` and `[saga-window]`, and one project's settings in each `[project."<path>"]` |
-| the project's own `.saga/config.toml`, uncommitted with the rest of `.saga/` | the same `[saga]` and `[saga-window]` tables, which override the global file |
-
-- It never walks up the folders above the project, and reads no `tools.config.json`.
-- `<path>` is an absolute path or one starting `~/`, which names the user's home. It matches the project folder it names, or, ending `/**`, every project inside that folder.
-- Every started saga of a project reads the same merged settings.
-- A change to either file applies at the next command, needing no Accept. The `inputs` of [`saga status --json`](commands.md#--json) hold both, each whether or not it exists, so the window watches each.
-- After its `state:` line, `saga start` prints one `config: <path>` line per config file it read, the global file first, and one `found: <path>` line per saga or chapter file read from the global folder, so the run shows where its settings came from.
-- Saga writes to a config file only in `saga init`: the reviewer you give it when none is set, and in the global file each [rule](#rules), `round_cap`, `remind_after` and `features` it has no value for. It changes no value that is there. `saga init` also writes [`prompts.toml`](#prompts), once.
-- The window's saved tabs sit beside the global file in `tabs.toml`, as [What it remembers](window.md#what-it-remembers) states, so `config.toml` holds only settings.
-
-### How the places combine
-
-Each setting takes its whole value from the most specific place that sets it. From least to most specific:
-
-1. the global file's top-level tables;
-2. each matching `[project."<path>"]` table, a longer path being more specific, and an exact path more specific than a `/**` one;
-3. the project's `.saga/config.toml`.
-
-- So a project setting only `round_cap` still runs the reviewer the global file names.
-- `hooks` merges hook by hook.
-  A project setting only `hooks.write` still runs the other hooks of the global file.
-- `rules` merges rule by rule.
-- A `features` table is never merged inside: the most specific one counts whole.
-
-`approve_for_me` in a project's `.saga/config.toml` exits 2 at any command reading the config with `approve_for_me in <path> belongs in the global config`, so the file an agent works beside never turns it on. A value other than `true` or `false` exits 2 with `approve_for_me in <path> takes true or false`.
+- `<path>` in `[project."<path>".saga]` is an absolute path or one starting `~/`, which names your home. It matches the project folder it names, or, ending `/**`, every project inside that folder.
+- Each setting counts from the most specific block that sets it: an exact path before a `/**` one, a longer path before a shorter, and `[saga]` last. So a project setting only `round_cap` still runs the reviewer `[saga]` names.
+- Hooks and rules are taken one by one. A block setting only `hooks.write` changes no other hook, and a blank one, `hooks.write = ""`, turns it off there.
+- A project holds no settings: with a `.saga/config.toml` every command that reads the config exits 2 with `cannot read .saga/config.toml: settings stand in <path> alone, this project's under [project."<project>".saga]`. So no file an agent works beside changes them.
+- A change applies at the next command, needing no Accept. The `inputs` of [`saga status --json`](commands.md#--json) hold the file, whether or not it exists, so the window watches it.
+- After its `state:` line, `saga start` prints `config: <path>` when there is one, and one `found: <path>` line per saga or chapter file read from the global folder, so the run shows where its settings came from.
+- Saga writes to it only in `saga init`: the reviewer you give it when none is set, and each [rule](#rules), `round_cap` and `remind_after` it has no value for. It changes no value that is there. `saga init` also writes [`prompts.toml`](#prompts), once.
+- The window's saved tabs sit beside it in `tabs.toml`, as [What it remembers](window.md#what-it-remembers) states, so `config.toml` holds only settings.
 
 ### Where a command's script is looked for
 
-- A command, `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues` or `hooks.remind`, runs through `sh -c` in the project folder.
-- A script it names by a relative path is run from the folder of the file that set the command: `$XDG_CONFIG_HOME/saga/` for the global file, top-level or a `[project]` table, and the project folder for `.saga/config.toml`.
-- So `sh scripts/issues.sh` set globally runs `~/.config/saga/scripts/issues.sh` in every project, with no copy in any tree.
+- A hook's command runs through `sh -c` in the project folder.
+- A script that stands in the config's own folder runs from there, also in a project's block. It is the command's first word, or the word right after a shell or interpreter. With options between them, give its whole path, as `bash -e ~/.config/saga/scripts/issues.sh`. So `sh scripts/issues.sh` runs `~/.config/saga/scripts/issues.sh` in every project, with no copy in any tree.
+- Everything else stays as it is, so a script that isn't there is looked for in the project, and code, as after `sh -c`, runs as written with what follows it.
 - A command named without a `/`, such as `via`, is looked up on `PATH`, as in any shell.
 
 ### Where a saga or chapter is looked for
@@ -129,20 +107,23 @@ Each setting takes its whole value from the most specific place that sets it. Fr
 - The same name in both of the project's folders exits 2. The same name in the project and the global folder does not: the project's counts.
 - A name found nowhere exits 2 naming every folder it looked in, as [`saga start`](commands.md#saga-start) states.
 
-### When a file is wrong
+### When the file is wrong
 
-Each of these exits 2 at any command reading the config, `<path>` naming the file it is in:
+Each of these exits 2 at any command reading the config:
 
 | What is wrong | It prints |
 | --- | --- |
 | the file is not valid TOML | `cannot read <path>: <reason>` |
-| a `project` key is not a table of tables, or its path is neither absolute nor starts `~/` | `cannot read <path>: project.<key> is not an absolute or ~/ path` |
-| `sound_command`, `subpixel_text` or `shortcuts_on_start` is anywhere but the global file's top level | `cannot read <path>: saga-window.<key> is allowed only in the top-level [saga-window] of <global path>` |
-| any other key is in `[saga-window]` | `cannot read <path>: saga-window.<key> is not a saga-window setting` |
-| `sidebar`, `sound`, `subpixel_text` or `shortcuts_on_start` is not `true` or `false` | `cannot read <path>: saga-window.<key> takes true or false` |
+| a key of `[saga]` that is no setting | `cannot read <path>: saga.<key> is not a saga setting` |
+| `round_cap` or `remind_after` is no such number | `cannot read <path>: saga.<key> is not a whole number of at least 1` |
+| `approve_for_me` is anything else | `cannot read <path>: saga.approve_for_me takes true or false` |
+| a `project` key is not a table, or its path is neither absolute nor starts `~/` | `cannot read <path>: project.<key> is not an absolute or ~/ path` |
+| a project's block holds anything but `saga` | `cannot read <path>: project.<key> holds <other>, and takes only saga` |
+| a key of `[saga-window]` other than `sound_command` | `cannot read <path>: saga-window.<key> is not a saga-window setting` |
 | `saga-window` is not a table | `cannot read <path>: saga-window is not a table` |
 
-The last three settings of `[saga-window]` are global only, since which player a machine has, how its display draws text and whether the window greets them with its shortcuts are the person's.
+A mistake in another project's block counts too, so it shows before that project runs.
+With neither `XDG_CONFIG_HOME` nor `HOME` set there is no config, and these commands exit 2 with `no folder for config.toml: set XDG_CONFIG_HOME or HOME`.
 
 ## Hooks
 
@@ -152,8 +133,6 @@ A hook is a named point at which saga runs one project command from the saga con
 [saga.hooks]
 read = "via claude --read-only"
 write = "via codex --write"
-after_read = "sh scripts/after-review.sh"
-after_write = "sh scripts/after-build.sh"
 issues = "sh scripts/issues.sh"
 remind = "sh scripts/remind.sh"
 ```
@@ -162,8 +141,6 @@ remind = "sh scripts/remind.sh"
 | --- | --- | --- | --- |
 | `read` | an agent review gate | the brief on standard input | [its verdict line](gates.md#the-answer) |
 | `write` | an agent builder gate | its brief on standard input | its edits to the working tree |
-| `after_read` | once a review has ended | [one JSON line](#after-an-agents-run) on standard input | nothing saga reads |
-| `after_write` | once a build and the check after it have ended | [one JSON line](#after-an-agents-run) on standard input | nothing saga reads |
 | `issues` | [`saga issues`](commands.md#saga-issues) | nothing | one issue per line |
 | `remind` | [`saga remind`](commands.md#saga-remind), once nothing has moved for `remind_after` minutes | the reminder on standard input | nothing saga reads |
 
@@ -178,74 +155,16 @@ remind = "sh scripts/remind.sh"
   The name `unknown` stands for no name, so it exits 2 with `cannot read <path>: saga.hooks.<key> has the name unknown, which stands for no name`.
   Any other key exits 2 with `cannot read <path>: saga.hooks.<key> holds <other>, and takes only name and run`.
 - A hook set to anything else, a list included, exits 2 with `cannot read <path>: saga.hooks.<key> is not a command`.
-- Set in the global file, `issues` runs `~/.config/saga/scripts/issues.sh`, one script for every project.
 - A check's `run` is not a hook. Saga runs it as a step's check and judges it by its exit status.
-- `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these six with `cannot read <path>: saga.hooks.<key> is not a hook`.
+- `saga.hooks` that is not a table exits 2 at any command reading the saga config with `cannot read <path>: saga.hooks is not a table`, and a key in it other than these four with `cannot read <path>: saga.hooks.<key> is not a hook`.
 - `agents`, `agent_review`, `agent_build` and `issues` directly in `[saga]` are no saga setting, refused as any unknown key is.
-
-### After an agent's run
-
-`after_read` runs after each review and `after_write` after each build, once the step has its answer. A script there can tidy up, such as shortening the agent's conversation before its next run.
-Each reads one JSON line:
-
-```json
-{"project":"/home/ada/work/shop","saga":"checkout","step":12,"hook":"read","passed":true}
-```
-
-`hook` is `read` after a review and `write` after a build, and `passed` says whether the step has passed now.
-
-- It runs once, however the run ended: approved, rejected, failed, timed out or interrupted. A run counts from the moment saga records it, so one interrupted before its command could begin is told too, as the log tells it. A review that saga sent back for a missing answer or quote is still one run.
-- `saga go` answers without waiting for it.
-- The next review or build in the project waits until it is over, in any saga there. Checks go on meanwhile, and so does a review or build that another saga has already begun: it runs beside the hook.
-- It is stopped after `after_hook_limit`, one of the [rules](#rules), and when its saga is ended or started again.
-- It changes no step. When it fails or runs out of time, the saga's log gets one line, such as `saga.hooks.after_read failed after step 12: exited 1: <the first line it printed on standard error>`.
-- Without it nothing changes.
 
 ## Rules
 
-What saga waits for, how often it asks again and what it does with a finding stands in `[saga.rules]`. `saga init` writes it, with these values:
-
-```toml
-[saga.rules]
-check_limit = "30m"
-review_limit = "1h"
-build_limit = "1h"
-hook_limit = "30s"
-after_hook_limit = "10m"
-wait_limit = "12h"
-idle_after = "15m"
-idle_after_waking = "2h"
-shown_lines = 40
-asks_for_verdict = 1
-asks_for_quotes = 1
-asks_for_points = 5
-doubtful_findings = "drop"
-unproven_findings = "drop"
-low_harm_findings = "send"
-empty_rejection = "pass"
-```
-
-| Rule | What it decides |
-| --- | --- |
-| `check_limit` | when a check is stopped, and with it the check of a `when` |
-| `review_limit`, `build_limit` | when a reviewer or a builder is stopped |
-| `hook_limit` | when `hooks.issues` or `hooks.remind` is stopped |
-| `after_hook_limit` | when `hooks.after_read` or `hooks.after_write` is stopped |
-| `wait_limit` | when `saga go --session` stops waiting for you. Your answer still counts later, and wakes nobody unless a saga of that project still waits for a time |
-| `idle_after` | when an agent that did nothing counts as idle, as the `worked` of [`saga status --json`](commands.md#who-works-on-a-saga) says |
-| `idle_after_waking` | the same once saga woke it, when that is later |
-| `shown_lines` | how many of a failed check's last lines the agent or the builder gets |
-| `asks_for_verdict` | how often one review is sent back for an answer saga can read |
-| `asks_for_quotes` | how often it is sent back for quoted lines that aren't in the file |
-| `asks_for_points` | how often it is sent back for points it left out |
-| `doubtful_findings` | whether a `doubtful` finding goes to the agent, `send`, or stays in the log, `drop` |
-| `unproven_findings` | the same for one whose quoted lines aren't in the file, once saga has asked for them |
-| `low_harm_findings` | the same for one of `low` harm |
-| `empty_rejection` | what a rejection comes to when all its findings were dropped: the step passes, `pass`, or it counts as a reviewer that escalates, `ask` |
+What saga waits for, how often it asks again and what it does with a finding stands in `[saga.rules]`. `saga init` writes it, with the values of [the table](#every-setting).
 
 - A time is a whole number and `s`, `m` or `h`, as `"90s"`, and at least one second. `shown_lines` is a whole number of at least 1, and an `asks_for` one of at least 0.
-- A project's own `[saga.rules]` changes the rules it names, and the global file's others hold.
-- Saga keeps no value to fall back on. With a rule missing in every file, `saga start`, `saga go`, `saga issues` and `saga remind` start nothing and exit 2 with `<global path> has no saga.rules.<rule>: run saga init, which adds it`.
+- Saga keeps no value to fall back on. With a rule missing, `saga start`, `saga go`, `saga issues` and `saga remind` start nothing and exit 2 with `<path> has no saga.rules.<rule>: run saga init, which adds it`.
 - Every other command goes on without it. `saga status` shows the saga as always, and `saga status --json` names the rule in its `error`.
 - Any other value exits 2 at any command reading the config with `cannot read <path>: saga.rules.<rule> is not <what it takes>`:
 
@@ -314,28 +233,3 @@ A review or build whose text saga can't find or use never starts. The command ex
 | `reviewer.brief` has no `{id}` | `<path>: reviewer.brief has no {id}, so saga could not read the reviewer's answer` |
 
 The lines under a stop start nobody, so a command goes on without them and prints that reason as its `hint:` line.
-
-## Features
-
-`saga.features` turns each optional feature on or off:
-
-```toml
-[saga]
-features = { builder = false }
-```
-
-- There is one, `builder`, the agent builder gate, on by default. On, a run hands an `agent_build` step to the `hooks.write` command. Off, the working agent writes the step itself and a run starts only its check, as on a `command_succeed` step.
-- A saga written with `agent_build` steps therefore runs either way without an edit. With `builder` off such a step reads in `saga status` and the window as a command step does, its gate and its `hint:` and `next:` lines included, and a run needs no `hooks.write` command set.
-- Each feature's code sits in its own module behind one switch point, so a feature turned off runs none of its code.
-- A feature name saga does not know exits 2 at any command reading the saga config with `unknown feature <name> in <path>; known: builder`, and a value other than `true` or `false` with `feature <name> in <path> takes true or false`.
-
-The window has two switches for each project, in `[saga-window]`, as `sidebar = true` and `sound = false`:
-
-- `sidebar` off, the window shows that project's sagas with no sidebar and no toggle, and Ctrl+R does nothing.
-- `sound` off, the window plays none of its four sounds for that project, its toasts, bells and tab colors staying. When one read finds events in several projects, the window plays one sound, the first in the order [Sounds](window.md#sounds) gives, among the projects whose sound is on.
-
-The `features` of [`saga status --json`](commands.md#--json) hold `approve_for_me`, `builder`, `sidebar` and `sound`, each `true` or `false`:
-
-- The window reads each project's settings there rather than from the saga config, each time it reads that project.
-- Saga reads and validates every window setting, so the window reads no config itself but `sound_command`, `subpixel_text` and `shortcuts_on_start`.
-- When the saga config cannot be read, `features` is left out and `error` says why. The window keeps the sound it last read then.

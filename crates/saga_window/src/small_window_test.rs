@@ -54,7 +54,6 @@ pub(crate) fn opened(view: View, width: f32, cx: &mut TestAppContext) -> (Entity
       failure: None,
       agent: None,
       agent_failure: None,
-      sidebar_off: false,
       worked: None,
       screens: Vec::new(),
     };

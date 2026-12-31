@@ -203,8 +203,8 @@ hits = ["args([\"--context\", brief])\n"]
 misses = ["args([\"--saga\", name])\n"]
 
 [patterns.the-agent-gate-is-a-command]
-regex = 'hook_of\(path, read, crate::config::READ\)'
-hits = ["  hook_of(path, read, crate::config::READ)?\n"]
+regex = 'self\.hook\("read"\)'
+hits = ["    self.hook(\"read\").with_context(missing)\n"]
 misses = ["    None => None,\n"]
 
 [patterns.the-agent-gate-is-a-command-2]
@@ -459,7 +459,7 @@ claims = [
   { op = "contains", value = "`saga init` writes no chapters, sagas, scores or scripts" },
 ]
 why = """
-saga init writes only the reviewer into .saga/config.toml, and the chapters and scripts to start from sit in library/, which a user copies.
+saga init writes the reviewer and what is missing into the one config, and the chapters and scripts to start from sit in library/, which a user copies.
 It rejects a copy of the library embedded in the binary, which drifted from the files.
 Decided on 2026-12-17, and moved here from saga-library on 2026-12-21.
 """
@@ -723,14 +723,15 @@ Decided on 2026-12-02.
 """
 
 [[rule]]
-title = "Feature flags, the builder first"
+title = "No switches for features"
 paths = ["docs/config.md"]
 claims = [
-  { op = "contains", value = "unknown feature <name> in <path>" },
+  { op = "not contains", value = "saga.features" },
 ]
 why = """
-saga.features turns each optional feature on or off outright, each feature's code behind one switch point, so a feature turned off runs none of its code.
-Decided on 2026-12-08.
+A builder runs once hooks.write names one, so nothing else turns it on or off.
+It rejects saga.features and switches in the window's settings, which said the same a second time.
+Decided on 2026-12-31, in place of the feature flags of 2026-12-08.
 """
 
 [[rule]]
@@ -740,7 +741,7 @@ claims = [
   { op = "contains", value = "saga-window.<key> is not a saga-window setting" },
 ]
 why = """
-The window's settings sit in their own [saga-window] table of the saga config, which saga reads and validates, so the window reads no config itself.
+The window's settings sit in their own [saga-window] table of the saga config, which saga reads and validates, so the window reads nothing of it but its sound player.
 Decided on 2026-12-11.
 """
 
@@ -756,6 +757,20 @@ Decided on 2026-12-10.
 """
 
 [[rule]]
+title = "The window reads no setting but its sound player"
+paths = ["crates/saga_window/src/**"]
+claims = [
+  { op = "not contains", value = "shortcuts_on_start" },
+  { op = "not contains", value = "subpixel_text" },
+  { op = "not contains", value = "sidebar_off" },
+]
+why = """
+The window has one setting, sound_command, and an empty one means no sound.
+It rejects switches for the shortcuts at the start, for how text is drawn, for the run log and for sounds, which few would ever change.
+Decided on 2026-12-31.
+"""
+
+[[rule]]
 title = "The sound player is a per-user setting"
 paths = ["docs/window.md"]
 claims = [
@@ -763,7 +778,7 @@ claims = [
 ]
 why = """
 The window reads its sound player from the top-level [saga-window] of the global config.toml, since which player a machine has is the user's, not the project's; saved tabs sit in their own tabs.toml beside it, so config.toml holds only settings.
-It rejects a sound_command in a [project] table or a project's .saga/config.toml, which ties a machine's player to a project.
+It rejects a sound_command in a project's block, which ties a machine's player to a project.
 "A saga-window table in the saga config" stands for every project setting of the window.
 Decided on 2026-12-12.
 """
@@ -1187,7 +1202,7 @@ title = "Saga states the work and calls a hook"
 paths = ["crates/saga/src/**"]
 claims = [
   { op = "not matches", pattern = "saga-states-the-work-and-calls-a-hook" },
-  { op = "contains", value = "saga.hooks.write to {}" },
+  { op = "contains", value = "saga.hooks.read to {}" },
 ]
 why = """
 Saga says what to do, calls a hook, and checks the result. It has two hooks for agents, read and write, each one command, and one prompt for each step. The words around that prompt stand in prompts.toml.

@@ -184,7 +184,7 @@ An `agent_review` step may hold `on_dirty = "<saga>"`, resolved as an include is
 ## Reviews
 
 - A run on an active agent review gate issues its one-time id and starts the reviewer the saga config names, with the id in its brief on standard input. It waits for the printed answer, and never prints the id.
-- A review with no answer within [`review_limit`](config.md#rules) is rejected with `review timed out` and its reviewer stopped.
+- A review with no answer within [`agent_limit`](config.md#rules) is rejected with `review timed out` and its reviewer stopped.
 
 | The reviewer's answer | What happens |
 | --- | --- |
@@ -215,9 +215,9 @@ The next command that takes saga's lock after that run has gone takes the review
 
 Timeouts hold without the run too:
 
-- The reviewer runs under a wrapper of saga's own that stops its process group at `review_limit`. The wrapper first writes its own record, `review.timeout`, beside the reviewer's output file, which the reviewer never writes.
+- The reviewer runs under a wrapper of saga's own that stops its process group at `agent_limit`. The wrapper first writes its own record, `review.timeout`, beside the reviewer's output file, which the reviewer never writes.
 - Takeover reads that record before the output. It counts as a `reject` with the finding `review timed out`.
-- A reviewer's lease still held past `review_limit` plus `OUTPUT_GRACE` means its wrapper failed to stop it. Takeover then records a `reject` with `review timed out` without signaling it, so a held lease never waits forever.
+- A reviewer's lease still held past `agent_limit` plus `OUTPUT_GRACE` means its wrapper failed to stop it. Takeover then records a `reject` with `review timed out` without signaling it, so a held lease never waits forever.
 
 ### When a check's run dies
 
@@ -337,11 +337,10 @@ saga v0.3.0
 
 `saga init` asks for your reviewer command, saves it for every project, writes the rules saga works by, and shows the stop hook to set.
 
-- It asks when the merged config names none: it prints `read hook (the command a run hands each review step to, such as via claude --read-only):` and reads one line from standard input.
-- A non-empty answer is written as `hooks.read` in the `[saga]` table of the global config, created when missing, keeping every other key the file holds. It prints `wrote <path>`. Every other project then has its reviewer, and `saga init` asks nothing there.
-- The answer goes into the project's `.saga/config.toml` instead when that file holds a blank `hooks.read`, which would hide the global one, or when neither `XDG_CONFIG_HOME` nor `HOME` is set, so there is no global config.
+- It asks when the config names none for the project: it prints `read hook (the command a run hands each review step to, such as via claude --read-only):` and reads one line from standard input.
+- A non-empty answer is written as `hooks.read` in the `[saga]` table of the [config](config.md#where-saga-finds-its-config), created when missing, keeping every other key the file holds. It prints `wrote <path>`. Every other project then has its reviewer, and `saga init` asks nothing there.
 - An empty answer, or standard input at its end, as when an agent runs it with nothing piped in, sets no reviewer and prints `hint: set saga.hooks.read in <path> before a run reaches a review`, `<path>` being the file it would have written.
-- When the merged config's `hooks.read` holds a command with anything but whitespace, it asks nothing and prints `kept the saga config`. One holding only whitespace counts as unset, is asked for, and is replaced by a non-empty answer.
+- When the project's `hooks.read` holds a command with anything but whitespace, it asks nothing and prints `kept the saga config`. So it does when `[saga]` names a reviewer and the project turned it off, since the answer would take every other project's. One holding only whitespace counts as unset, is asked for, and is replaced by a non-empty answer.
 - It exits 2 with the usage when given any argument, with `cannot read <path>: <reason>` for a config file a run would refuse as unreadable, changing nothing in it, and naming the path of a config file it cannot create or write.
 
 Then it prints the stop hook, the command that keeps a saga going when the agent stops, and where to find the lines for Claude Code. It prints this in every project, and sets no hook itself, since saga changes no other program's settings:
@@ -354,8 +353,8 @@ stop hook: saga go --session <id>
 
 It sets up nothing else:
 
-- Each of the [rules](config.md#rules), and each of `round_cap`, `remind_after` and `features`, that the global config lacks is added there with its first value, and `wrote <path>` is printed. A value that is there stays, and so does everything else in the file. With no global config, they go where the reviewer goes.
-- When there is no [`prompts.toml`](config.md#prompts) beside the global config, it writes one and prints `wrote <path>`. It never changes one that is there.
+- Each of the [rules](config.md#rules), and each of `round_cap` and `remind_after`, that the config lacks is added there with its first value, and `wrote <path>` is printed. A value that is there stays, and so does everything else in the file.
+- When there is no [`prompts.toml`](config.md#prompts) beside the config, it writes one and prints `wrote <path>`. It never changes one that is there.
 - `saga init` writes no chapters, sagas, scores or scripts, and `saga` embeds none. The ones to start from are in this repository's `library/`, as [The starter set](sagas.md#the-starter-set) states.
 - `scripts/check` goes into each project and is filled in there, since chapters run `scripts/check lint`, `test` and `cov` from the project folder.
 - The targets in `library/via.toml` go into `~/.config/via/via.toml`, where via finds them from every project.
@@ -653,11 +652,10 @@ The numbers come from the system as the command ends, so measuring slows nothing
 
 #### `--json`
 
-`saga status --json [--saga <name>]` prints everything saga knows of each started saga as one JSON object, for the window and for scripts. It always exits 0, so what a saga waits for is read from its `state`. With no saga started it prints `{"sagas":[]}` and the settings.
+`saga status --json [--saga <name>]` prints everything saga knows of each started saga as one JSON object, for the window and for scripts. It always exits 0, so what a saga waits for is read from its `state`. With no saga started it prints `{"sagas":[]}`.
 
 ```json
 {
-  "features": { "approve_for_me": false, "builder": true, "sidebar": true, "sound": true },
   "sagas": [
     {
       "name": "greeting",
@@ -711,7 +709,7 @@ A field that holds nothing is left out. Every time is in milliseconds since 1970
 | `number`, `title`, `round` | as `--steps` prints them |
 | `state` | `passed`, `active`, `waiting`, `skipped` or `locked` |
 | `reason` | why it was skipped |
-| `gate` | `command_succeed`, `agent_review`, `agent_build` or `user_review`. With the `builder` feature off, an `agent_build` step is the `command_succeed` it then runs as |
+| `gate` | `command_succeed`, `agent_review`, `agent_build` or `user_review`. Without a `hooks.write`, an `agent_build` step is the `command_succeed` it then runs as |
 | `fixes` | the fixes of the round under way, each `done`, `active` or `locked` |
 | `rounds` | the [kept rounds](#kept-rounds): `number`, `by_user`, `findings` with whether each is `answered`, `skipped` findings with their reason, and `fixes`, each `done` or `stopped` |
 | `agents` | the tokens of each agent in each round, as [Token counts](gates.md#token-counts) says, with the `model` it named |
@@ -720,7 +718,7 @@ A field that holds nothing is left out. Every time is in milliseconds since 1970
 
 - A `log` holds the `path` of a file, the `agent` with its step, when it `started` and `ended`, and the `outcome` it ended with. A run still going has no `ended`, and one whose saga command died no `outcome`. The file's first line names the agent and the step, and the rest is what it printed.
 - Saga keeps each step's runs apart in `.saga/agents/<saga>/<entry>-<place>.log`, the step's entry id and its place in that entry. A further run of the step is appended. A step's runs therefore outlive the next step's run and a restart, and follow the step when steps are added or moved. `end` removes them with the saga's state.
-- `features` holds the settings of [Features](config.md#features). When they can't be read, or a [rule](config.md#rules) is missing, an `error` beside `sagas` says why, and the sagas are printed all the same.
+- When the [config](config.md) can't be read, or a [rule](config.md#rules) is missing, an `error` beside `sagas` says why, and the sagas are printed all the same.
 - A started saga whose file is gone or declares another `version` is left out, and one whose state cannot be read is left out too, so no one saga stops the rest.
 
 ##### Who works on a saga
@@ -734,7 +732,7 @@ A field that holds nothing is left out. Every time is in milliseconds since 1970
 - A file changed in a folder `.saga/repos` names, or without that list in the project's own repository. Files git ignores do not count, and a commit does.
 - A file directly in `.saga/` changed, or in the project's folder when the project is in no repository.
 
-`until` is when the saga stops counting as worked on: [`idle_after`](config.md#rules) after `at`, or `idle_after_waking` after saga woke the session when that is later and its turn goes on. Past it, nobody has worked on the step since `at`.
+`until` is when the saga stops counting as worked on: [`idle_after`](config.md#rules) after `at`. Past it, nobody has worked on the step since `at`.
 
 - A file changed in a project counts for each of its sagas that waits for an agent, since a file does not say who wrote it.
 - It names no agent tool and needs no hook beyond [the one that waits](harness.md).
@@ -785,11 +783,11 @@ Each failure exits 2 and prints no issue, so the window keeps the backlog it las
 
 | What went wrong | It prints |
 | --- | --- |
-| `hooks.issues` is not a string, or holds only whitespace | `cannot read <path>: saga.hooks.issues is not a command` |
+| `hooks.issues` is not a string | `cannot read <path>: saga.hooks.issues is not a command` |
 | the command exits non-zero | `saga.hooks.issues exited <code>: <first line of its stderr>` |
 | its output is not UTF-8 | `saga.hooks.issues printed text that is not UTF-8` |
 | a line is not such an object, `<n>` counting from 1 | `saga.hooks.issues line <n> is not an issue: <reason>` |
-| it still runs after [`hook_limit`](config.md#rules), and is stopped with its process group | `saga.hooks.issues timed out` |
+| it still runs after [`script_limit`](config.md#rules), and is stopped with its process group | `saga.hooks.issues timed out` |
 
 ### `saga remind`
 
@@ -811,7 +809,7 @@ The open window runs it once a minute, so an agent that stopped, sits in a long 
 - There is no reminder for a saga that is complete, paused, or waits for the user or its [`not_before`](sagas.md#not_before), nor while a [`when`](sagas.md#when) runs. A `when` that failed stops for the agent, so it gets one.
 - Another reminder follows after each further `remind_after` without movement. Saga keeps the time of the last one in `reminded/<saga>`, in its state folder for the project, so two windows never send two.
 
-The hook runs through `sh -c` in the project folder, and is stopped after [`hook_limit`](config.md#rules):
+The hook runs through `sh -c` in the project folder, and is stopped after [`script_limit`](config.md#rules):
 
 - Its standard input is the line `<Name> has not moved for <n> minutes`, an empty line, and what `saga status --saga <name>` prints.
 - `SAGA_NAME` holds the saga's name, and `SAGA_SESSION` the id of [the session that owns it](#session-owned-sagas), empty when none does.
@@ -979,7 +977,7 @@ Edits that break a run:
 `scripts/screens <name> --tab <saga> --show <row> [<project>...]` takes such a screenshot into `.saga/screens/<name>.png`, and `scripts/screens <name> --log [<project>...]` takes one of the log. The project it runs in comes first, and each project named has its tabs beside it:
 
 - It builds `saga` and `saga-window` first, since the window runs the `saga` beside it.
-- It launches a test `saga-window` with those flags on its own runtime folder, so the user's window is never replaced. Of the user's config it sees only the shared `chapters/` and `sagas/`, so `shortcuts_on_start` never covers the capture with the shortcuts dialog.
+- It launches a test `saga-window` with those flags on its own runtime folder, so the user's window is never replaced. Of the user's config it sees only the shared `chapters/` and `sagas/`.
 - It captures the output with `grim` once the window prints `shown <row>` on standard output, which it does once the row sits in view after its first read draws. The log prints no such line, so it gets three seconds. Then it closes the test window and its display, moving no focus or workspace.
 - `CAPTURE_SIZE` sets the window's size, `1920x1200` when unset. `CAPTURE_KEYS` types keys into the test window alone before the capture, as `wtype` names them, such as `-M ctrl -k r`.
 - `scripts/dev/pictures` takes the README's three pictures through it, of made-up projects whose sagas really run.

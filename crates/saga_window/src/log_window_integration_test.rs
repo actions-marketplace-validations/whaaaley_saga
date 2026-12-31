@@ -200,10 +200,9 @@ fn the_top_counts_what_passed_today(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_closed_tab_and_a_muted_project_are_in_the_log(cx: &mut TestAppContext) {
+fn a_closed_tab_is_in_the_log(cx: &mut TestAppContext) {
   let (window, cx) = opened(1000., SETTLED, cx);
   window.update(cx, |window, _| {
-    window.muted.insert(project());
     window.layout.closed.push((fixtures::tab("/p", "csv"), 1));
   });
   poll(&window, vec![read("csv", &[(MORNING, PASSED)])], cx);

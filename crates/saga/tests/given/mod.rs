@@ -4,10 +4,14 @@ use std::path::Path;
 
 const STARTER: &str = include_str!("../../../../library/rules.toml");
 
+/// The one config, in the made-up home of a test's project.
+pub const CONFIG: &str = "config-home/saga/config.toml";
+
 // Saga starts nothing without its rules, so a test whose own config is about something else gets the first ones.
 pub fn rules(root: &Path) {
-  let config = root.join("config-home/saga/config.toml");
-  let text = if config.exists() { fs::read_to_string(&config).unwrap() } else { String::new() };
+  let config = root.join(CONFIG);
+  let text = if config.exists() { fs::read_to_string(&config).ok() } else { Some(String::new()) };
+  let Some(text) = text else { return };
   if text.contains("rules") {
     return;
   }
@@ -47,10 +51,9 @@ pub fn list(report: &Report) -> Found {
   found(report.sagas.iter().map(|saga| format!("{} {} run {}", saga.name, word(saga.state), saga.run)))
 }
 
-pub fn features(report: &Report) -> Found {
-  let Some(on) = report.features else { return (2, format!("{}\n", report.error.as_deref().unwrap_or_default())) };
-  let named = [("approve_for_me", on.approve_for_me), ("builder", on.builder), ("sidebar", on.sidebar), ("sound", on.sound)];
-  found(named.into_iter().map(|(name, on)| format!("{} {}", name, if on { "on" } else { "off" })))
+// Why the settings can't be read, or nothing.
+pub fn settings(report: &Report) -> Found {
+  report.error.as_ref().map_or((0, String::new()), |error| (2, format!("{}\n", error)))
 }
 
 pub fn worked(report: &Report) -> Found {

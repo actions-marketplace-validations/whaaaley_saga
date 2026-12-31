@@ -91,7 +91,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `scripts/check test` | runs every test |
 | `scripts/check cov` | runs every test with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), and lists each changed line no test runs |
 
-`scripts/check test` ends with `scripts/dev/starter`, which copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
+`scripts/check test` ends with `scripts/dev/starter`. It has `scripts/dev/settings` compare the table of settings in docs/config.md with the code. It also copies `library/` as a user does, has `saga lint` read each chapter, and runs its check script and its via targets against stand-in agents. It installs via with `go install`, so it needs Go, and the network the first time.
 
 One test calls real models, so no check runs it. Run it after a change to the reviewer's brief or to how saga asks again. It names each read hook to try on a line of its own, best with less capable models, and says how often the first answer was complete, and how often asking again completed one that wasn't:
 

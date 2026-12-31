@@ -44,7 +44,6 @@ mod commands {
   pub(crate) mod worked;
 }
 mod config;
-mod features;
 mod format {
   pub(crate) mod ids;
   pub(crate) mod include;
@@ -60,7 +59,6 @@ mod requests {
   pub(crate) mod request;
 }
 mod gates {
-  pub(crate) mod after;
   pub(crate) mod attempt;
   pub(crate) mod build;
   pub(crate) mod changes;
@@ -154,7 +152,6 @@ fn main() {
   let outcome = match words.as_slice() {
     ["window"] => window::window(),
     ["watch"] => watch::watch(),
-    ["after-run", name, step, key, command, line] => gates::after::run(name, step, key, command, line),
     ["review-timer", output, deadline, group, start] => gates::review::timer(output, deadline, group, start),
     ["init"] if std::env::var_os("SAGA_CHECK").is_some() => Err(anyhow::Error::msg(IN_CHECK)),
     ["init"] => init::init(),

@@ -180,3 +180,5 @@ committed || fail "the commit chapter stays shut with nothing left to commit"
 echo second > file
 ! committed || fail "the commit chapter opens on work not committed yet"
 grep -q '^ M file$' "$work/said" || fail "the commit chapter does not name what is left to commit"
+
+"$root"/scripts/dev/settings

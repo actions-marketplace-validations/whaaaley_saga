@@ -466,7 +466,7 @@ mod tests {
   use crate::{fixtures, layout, shorthand, sign_off, tabs};
   use std::env;
 
-  const READ: &str = r#"{"features": {"approve_for_me": false, "builder": true, "sidebar": false, "sound": true}, "sagas": [{
+  const READ: &str = r#"{"sagas": [{
     "name": "plan", "title": "CSV export", "run": "9007199254740993", "state": "agent", "runs": "each night", "step": 3, "total": 5, "round": 3,
     "stop": "stuck: which key wins", "detail": ["a line"], "prompt": "Review it\nand mend it", "check": "agent review",
     "findings": ["1. too vague", "2. too: wide"], "next": "fix each finding", "text": "CSV export: stopped at step 3",

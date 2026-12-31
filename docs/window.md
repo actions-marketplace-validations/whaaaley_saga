@@ -74,13 +74,11 @@ Esc closes the dialog without answering. The question keeps its buttons in the s
 
 ### Settings
 
-These go in the global `config.toml`, under `[saga-window]`. The window reads them once, as it opens.
+There is one, in the [`config.toml`](config.md#every-setting) under `[saga-window]`. The window reads it once, as it opens.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `sound_command` | `["paplay"]`, on a Mac `["afplay"]` | the program that plays the window's sounds |
-| `subpixel_text` | `true` | `false` draws text in grayscale |
-| `shortcuts_on_start` | `false` | `true` opens the window with the list of shortcuts shown |
+| `sound_command` | `["paplay"]`, on a Mac `["afplay"]` | the program that plays the window's sounds. `[]` plays none |
 
 ## Reference
 
@@ -229,7 +227,7 @@ What gets a line:
 | `Step <n> is stuck` | `Stuck: ` and why, in amber | amber clock |
 
 - No other event has a line. A stuck step and a skipped one have no sound.
-- Every saga the window reads is in the log, closed tabs and projects with their sound off included. A saga's events from before the window opened are listed too.
+- Every saga the window reads is in the log, closed tabs included. A saga's events from before the window opened are listed too.
 - A saga that is ended or started again keeps the lines the window has read until the window closes.
 - The newest line is on top. Lines of the same moment in one saga keep their order, the later one on top.
 
@@ -478,7 +476,7 @@ Each step's row shows its number, icon and title:
 
 | Mark | Gate | Steps |
 | --- | --- | --- |
-| a small terminal | `command gate` | `command_succeed`, and `agent_build` with the `builder` feature off |
+| a small terminal | `command gate` | `command_succeed`, and `agent_build` without a `hooks.write` |
 | a robot | `agent review gate` | `agent_review` |
 | a robot | `agent builder gate` | `agent_build` |
 | a person | `user gate` | `user_review` |
@@ -545,7 +543,7 @@ A chapter that needs others shows them in its heading line, after the rule and b
 - No text at rest is dimmed by opacity. Every dialog fades whole through the shared dialog component as it opens and closes, which is a transition and not a dimmed text.
 - No two window components or helpers draw the same element or compute the same value. Each such pair is one shared component, an argument keeping each caller's look, as the chapter heading and the sidebar's round row share one.
 - A file name or path too long for its place, under a thumbnail or in the sign-off dialog, is cut with `…` at the middle of the width it has, as Finder cuts one, so as much of its start shows as of its ending.
-- Text is drawn with the platform's smoothing, on Linux subpixel wherever the GPU supports it, unless `subpixel_text = false` draws every glyph of every label, list, run log and diff grayscale.
+- Text is drawn with the platform's smoothing, on Linux subpixel wherever the GPU supports it.
 
 ### Icons
 
@@ -912,8 +910,8 @@ The shortcuts dialog, opened by Ctrl+?, lists the shortcuts over the dimmed wind
 - Esc closes it. Ctrl+P and Ctrl+Enter open their own dialog in its place. No other shortcut acts, so Tab and Enter never reach a button behind it.
 - It lists the shortcuts in two columns, read down the left one first, then a legend naming the three gates and what opens each, then `Esc closes this`.
 - Its rows include Ctrl+G, then `Up or K`, `Select the step above that ran`, then `Down or J`, `Select the step below that ran`, and Ctrl+J and Ctrl+P.
-- With `shortcuts_on_start = true` the window opens with it shown from its first frame, over the first read's bar and every tab that lands behind it. Shown on start or by Ctrl+?, it is the same and closes the same way. Ctrl+? only opens it.
-- A sign-off that starts waiting after the first read settles opens its dialog in the place of this one.
+- Ctrl+? only opens it.
+- A sign-off that starts waiting opens its dialog in the place of this one.
 
 The switcher, opened by Ctrl+P:
 
@@ -941,7 +939,7 @@ A `RAW` toggle at the status bar's right swaps the step list and band for the pl
 - Turning it on clears any selected step, so the run output, and the sidebar, show the live run.
 - Under a muted `SAGA STATUS` label it shows the shown saga's `saga status --saga <name>` output exactly as printed.
 - Under a muted `RUN OUTPUT` label it shows the same runs the sidebar shows, as `.saga/design/raw-run-history.png` draws. First come the kept runs of each earlier step of the same chapter that ran a builder, reviewer or check, oldest first, each under a line that names its agent and step. Then come those of the live run.
-- Every line's prefix is included and nothing is added between runs, since each run's own head line names its step. A step that ran no command adds nothing, and a new chapter starts the history over. With the sidebar off for the project `RUN OUTPUT` stays empty.
+- Every line's prefix is included and nothing is added between runs, since each run's own head line names its step. A step that ran no command adds nothing, and a new chapter starts the history over.
 - All of it is in JetBrains Mono, top to bottom with the newest line at the foot.
 - The view follows the newest line while it sits at most one pixel above its foot, one pixel itself included. An earlier step's runs read after the live one insert above it, and the view stays at the foot.
 - Scrolled further up than that, the view keeps the line it shows as lines arrive below it, as an earlier step's runs insert above it, and as the `SAGA STATUS` block above changes length.
@@ -1000,14 +998,11 @@ The window plays four sounds, shown tab or not, each from the events a poll hear
 
 ### Settings, exactly
 
-- The window reads `sound_command`, `subpixel_text` and `shortcuts_on_start` itself from the top-level `[saga-window]` of the global `config.toml`, once as it opens and before any project is read. A change shows at its next start.
+- The window reads `sound_command` itself from the `[saga-window]` of the global `config.toml`, once as it opens and before any project is read. A change shows at its next start.
 - With no file or no `sound_command` it runs `paplay`, on a Mac `afplay`.
-  One that is not a nonempty list of nonempty strings runs that player too, and adds one line to stderr starting `warning: ` naming the file.
+  An empty list, `sound_command = []`, plays no sound. One that is no list of nonempty strings runs that player, and adds one line to stderr starting `warning: ` naming the file.
   A `config.toml` that is not valid TOML plays through it as well.
-- A `subpixel_text` other than `true` or `false` keeps the platform's smoothing and adds one line to stderr: `warning: subpixel_text in <path> is not true or false; text keeps the platform's smoothing`.
-- A `shortcuts_on_start` other than `true` or `false` opens the window without the dialog and prints `warning: shortcuts_on_start in <path> is not true or false; the window opens without the shortcuts` on stderr.
-- So a typo never stops the window, while every saga command reading the config refuses it, as [Features](config.md#features) states.
-- `subpixel_text` is no feature flag, so `saga status --json` does not hold it, since it is no per-project setting.
+- So a mistake there never stops the window.
 
 ### Updating while it runs
 

@@ -85,7 +85,7 @@ pub(crate) fn start(argument: &str, force: bool, session: Option<&str>) -> Outco
   found.dedup();
   let here = fs::canonicalize(&project).unwrap_or_else(|_| project.clone());
   let mut started = vec![format!("state: {}", project.join(store::state_path(&name)).display()), String::from("window: saga window")];
-  started.extend(crate::config::sources().iter().map(|source| format!("config: {}", source.display())));
+  started.extend(Some(crate::config::file()?).filter(|file| file.is_file()).map(|file| format!("config: {}", file.display())));
   let elsewhere = |path: &String| Path::new(path).is_absolute() && !Path::new(path).starts_with(&here);
   started.extend(found.into_iter().filter(elsewhere).map(|path| format!("found: {}", path)));
   let shown = Shown {
