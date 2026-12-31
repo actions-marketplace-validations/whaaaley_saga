@@ -264,10 +264,13 @@ pub(crate) fn closing_event(saga: &Saga, state: &State) -> Option<String> {
   closes.then(|| format!("Findings answered on step {}", state.at(saga) + 1))
 }
 
+/// How the history says that a pause took hold, before the step's number.
+pub(crate) const PAUSES: [&str; 2] = ["Paused at step ", "Stopped by the user at step "];
+
 pub(crate) fn pause_event(saga: &Saga, state: &State) -> Option<String> {
-  let words = if state.held.is_some() { "Stopped by the user" } else { "Paused" };
+  let words = PAUSES[usize::from(state.held.is_some())];
   let pauses = (state.paused || state.held.is_some()) && state.running().is_none() && !state.complete();
-  pauses.then(|| format!("{} at step {}", words, state.at(saga) + 1))
+  pauses.then(|| format!("{}{}", words, state.at(saga) + 1))
 }
 
 fn stopped(mut state: State, failures: usize, stop: Stopped) -> State {

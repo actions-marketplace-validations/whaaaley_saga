@@ -178,6 +178,8 @@ next = "saga go --saga {name} --session {session} to take it"
 
 # What `hooks.remind` gets once nothing has moved for a while. {status} is what `saga status` shows for the saga.
 [agent.reminder]
+# What an agent reads that works on while its saga is paused, at most once in half an hour.
+paused = "{saga} is paused at step {step} since {since}, so no step holds what you do now: write it into the saga as a chapter, or finish it and stop"
 text = '''
 {saga} has not moved for {minutes} minutes
 

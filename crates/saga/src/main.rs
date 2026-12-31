@@ -132,7 +132,7 @@ const FORMS: [&str; 27] = [
   "end [--run <id>] --reason <text> <name>",
   "restore [--run <id>] <name>",
   "issues",
-  "remind",
+  "remind [--session <id>]",
   "window [<project>...]",
 ];
 
@@ -264,6 +264,7 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["status", "--screens", step] => status::screens(chosen, step),
     ["issues"] if bare => issues::issues(),
     ["remind"] if bare => remind::remind(),
+    ["remind", "--session", session] if bare => remind::paused(state::owners::checked(session)?),
     ["restore", name] if bare => restore::restore(name, None),
     ["restore", "--run", run, name] if bare => restore::restore(name, Some(run)),
     ["end", flags @ ..] => end::end_flags(chosen, flags).map_or_else(|| Err(anyhow::Error::msg(usage())), end::end_saga),

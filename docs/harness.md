@@ -89,6 +89,18 @@ A session owns a saga once its `saga go --session <id>` has driven it, or when i
 - `--session` keeps one driver per session however many times the session stops.
 - Its `timeout` matches `wait_limit`, in seconds, since Claude Code otherwise stops a background hook after its default.
 
+### Telling an agent that its saga is paused
+
+A third hook tells an agent that works on while its saga is paused. It needs no turn of its own and wakes nobody, since Claude Code runs it after each tool the agent uses:
+
+```json
+"PostToolUse": [{
+  "hooks": [{ "type": "command", "command": "input=$(cat); cd \"$(printf %s \"$input\" | jq -r .cwd)\" || exit 0; line=$(saga remind --session \"$(printf %s \"$input\" | jq -r .session_id)\") || exit $?; test -z \"$line\" || jq -n --arg line \"$line\" '{hookSpecificOutput: {hookEventName: \"PostToolUse\", additionalContext: $line}}'" }]
+}]
+```
+
+[`saga remind --session`](commands.md#an-agent-that-works-while-its-saga-is-paused) prints a line at most once in half an hour, and nothing while the saga goes on.
+
 ### Which projects the hooks reach
 
 The hooks run saga in the folder the session is in now, and saga finds the projects itself. The same two hooks work from a workspace that holds several projects, and for a session that moves to another folder.

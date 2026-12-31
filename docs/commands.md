@@ -26,6 +26,7 @@ saga end --reason "done" greeting
 | [`saga init`](#saga-init) | sets your reviewer, and shows the stop hook | you |
 | [`saga issues`](#saga-issues) | prints the project's backlog | the window |
 | [`saga remind`](#saga-remind) | runs your reminder for a saga nothing has moved for an hour | the window |
+| [`saga remind --session <id>`](#an-agent-that-works-while-its-saga-is-paused) | tells a session that works on that its saga is paused | a hook |
 | [`saga window`](#saga-window) | opens the window | you |
 | [`saga watch`](#saga-watch) | tells the window on Windows what changed inside WSL | that window |
 | [`saga --version`](#saga---version) | prints the version | anyone |
@@ -798,6 +799,21 @@ The hook runs through `sh -c` in the project folder, and is stopped after [`hook
 - `SAGA_NAME` holds the saga's name, and `SAGA_SESSION` the id of [the session that owns it](#session-owned-sagas), empty when none does.
 
 `saga remind` prints `reminded: <saga>` for each reminder and exits 0. With no hook set, or nothing standing still, it prints nothing. A hook that fails or runs out of time makes it exit 2 with `saga.hooks.remind failed for <saga>: <why>`, once the other sagas had their turn, and is tried again after the next `remind_after`.
+
+#### An agent that works while its saga is paused
+
+Work goes on unseen when an agent keeps working after its saga was paused, since no step holds it. `saga remind --session <id>` prints one line for each paused saga session `<id>` owns, in this project and in every other:
+
+```text
+Ship is paused at step 4 since 2026-12-31 14:05, so no step holds what you do now: write it into the saga as a chapter, or finish it and stop
+```
+
+- The first call after the pause prints it, and then one call in each half hour. Every other call prints nothing and exits 0, as while no saga of the session is paused.
+- A pause while a check, review or build runs counts once that has ended, as [`saga stop`](#saga-stop) says.
+- A saga stopped by the user counts as paused. One that waits for the user's answer or for a time does not.
+- It wakes nobody. A hook that runs after each tool the agent uses calls it, so only a working agent reads it. [Claude Code hooks](harness.md#claude-code-hooks) has that hook.
+- The words are `agent.reminder.paused` in [`prompts.toml`](config.md#prompts). They must stay one line. Without them it exits 2 with `<path> has no agent.reminder.paused`, as seldom as it would print the line.
+- Saga keeps the time of the last line in `reminded-paused/<saga>`, in its state folder for the project.
 
 ### `saga end`
 

@@ -4194,6 +4194,212 @@ mod moved_sessions {
   }
 }
 
+mod a_pause_noticed {
+  use super::*;
+  use std::time::SystemTime;
+
+  const QUIET: (i32, String) = (0, String::new());
+
+  const WORDS: &str = "config-home/saga/prompts.toml";
+
+  fn owned() -> Project {
+    let project = Project::new();
+    let own = |line: &str| {
+      if line.starts_with("paused = ") {
+        "paused = \"mauve {saga} | {step} | {since} | khaki\"\n".into()
+      } else {
+        format!("{line}\n")
+      }
+    };
+    project.write(WORDS, &PROMPTS.lines().map(own).collect::<String>());
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("First", PASS), ("Build", NEEDS_OK)]));
+    assert_eq!(project.saga(&["start", "--session", "s1", "ship"]).code, 0);
+    project.saga(&["go", "--saga", "ship"]);
+    project
+  }
+
+  fn finished_call(project: &Project, session: &str) -> (i32, String) {
+    let run = project.saga(&["remind", "--session", session]);
+    (run.code, run.text)
+  }
+
+  fn is_told(project: &Project) {
+    let (code, text) = finished_call(project, "s1");
+    let since = text.strip_prefix("mauve Ship | 2 | ").and_then(|rest| rest.strip_suffix(" | khaki\n")).unwrap_or_else(|| panic!("{text:?}"));
+    assert_eq!(code, 0);
+    let digits: String = since.chars().map(|one| if one.is_ascii_digit() { '0' } else { one }).collect();
+    assert_eq!(digits, "0000-00-00 00:00");
+  }
+
+  // Dates the last line this many seconds back, and the pause an hour.
+  fn last_told(project: &Project, seconds: u64) {
+    let log = ".saga/history/ship.log";
+    let hour_ago = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() - 60 * 60_000;
+    let dated = |line: &str| {
+      let fields: Vec<&str> = line.splitn(4, ' ').collect();
+      format!("{} {} {} {}\n", fields[0], fields[1], hour_ago, fields[3])
+    };
+    let text = fs::read_to_string(project.root.join(log)).unwrap();
+    project.write(log, &text.lines().map(dated).collect::<String>());
+    let root = fs::canonicalize(&project.root).unwrap();
+    let kept = project.root.join("state-home/saga").join(root.strip_prefix("/").unwrap()).join("reminded-paused/ship");
+    fs::File::options().write(true).open(kept).unwrap().set_modified(SystemTime::now() - Duration::from_secs(seconds)).unwrap();
+  }
+
+  #[test]
+  fn a_working_agent_reads_one_line_after_the_pause_and_one_each_half_hour() {
+    let project = owned();
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+
+    project.saga(&["stop"]);
+    is_told(&project);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+    last_told(&project, 30 * 60 - 20);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+    last_told(&project, 30 * 60);
+    is_told(&project);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+  }
+
+  #[test]
+  fn a_saga_that_goes_on_is_quiet_and_its_next_pause_is_told_at_once() {
+    let project = owned();
+    project.saga(&["stop"]);
+    is_told(&project);
+
+    project.saga(&["go", "--saga", "ship"]);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+    std::thread::sleep(Duration::from_millis(20));
+    project.saga(&["stop"]);
+
+    is_told(&project);
+  }
+
+  #[test]
+  fn a_pause_that_waits_for_a_review_to_end_is_told_once_it_takes_hold() {
+    let project = owned();
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("First", PASS), ("Review it", REVIEW), ("After", PASS)]));
+    project.write("slow", "");
+    let child = project.spawn(&["go", "--saga", "ship"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    finished(project.spawn(&["stop"]));
+
+    let during = finished_call(&project, "s1");
+    project.remove("slow");
+    finished(child);
+    let after = finished_call(&project, "s1");
+
+    assert_eq!(during, QUIET);
+    assert_eq!(project.state("ship"), "paused");
+    has(&after.1, "mauve Ship | 3 | ");
+  }
+
+  #[test]
+  fn a_text_of_two_lines_is_refused() {
+    let project = owned();
+    let text = fs::read_to_string(project.root.join(WORDS)).unwrap();
+    project.write(WORDS, &text.replace("paused = \"mauve", "paused = \"first\\nmauve"));
+    project.saga(&["stop"]);
+
+    let (code, said) = finished_call(&project, "s1");
+
+    assert_eq!(code, 2, "{said}");
+    has(&said, "prompts.toml: agent.reminder.paused holds a newline, which must stay one line");
+    lacks(&said, "mauve");
+  }
+
+  #[test]
+  fn a_stop_by_the_user_is_told_too() {
+    let project = owned();
+    project.saga(&["stop", "--hold"]);
+
+    is_told(&project);
+  }
+
+  #[test]
+  fn another_session_and_a_question_for_the_user_get_no_line() {
+    let project = owned();
+    project.saga(&["stop"]);
+    let asking = Project::new();
+    asking.write("sagas/ship.toml", &saga_of("Ship", &[("Show it", USER)]));
+    asking.saga(&["start", "--session", "s1", "ship"]);
+
+    assert_eq!(finished_call(&project, "s2"), QUIET);
+    assert_eq!(asking.state("ship"), "user");
+    assert_eq!(finished_call(&asking, "s1"), QUIET);
+  }
+
+  #[test]
+  fn a_saga_no_session_owns_tells_nobody() {
+    let project = shipping(&[("Build", NEEDS_OK)]);
+    project.saga(&["stop"]);
+
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+  }
+
+  #[test]
+  fn a_session_that_works_in_another_folder_is_told_all_the_same() {
+    let project = owned();
+    project.saga(&["stop"]);
+
+    let run = project.command(&["remind", "--session", "s1"]).current_dir("/").output().unwrap();
+
+    has(&String::from_utf8_lossy(&run.stdout), "mauve Ship | 2 | ");
+  }
+
+  #[test]
+  fn a_missing_text_is_named_once_and_a_bad_session_is_refused() {
+    let project = owned();
+    project.saga(&["stop"]);
+    let words = project.root.join(WORDS);
+    let text = fs::read_to_string(&words).unwrap();
+    let without: String = text.lines().filter(|line| !line.starts_with("paused = ")).map(|line| format!("{line}\n")).collect();
+    fs::write(&words, without).unwrap();
+
+    let (code, said) = finished_call(&project, "s1");
+    let (again, bad) = (finished_call(&project, "s1"), finished_call(&project, "a b"));
+
+    assert_eq!(code, 2);
+    has(&said, "prompts.toml has no agent.reminder.paused");
+    assert_eq!(again, QUIET);
+    assert_eq!(bad.0, 2);
+    has(&bad.1, "--session takes an id of letters, digits and dashes");
+  }
+
+  #[test]
+  fn tools_that_end_at_once_read_one_line_between_them() {
+    let project = owned();
+    project.saga(&["stop"]);
+
+    for _ in 0..20 {
+      let calls: Vec<Running> = (0..8).map(|_| project.spawn(&["remind", "--session", "s1"])).collect();
+      let told: String = calls.into_iter().map(|call| finished(call).text).collect();
+
+      assert_eq!(told.matches("mauve").count(), 1, "{told}");
+      last_told(&project, 31 * 60);
+    }
+  }
+
+  #[test]
+  fn neither_the_pause_nor_its_line_wakes_a_resting_agent() {
+    let project = Project::new();
+    project.write(".saga/config.toml", "[saga]\nhooks.remind = \"touch woken\"\n");
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("Build", NEEDS_OK)]));
+    project.saga(&["start", "--session", "s1", "ship"]);
+    assert_eq!(finished(project.spawn(&["go", "--session", "s1"])).code, 2);
+    let mut driver = project.spawn(&["go", "--session", "s1"]);
+
+    project.saga(&["stop"]);
+    assert_eq!(finished_call(&project, "s1").0, 0);
+    std::thread::sleep(Duration::from_millis(500));
+
+    let ended = driver.child.try_wait().unwrap();
+    assert!(ended.is_none_or(|status| status.success()), "{}", driver.stderr.text());
+    assert_eq!(driver.stderr.text(), "");
+    assert!(!project.root.join("woken").exists());
+  }
+}
+
 mod a_reminder {
   use super::*;
   use std::os::unix::fs::OpenOptionsExt;
