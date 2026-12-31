@@ -14,7 +14,7 @@ It asks you only where you said so.
 
 ![The saga window: five sagas in the tab bar, one of them waiting for you, and a CSV export saga in its second review with the first round's findings answered](assets/window.png)
 
-A light alternative to the bigger runners. Microsoft's Conductor, Archon and Fabro start agents for you and run a whole workflow. Saga guides the agent you already talk to, and nothing has to run while it waits for you.
+A light alternative to the bigger runners. Microsoft's [Conductor], [Archon] and [Fabro] start agents for you and run a whole workflow. Saga guides the agent you already talk to, and nothing has to run while it waits for you.
 
 **It catches what the agent missed.** Here the agent reported a script done, with a typo in it:
 
@@ -301,8 +301,12 @@ No tests, blanks, comments or generated code are counted. `scripts/loc.sh` draws
 
 ## Compared with others
 
-[Conductor](https://github.com/microsoft/conductor), [Archon](https://github.com/coleam00/Archon) and [Fabro](https://github.com/fabro-sh/fabro) also take coding agents through a file of steps, with commands that check the work and questions for you.
+[Conductor], [Archon] and [Fabro] also take coding agents through a file of steps, with commands that check the work and questions for you.
 They start the agents themselves, while saga leads the agent you already talk to.
+
+[Conductor]: https://github.com/microsoft/conductor
+[Archon]: https://github.com/coleam00/Archon
+[Fabro]: https://github.com/fabro-sh/fabro
 
 ```
                                               Saga  Conductor  Archon  Fabro
