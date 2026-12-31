@@ -35,6 +35,12 @@ behavior = "None: the rule would find no program file to read in saga."
 why = "Each language has rules of its own: the seven Go tools share go.toml, and saga, in Rust, takes rust.toml."
 verdict = "project"
 behavior = "which language's rules canon checks"
+[files.".canon/scripts.toml"]
+
+[[files.".canon/scripts.toml".8dc63254f0ba]]
+why = "saga keeps shell scripts for its archives and pictures below scripts/, where these Go tools have only scripts/check"
+verdict = "project"
+behavior = "aligning would leave saga's other scripts without the rules for scripts"
 [files.".github/workflows/check.yaml"]
 
 [[files.".github/workflows/check.yaml".10f696a7a077]]
@@ -249,12 +255,12 @@ verdict = "project"
 behavior = "aligning would add a comparison saga's README does not make"
 [files."scripts/check"]
 
-[[files."scripts/check".34072b759e2f]]
-why = "saga is Rust: its page names the rust topic and its README a Release and License badge block, with no Go Reference badge for a crate that is no Go module"
+[[files."scripts/check".13fe729a7216]]
+why = "saga is Rust, so cargo fmt and clippy replace gofmt, vet and Go's linters, and loc.sh draws the size chart until it moves to stave"
 verdict = "project"
-behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
+behavior = "aligning would run Go's linters on Rust code and check no Rust; the chart part aligns once stave draws the charts"
 
-[[files."scripts/check".37f477ed66c2]]
+[[files."scripts/check".34072b759e2f]]
 why = "saga is Rust: its page names the rust topic and its README a Release and License badge block, with no Go Reference badge for a crate that is no Go module"
 verdict = "project"
 behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
@@ -265,11 +271,6 @@ verdict = "project"
 behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
 
 [[files."scripts/check".4d09dd61aeb0]]
-why = "saga is Rust: its page names the rust topic and its README a Release and License badge block, with no Go Reference badge for a crate that is no Go module"
-verdict = "project"
-behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
-
-[[files."scripts/check".6277c63a4700]]
 why = "saga is Rust: its page names the rust topic and its README a Release and License badge block, with no Go Reference badge for a crate that is no Go module"
 verdict = "project"
 behavior = "aligning would require a go topic and a Go Reference badge for a project that is not Go"
@@ -303,6 +304,12 @@ behavior = "aligning would require a go topic and a Go Reference badge for a pro
 why = "each tool's scripts/check names the tool it checks"
 verdict = "project"
 behavior = "the header would name another tool"
+
+[[files."scripts/check".e020be857b4e]]
+why = "saga is Rust: cargo runs its tests, the CLI is compiled without the window first, and the README's starter is tried"
+verdict = "project"
+behavior = "aligning would run no Rust test"
+notes = "No search for programs a test left running. In parity's hunk also: konsistent states a layout, which saga does not use."
 [files."scripts/ci/archive.sh"]
 
 [[files."scripts/ci/archive.sh".file]]
@@ -389,55 +396,10 @@ verdict = "project"
 behavior = "aligning would add a backlog script saga's config already names"
 [files."scripts/loc.sh"]
 
-[[files."scripts/loc.sh".1d92c89b0c70]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
+[[files."scripts/loc.sh".file]]
+why = "loc.sh draws saga's size chart, a bar for each of its two programs, until its charts move to stave"
 verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".418d41a28c48]]
-why = "saga splits its files by commas for its two programs, and keeps tests in files that a mod under #[cfg(test)] names, which no Go sibling has"
-verdict = "project"
-behavior = "aligning would count saga's test files as code of the program"
-
-[[files."scripts/loc.sh".4b26172292f7]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
-verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".6f177d8ffff7]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
-verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".7c20c55939d4]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
-verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".9bdbb6182744]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
-verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".a0546ae403bd]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
-verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".d6f1957351b5]]
-why = "saga is two programs, so its chart counts and draws a bar for each, where the siblings are one program each"
-verdict = "project"
-behavior = "aligning would show one count for the CLI and the window together"
-
-[[files."scripts/loc.sh".daf36e833116]]
-why = "saga splits its files by commas for its two programs, and keeps tests in files that a mod under #[cfg(test)] names, which no Go sibling has"
-verdict = "project"
-behavior = "aligning would count saga's test files as code of the program"
-
-[[files."scripts/loc.sh".dff4e1f911ff]]
-why = "saga splits its files by commas for its two programs, and keeps tests in files that a mod under #[cfg(test)] names, which no Go sibling has"
-verdict = "project"
-behavior = "aligning would count saga's test files as code of the program"
+behavior = "aligning now would leave the README's size chart unchecked"
 [files."scripts/screens"]
 
 [[files."scripts/screens".file]]
