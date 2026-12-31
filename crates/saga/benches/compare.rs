@@ -2,7 +2,7 @@
 //!
 //! usage: cargo bench -p saga --bench compare -- get|run|table <folder>
 //!   get    puts saga's release build and the pinned release of each other tool into the folder; it needs gh, uv, git and cargo
-//!   run    has hyperfine time twenty steps in each, measures their memory, and writes results.json, assets/results-time.svg and assets/results-memory.svg
+//!   run    has hyperfine time twenty steps in each, measures their memory, and has stave put both into charts.json and draw them
 //!   table  tries what the README says of each tool and prints the runners' table, then what goose and saga each did with a failed check
 //!
 //! Every tool runs with its own home folder inside <folder>, no model key and its usage reports turned off.
@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use serde::Serialize;
 use serde_json::json;
 
 const TOOLS: [&str; 4] = ["saga", "conductor", "archon", "fabro"];
@@ -28,6 +27,7 @@ const FABRO: &str = "v0.254.0";
 const GOOSE: &str = "v1.64.0";
 const GOOSE_SHA: &str = "a0a1f491f9adf74ed78ba81c0b75465aac3d7ff41dade4ff38c818336ad36b00";
 const STEPS: usize = 20;
+const STAVE: &str = "github.com/whaaaley/stave@v0.1.2";
 const TOKEN: &str = "fabro_dev_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const SECRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -279,47 +279,8 @@ fn below() -> Vec<i32> {
   found
 }
 
-#[derive(Serialize)]
-struct Spread {
-  min: f64,
-  median: f64,
-  max: f64,
-}
-
-#[derive(Serialize)]
-struct Row {
-  tool: &'static str,
-  version: String,
-  time: Spread,
-  memory: Spread,
-}
-
-#[derive(Serialize)]
-struct Results<'a> {
-  arch: &'a str,
-  load: String,
-  platform: &'a str,
-  processors: usize,
-  rows: &'a [Row],
-  runs: usize,
-  steps: usize,
-}
-
-fn spread(mut values: Vec<f64>) -> Spread {
-  values.sort_by(f64::total_cmp);
-  let round = |value: f64| (value * 1000.0).round() / 1000.0;
-  let (half, last) = (values.len() / 2, values.len() - 1);
-  let median = if values.len() % 2 == 1 { values[half] } else { (values[half - 1] + values[half]) / 2.0 };
-  Spread {
-    min: round(values[0]),
-    median: round(median),
-    max: round(values[last]),
-  }
-}
-
-/// The milliseconds hyperfine measured for each run of each tool, one tool after the other, the first run of each not counted.
-/// It stops when a tool fails, or when a run leaves other steps in the log than the twenty.
-fn timed(project: &Project, runs: usize) -> Vec<Vec<f64>> {
+/// The file in which hyperfine writes its times of each tool, the first run of each not counted.
+fn timed(project: &Project, runs: usize) -> PathBuf {
   let hyperfine = Command::new("sh").args(["-c", "command -v hyperfine"]).output().unwrap();
   let (times, steps, log) = (project.sockets.join("times.json"), project.sockets.join("steps"), project.log.display());
   fs::write(&steps, (0..STEPS).map(|number| format!("{number}\n")).collect::<String>()).unwrap();
@@ -333,9 +294,7 @@ fn timed(project: &Project, runs: usize) -> Vec<Vec<f64>> {
   if !command.status().is_ok_and(|status| status.success()) {
     fail("compare: hyperfine is missing, or a tool did not finish its steps");
   }
-  let measured: serde_json::Value = serde_json::from_slice(&fs::read(&times).unwrap()).unwrap();
-  let seconds = |result: &serde_json::Value| result["times"].as_array().unwrap().iter().map(|time| time.as_f64().unwrap() * 1000.0).collect();
-  measured["results"].as_array().unwrap().iter().map(seconds).collect()
+  times
 }
 
 /// The peak MiB of one run, as the kernel counts it for a systemd scope that holds everything the tool starts, Fabro's server too.
@@ -379,78 +338,31 @@ fn run(folder: &Path) {
   }
 
   let saga = project.must("saga --version").split_whitespace().last().unwrap().to_string();
-  let versions = [saga, CONDUCTOR.into(), ARCHON.into(), FABRO.into()];
-  let measured = times.into_iter().zip(peaks).zip(versions);
-  let rows: Vec<Row> = TOOLS
-    .into_iter()
-    .zip(measured)
-    .map(|(tool, ((time, memory), version))| Row {
-      tool,
-      version,
-      time: spread(time),
-      memory: spread(memory),
-    })
-    .collect();
-  let processors = std::thread::available_parallelism().unwrap().get();
-  let results = Results {
-    arch: std::env::consts::ARCH,
-    load: format!("{load:.2}"),
-    platform: "linux",
-    processors,
-    rows: &rows,
-    runs,
-    steps: STEPS,
-  };
-  fs::write(root().join("results.json"), serde_json::to_string_pretty(&results).unwrap() + "\n").unwrap();
-  chart(
-    "assets/results-time.svg",
-    &format!("Time to run {STEPS} command steps, median"),
-    &rows,
-    |row| row.time.median,
-    |value| format!("{} ms", grouped(value, 0)),
-  );
-  chart(
-    "assets/results-memory.svg",
-    &format!("Peak memory taken in {STEPS} command steps, without program files, median"),
-    &rows,
-    |row| row.memory.median,
-    |value| format!("{} MiB", grouped(value, 1)),
-  );
-  for row in &rows {
-    println!("{:10} {:22} {:9.1} ms {:8.1} MiB", row.tool, row.version, row.time.median, row.memory.median);
+  let versions = [saga.as_str(), CONDUCTOR, ARCHON, FABRO];
+  let measured = TOOLS.iter().zip(&peaks).flat_map(|(tool, peaks)| peaks.iter().map(move |peak| (tool, peak)));
+  let memory: String = measured.map(|(tool, peak)| format!("Command being timed: \"{tool}\"\nMaximum resident set size (kbytes): {:.0}\n", peak * 1024.0)).collect();
+  fs::write(project.path.join("peaks.txt"), memory).unwrap();
+
+  let charts = root().join("charts.json");
+  let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&charts).unwrap()).unwrap();
+  for chart in [0, 1] {
+    data["charts"][chart]["date"] = json!(String::from_utf8(Command::new("date").arg("+%F").output().unwrap().stdout).unwrap().trim_end());
+    for (at, version) in versions.iter().enumerate() {
+      data["charts"][chart]["rows"][at]["version"] = json!(version);
+    }
   }
+  fs::write(&charts, data.to_string()).unwrap();
+  stave(&["read", "assets/results-time.svg", "hyperfine"], &times);
+  stave(&["read", "assets/results-memory.svg", "time"], &project.path.join("peaks.txt"));
 }
 
-/// A number with a comma between its thousands.
-fn grouped(value: f64, places: usize) -> String {
-  let text = format!("{value:.places$}");
-  let (whole, rest) = text.split_at(text.find('.').unwrap_or(text.len()));
-  let digits: Vec<String> = whole.as_bytes().rchunks(3).rev().map(|part| String::from_utf8_lossy(part).into_owned()).collect();
-  digits.join(",") + rest
-}
-
-fn chart(file: &str, title: &str, rows: &[Row], median: fn(&Row) -> f64, shown: fn(f64) -> String) {
-  let most = rows.iter().map(median).fold(0.0, f64::max);
-  let style = ".label, .value, .title { font: 13px ui-sans-serif, system-ui, sans-serif; fill: #6e7781 } .title { font-size: 14px; font-weight: 600 } .value { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px } .theirs { fill: #8c959f; fill-opacity: 0.6 } .ours { fill: #2f81f7 }";
-  let told: Vec<String> = rows.iter().map(|row| format!("{} {}", row.tool, shown(median(row)))).collect();
-  let mut drawn = vec![
-    format!(
-      "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 720 {}\" role=\"img\" aria-label=\"{title}: {}\">",
-      28 + 22 * rows.len(),
-      told.join(", ")
-    ),
-    format!("<style>{style}</style>"),
-    format!("<text x=\"0\" y=\"16\" class=\"title\">{title}</text>"),
-  ];
-  for (number, row) in rows.iter().enumerate() {
-    let (y, width) = (44 + 22 * number, (440.0 * median(row) / most).max(2.0));
-    let class = if number == 0 { "ours" } else { "theirs" };
-    drawn.push(format!("<text x=\"0\" y=\"{y}\" class=\"label\">{} {}</text>", row.tool, row.version.split("-g").next().unwrap()));
-    drawn.push(format!("<rect x=\"150\" y=\"{}\" width=\"{width:.1}\" height=\"14\" rx=\"3\" class=\"{class}\"/>", y - 11));
-    drawn.push(format!("<text x=\"720\" y=\"{y}\" text-anchor=\"end\" class=\"value\">{}</text>", shown(median(row))));
+/// Puts what was measured into charts.json and draws it.
+fn stave(words: &[&str], file: &Path) {
+  let mut command = Command::new("go");
+  command.args(["run", STAVE]).args(words).arg(file).current_dir(root());
+  if !command.status().is_ok_and(|status| status.success()) {
+    fail("compare: stave did not take the numbers; it needs go");
   }
-  drawn.push("</svg>\n".into());
-  fs::write(root().join(file), drawn.join("\n")).unwrap();
 }
 
 /// Speaks just enough of a model's API for goose to finish a session, and counts the sessions. It gives its port.

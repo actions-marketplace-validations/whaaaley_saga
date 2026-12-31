@@ -24,7 +24,7 @@ stop: check failed: printed other output
   expected output hello, got helo
 ```
 
-**And it's fast.** Saga runs twenty steps in 95 ms, 4 to 40 times faster than [the runners we compared it with](#time).
+**And it's fast.** Saga runs twenty steps in 95 ms, 4 to 40 times faster than [the runners we compared it with](#performance).
 
 <img src="assets/results-time.svg" width="100%" alt="Time of saga, Conductor, Archon and Fabro to run twenty command steps">
 
@@ -61,7 +61,7 @@ sudo mkdir -p /usr/local/bin && curl -fsSL https://github.com/whaaaley/saga/rele
 saga --version
 ```
 
-Each installs `saga`, the command, and `saga-window`, the window that shows its progress.
+Each installs `saga`, the command, and `saga-window`, its window.
 On Linux both need an x86_64 processor and glibc 2.36 or newer, as in Debian 12, Ubuntu 24.04 and Fedora 37; on an older system, [build from source](#build-from-source).
 There the window also needs a Wayland or X11 session and [four libraries](#the-window-does-not-start) most desktops have.
 A Mac with an Intel processor has no download, so [build from source](#build-from-source) there too.
@@ -125,24 +125,10 @@ passed step 1
 Greeting: stopped at step 2 of 2, for the user
 ```
 
-### Run a step only when needed
-
-Give a step, or a whole chapter, a `when`: a command that lists what there is to do. If it prints nothing, saga skips the step and says so.
-
-```toml
-[[step]]
-label = "Benchmarks"
-kind = "performance"
-saga = "bench"
-when = "find src -newer \"$SAGA_STATE\""
-```
-
-[docs/sagas.md](docs/sagas.md#when) holds its rules, and those of [`not_before`](docs/sagas.md#not_before), which lets a step wait until a certain time.
-
 ### Let saga wake your agent
 
 The program that runs your agent, such as Claude Code, can run a command each time the agent stops, called a stop hook.
-Set it to run this in the background, with the session id it passes to the hook, and you never have to say "go on":
+Let it run this in the background, and you never have to say "go on":
 
 ```sh
 saga go --session <id>
@@ -207,12 +193,12 @@ The action [Run a saga](https://github.com/marketplace/actions/run-a-saga) runs 
 
 ## What it does
 
-A saga is a list of steps, and a step can include a chapter, which adds that chapter's steps in its place.
-Each step has a prompt, which holds the instructions, and a check, which names the gate that decides when it is done.
+A saga is a list of steps. Each has a prompt, which holds the instructions, and a check, which decides when the step is done.
+A step can also include a chapter, a file of steps your team wrote once: `saga = "tdd"` puts the steps of `tdd` in its place.
 
 ### Gates
 
-A check that fails or cannot run leaves the gate shut, and the agent has no way to open any of them by itself:
+A check that fails or cannot run leaves the gate shut, and the agent has no way to open it by itself:
 
 ```
 command_succeed  a command exits 0
@@ -221,49 +207,37 @@ agent_build      a second agent has done the work, and the step's command then s
 user_review      you press Accept, or your reviewer approves for you
 ```
 
-[docs/gates.md](docs/gates.md) says how each gate opens, and what a reviewer is sent and must answer.
+[docs/gates.md](docs/gates.md) says how each opens, and [Approve for me](docs/gates.md#approve-for-me) how your reviewer answers while you are away.
 
 ### Going and stopping
 
 A run only goes or stops, and each stop names who answers it:
 
-- **A stop for the agent** is a failed check, a rejected review or your own Reject. The agent fixes what the stop names and runs `saga go`.
-- **A stop for you** is one question with two buttons. Accept goes on, and Reject hands it to the agent.
-- **A step that keeps failing** is stuck: the agent stops and asks you in the chat what to do, so that it never loops.
+- **The agent**, after a failed check, a rejected review or your own Reject. It fixes what the stop names and runs `saga go`.
+- **You**, at a question with two buttons. Accept goes on, and Reject hands it to the agent.
+- **You, in the chat**, when a step keeps failing. The agent stops and asks what to do, so that it never loops.
 
-While you are away, `approve_for_me = true` in your global config sends each question to your reviewer first, as [Approve for me](docs/gates.md#approve-for-me) states.
+### Changing the plan
 
-### Reusing work
-
-A team writes its way of working once and includes it everywhere: `saga = "tdd"` in a step puts the steps of the file `tdd` in its place.
-Saga looks for it in the project's `chapters/`, then in `~/.config/saga/`. No chapter is built in: the [starter set](docs/sagas.md#the-starter-set) holds `feature`, `tdd`, `bugfix` and the chapters they include.
-
-A project has one saga, and new work goes to its end, also while it runs: the agent edits the file, and the next `saga go` takes it without asking you.
+A project has one saga, and new work goes to its end, also while it runs. The agent edits the file, and the next `saga go` takes it without asking you.
+A step can be skipped when [a command says there is nothing to do](docs/sagas.md#when), or wait [until a certain time](docs/sagas.md#not_before).
 To approve edits to certain files, [set up countersign](docs/setup.md#countersign-for-files-that-matter), a separate tool whose questions appear in the saga window.
 
 ### Commands
 
 ```
 saga init                        asks for your reviewer command and saves it for every project
-saga start <saga>                starts the project's saga at step 1, and refuses a second one
-saga status                      prints the step each saga is at
-saga status --steps              lists every step, done and ahead
-saga status --json               prints all of it for a script
-saga status --costs              lists what costs the most time, tokens, CPU and memory
+saga start <saga>                starts the project's saga, and refuses a second one
+saga status                      prints the step each saga is at, and all of them with --steps
 saga go                          runs every gate it can, until one needs the agent or you
-saga pause                       pauses a saga until saga resume, as the window's button does
-saga pause --after <chapter>     pauses it once that chapter is done
-saga resume                      lets a paused saga go on
+saga pause, saga resume          pauses a saga and lets it go on, as the window's button does
+saga accept, saga reject         answers a sign-off, as the window's buttons do
 saga lint <saga>                 names checks that could pass without the work being done
 saga end --reason <text> <name>  finishes a saga for good, keeping its record
-saga restore <name>              brings an ended saga back
-saga issues                      prints the open issues, fetched by a command you set
-saga remind                      runs a command of yours when a saga hasn't moved for an hour
 saga window                      opens the window
-saga accept, saga reject         answer a sign-off, as the window's buttons do
 ```
 
-[docs/commands.md](docs/commands.md) holds every flag, printed line and exit code.
+[docs/commands.md](docs/commands.md) holds the rest, and every flag, printed line and exit code.
 
 ### The window
 
@@ -279,26 +253,17 @@ saga accept, saga reject         answer a sign-off, as the window's buttons do
 
 ## Performance
 
-### Time
-
-The chart is at the top of this page. Each tool runs the same twenty small command steps. No model is called, so this is the time the runner itself adds.
-Saga 0.30.0 takes 95 ms, Fabro 0.254.0 390 ms, Archon 0.20.2 2,869 ms and Conductor 0.1.57 3,821 ms, each the median of 10 runs on December 28, 2026.
-The computer is an Intel Core i7-8700K on 64-bit Linux.
-
-### Memory
+In the charts, each tool runs the same twenty small command steps. No model is called, so this is what the runner itself adds.
+Saga 0.30.0 takes 95 ms, Fabro 0.254.0 390 ms, Archon 0.20.2 2,869 ms and Conductor 0.1.57 3,821 ms, each the median of 10 runs on December 28, 2026, on an Intel Core i7-8700K with 64-bit Linux.
 
 <img src="assets/results-memory.svg" width="100%" alt="Peak memory of saga, Conductor, Archon and Fabro while running twenty command steps">
 
-Saga peaks at 3.5 MiB, against 73.7 MiB for Fabro with the server it needs, 228.1 MiB for Conductor and 313.6 MiB for Archon.
-This is what each tool, and all it starts, takes for itself, without its program files and without saga's window.
-[docs/development.md](docs/development.md#the-comparison) says how to run both again.
+Memory is what each tool and all it starts take for themselves, without their program files and without saga's window.
 
-### Size
+<img src="assets/results-size.svg" width="100%" alt="Lines of code of saga, its window, Conductor, Archon and Fabro">
 
-<img src="assets/results-size.svg" width="100%" alt="Lines of code of saga, Conductor, Archon and Fabro">
-
-`saga` is the CLI with the small crate both programs share. The others are counted whole, each with its web page.
-No tests, blanks, comments or generated code are counted. `scripts/loc.sh` draws the chart.
+No tests, blanks, comments or generated code are counted. `saga` holds the crates both programs share, and the others are counted whole, each with its web page.
+[docs/development.md](docs/development.md#the-comparison) says how to run all of it again.
 
 ## Compared with others
 
@@ -351,7 +316,7 @@ assets/             the logo, the charts above, and the fonts and icons the wind
 scripts/
   check             runs the format, lint, test and coverage checks
   screens           builds the window and takes pictures of it
-  loc.sh            draws the lines-of-code chart
+  loc.sh            counts the lines of code and draws the charts
   ci/               builds the release archives
   dev/              previews the components, takes the pictures above, and makes the sounds
 SKILL.md            the agent skill for working a saga
@@ -365,13 +330,13 @@ countersign.toml    the checks and hooks only the maintainer may approve changes
 action.yaml         the action a GitHub workflow runs a saga with
 Cargo.toml          the workspace and its dependencies
 Cargo.lock          the version of each dependency
-results.json        the times and memory the comparison measured
+charts.json         the numbers the charts are drawn from
 ```
 
 ## Testing instructions
 
 ```sh
-scripts/check lint  # the format, the lints and the size chart
+scripts/check lint  # the format, the lints and the charts
 scripts/check test  # that the CLI builds without the window, then every test
 scripts/check cov   # that a test runs every changed line
 ```

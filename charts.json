@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "charts": [
+    {
+      "file": "assets/results-time.svg",
+      "title": "Time to run 20 command steps, median",
+      "unit": "ms",
+      "date": "2026-12-28",
+      "computer": "Core i7-8700K, linux amd64",
+      "rows": [
+        {"name": "saga", "version": "v0.30.0", "value": 95.255, "low": 89.933, "high": 100.968, "ours": true},
+        {"name": "conductor", "version": "v0.1.57", "value": 3820.544, "low": 3751.223, "high": 3926.876},
+        {"name": "archon", "version": "v0.20.2", "value": 2868.604, "low": 2827.621, "high": 2904.673},
+        {"name": "fabro", "version": "v0.254.0", "value": 390.264, "low": 377.675, "high": 404.963}
+      ]
+    },
+
+    {
+      "file": "assets/results-memory.svg",
+      "title": "Peak memory of 20 command steps, median",
+      "unit": "MiB",
+      "date": "2026-12-28",
+      "computer": "Core i7-8700K, linux amd64",
+      "rows": [
+        {"name": "saga", "version": "v0.30.0", "value": 3.516, "low": 3.313, "high": 3.578, "ours": true},
+        {"name": "conductor", "version": "v0.1.57", "value": 228.121, "low": 227.836, "high": 228.598},
+        {"name": "archon", "version": "v0.20.2", "value": 313.641, "low": 311.918, "high": 320.012},
+        {"name": "fabro", "version": "v0.254.0", "value": 73.73, "low": 72.063, "high": 76.543}
+      ]
+    },
+
+    {
+      "file": "assets/results-size.svg",
+      "title": "Lines of code",
+      "unit": "lines",
+      "date": "2026-12-31",
+      "rows": [
+        {"name": "saga", "value": 10751, "ours": true, "count": {"files": ["crates/saga/*.rs", ":!crates/saga/benches/*", "crates/saga_format/*.rs", "crates/lib/*.rs"]}},
+        {"name": "saga-window", "value": 17007, "ours": true, "count": {"files": ["crates/saga_window/*.rs"]}},
+        {"name": "conductor", "version": "v0.1.57", "value": 131098, "count": {"files": ["*.py", "*.ts", "*.tsx"], "repository": "https://github.com/microsoft/conductor"}},
+        {"name": "archon", "version": "v0.20.2", "value": 362150, "count": {"files": ["*.ts", "*.tsx"], "repository": "https://github.com/coleam00/Archon"}},
+        {"name": "fabro", "version": "v0.254.0", "value": 197334, "count": {"files": ["*.rs", "*.ts", "*.tsx"], "repository": "https://github.com/fabro-sh/fabro"}}
+      ]
+    }
+  ]
+}

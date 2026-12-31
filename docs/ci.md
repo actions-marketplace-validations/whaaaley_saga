@@ -152,6 +152,8 @@ To keep one, split the work into two jobs and let your CI ask the person.
 The first job runs up to the question, then saves the saga's state, `.saga/state/`, and the saga's own file, `sagas/release.toml`.
 The second job starts only once a person approves it, then answers the question and goes on.
 
+### In GitHub Actions
+
 In GitHub Actions, first create an environment named `release` in the repository's settings, and give it required reviewers.
 Without them the second job approves the work by itself.
 Then replace the `jobs` part of the workflow:
@@ -201,9 +203,14 @@ jobs:
 ```
 
 - The second job starts from a fresh checkout. If later steps need files the first job made, upload and download those too.
+
 - `saga start` writes an id into `sagas/release.toml` for each step, and the state names the steps by those ids. A fresh checkout has the file without the ids, so without the saved copy the second job would start again from step 1.
+
 - This handles one question. A saga with two needs a third job.
+
 - In a public repository anyone who is signed in can download the saved state, which holds the titles of your steps and the results of each check.
+
+### In Azure DevOps
 
 In Azure DevOps, a deployment job whose environment has an approval does the same. We have not tried that either.
 

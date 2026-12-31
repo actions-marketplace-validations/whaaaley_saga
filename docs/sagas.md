@@ -50,11 +50,18 @@ You lay out the assembly line: the order of the work, and the gate each step mus
 Saga runs the plumbing. It holds the agent to one step, runs each check itself, hands work to a reviewer, and stops for your sign-off.
 
 - A saga is a series of chapters. Each chapter is a labeled set of steps. Each step is a prompt and a gate.
+
 - A gate opens when its check passes: a command succeeds, a reviewer approves, or you sign off. Only then does the agent get the next step.
+
 - When a check does not pass, the run stops, and nothing after it runs. The stop names who answers it: the agent, for work it can fix, or you, for a sign-off.
+
 - Starting one saga sets up a whole plan, not a single to-do.
+
 - Sagas compose. A project writes its own, or builds one from others by including them, so a team shapes how its work gets made without rebuilding what keeps an agent on it.
+
 - Saga is a hub for agent work. The builder, reviewer and tracker a project already uses plug in through its saga config, and its checks through the steps of its sagas.
+
+### Where it runs
 
 It runs from the root of the project it works on:
 
@@ -76,8 +83,13 @@ An agent working a list checks off its own items, so a test that never ran, a re
 Saga changes who decides that a step is done:
 
 - **The agent sees one step.** `saga status` prints only the active step. The agent cannot reorder the work, skip ahead to an easier item, or start the implementation before the tests exist.
+
 - **A check decides, not the agent.** A step unlocks only when its check passes: a command's exit status, a file's presence, a reviewer's answer, or your own press. An agent cannot mark its own step done, since no command it runs does that.
+
 - **Reviews loop until clean.** A review step passes only when its reviewer approves. A rejection's findings come back to the agent as its next work, so review and fix repeat instead of happening once, until the round cap leaves the step stuck and the agent asks you in the chat.
+
+### What the order gives you
+
 - **The order is the method.** A saga such as `feature` encodes a way of working: contract, failing tests, implementation, each reviewed. Every feature runs the same loop rather than whatever order the agent chose that day.
 - **Saga moves itself.** `saga go` goes on through every gate that passes, until a check fails, a review rejects or a `user_review` step asks you. The harness runs `saga go --session <id>` each time the agent stops, which wakes the agent only with a stop it answers.
 - **A sign-off stops the run.** Only a `user_review` step asks you, and `saga status` exits 3, so the agent stops rather than loops. The work goes on once you answer.
@@ -128,6 +140,8 @@ cp -rn library/. "$config/"
 
 Saga never reads `library/` itself, and `saga init` copies only `prompts.toml` and the values of `rules.toml` from it, so a copy is yours to change.
 
+#### Its chapters
+
 | Chapter | Holds |
 | --- | --- |
 | `feature` | `decisions`, `contract`, `tdd` and `commit` |
@@ -142,6 +156,8 @@ Saga never reads `library/` itself, and `saga init` copies only `prompts.toml` a
 - No chapter in it holds a `user_review` step: a command or a reviewer opens each gate. Add a sign-off of your own where you want one.
 - A gate waiting for a failing test stays shut when the test command itself cannot run, its exit status 126 or 127.
 - `commit` opens once nothing in the tree is left uncommitted, new files included. It stays shut while unfinished files of other work sit in the same tree, so work one saga in a tree at a time, or give each its own git worktree.
+
+#### Its other files
 
 Its other files, and how to use them:
 
@@ -160,6 +176,8 @@ Saga's own work runs from the maintainer's global chapters in `~/.config/saga/ch
 - A review step may hold `on_dirty = "<chapter>"`, naming the chapter that runs when the review rejects. `tdd`'s implementation review holds `on_dirty = "prove"`. First `prove` has the agent reproduce each finding in a test and name each test in `.saga/prove.md`. This first step's check passes once the suite fails, or at once when the file says `none: <why>`, as a style finding needs none. Then the agent fixes each finding until format, lint and tests pass.
 - The tests review carries no `on_dirty`, since its tests are meant to fail until the implementation exists, so a failing test proves nothing there.
 - `tweak-ui` and `feature-ui` also hold a step after `check` whose prompt is to drive each key binding or control the work changed in the running release build, built at low priority, never a debug build. Sign-off still waits on the user.
+
+#### Coverage
 
 `scripts/check cov` runs every test with cargo-llvm-cov and reads the coverage it counted:
 
@@ -235,6 +253,8 @@ Saga runs the command when it reaches the step, before any agent, check, reviewe
 | exits with anything else, or runs longer than a check may | the run stops for the agent with `stop: when failed: <why>` and the last lines printed, as many as [`shown_lines`](config.md#rules) says. It counts as a failed check, and the next `saga go` runs the command again |
 | is cut off, since the `saga go` that asked was killed | nothing was decided: it counts no failure and wakes nobody, and the next `saga go` asks again |
 
+### How the answer is used
+
 - Only standard output counts as printing something. What the command writes to standard error shows only when it fails.
 - On an entry that includes a saga, `when` is asked once and skips every step of that saga.
 - An included file may hold a `when` too. When several begin at the same step, the outermost is asked first.
@@ -298,15 +318,27 @@ not_before = "2026-12-28 09:00"
 
 The run stops there with `stop: waits until 2026-12-28 09:00`. Nobody answers that stop: once the time has come, the saga goes on by itself when a driver waits, as [`saga go --session`](commands.md#from-a-stop-hook-saga-go---session-id) does, and with the next `saga go` when none does.
 
+### How the wait works
+
 - The time is the computer's own local time, written as `date '+%F %H:%M'` prints it.
+
 - The wait may be of any length. No timeout counts while it lasts.
+
 - Saga reads the time from the file each time it looks. So a pause, a restart and a computer that slept change nothing: what counts is whether the time has come.
+
 - To move it, edit the file. An earlier time, or none, lets the saga go on at once.
+
 - An edit never drops a time that is still ahead, or asks an answered `when` again. Saga knows each by what it says and not by its place, so it may move to another entry or an included file. One that says something new is asked, until the step begins.
+
 - With a `when` beside it, saga waits first and runs the command after that.
+
 - On an entry that includes a saga it holds back that whole saga. An included file may hold one too, and the outermost is asked first.
+
 - A step that has begun never waits again, also when a time is added to it.
+
 - Unlike `when`, it may stand on an `agent_review` or `user_review` step, since it drops no work.
+
+### Times saga refuses
 
 Each of these exits 2, at `start` or at any later command:
 
@@ -329,11 +361,14 @@ saga = "plan"
 saga = "feature"
 ```
 
-Where a name is looked for:
+### Where a name is looked for
 
 - A name holding no `/` and not ending in `.toml` resolves to the first of `chapters/<name>.toml` in the project, `.saga/chapters/<name>.toml` in the project, and `chapters/<name>.toml` in the global folder. That folder is `$XDG_CONFIG_HOME/saga/` when that variable is set and not empty, or `~/.config/saga/` otherwise.
+
 - When no chapter of that name is in any of the three, it resolves to a saga: the first of `sagas/<name>.toml`, `.saga/sagas/<name>.toml` and the global folder's `sagas/<name>.toml`. So `saga = "release"` adds a whole ready-made saga, and a chapter anywhere always comes before a saga of the same name.
+
 - Anything else is read as a path, whichever folder it names. An agent can so write a one-off saga or chapter anywhere and start or include it by path.
+
 - Every include at any depth resolves from the directory saga runs in, never from the including file's folder. An `on_dirty` name resolves exactly as an include does, refusals included.
 
 | When | It exits 2 with |
@@ -343,7 +378,7 @@ Where a name is looked for:
 | a name is in none of the six | `no chapter or saga <name>: looked in chapters, .saga/chapters, <global>/chapters, sagas, .saga/sagas, <global>/sagas`, `<global>` the global folder's path, naming every folder searched in order |
 | a path cannot be read | `cannot read <path>: <reason>` |
 
-How it is spliced:
+### How it is spliced
 
 - The included saga's own `name` never replaces the including saga's heading and labels nothing.
 - An included saga may include others, nesting at most 64 deep. One saga may be included more than once where that forms no cycle.
@@ -403,10 +438,15 @@ A top-level entry may also hold `id = "<slug>"`, which saga writes when an entry
 Each of these exits 2, at `start` or at any later command:
 
 - a key or a check saga doesn't have, named as ``unknown field `<key>` `` or ``unknown variant `<gate>` ``. A file holds `version`, `name`, `runs` and its steps. A step holds `id`, `label`, `kind`, `prompt`, `check`, `saga`, `on_dirty`, `needs`, `when` and `not_before`. A check holds `gate` and what [the table](#what-a-check-holds) names;
+
 - a kind that is missing or no word, as [Kinds](#kinds) states, or a saga with no steps;
+
 - a step holding `saga` beside `check`, a step holding no `saga` that lacks `prompt` or `check`, or a prompt with no words;
+
 - an included saga that cannot be read, is invalid, or has no steps;
+
 - a saga that includes itself through any chain, the same file however it is named, and includes nested deeper than 64;
+
 - a saga name or label holding a control character, such as a newline, a carriage return or a NUL, in the started file or any file it includes, since `status` prints each on one line the window reads. A prompt may hold line breaks and tabs, and no other control character.
 
 ## Dependencies
@@ -431,8 +471,12 @@ saga = "screens"
 
 The order of the work:
 
-- A run takes the first entry in file order that has not passed. It skips one only when its [`when`](#when) says there is nothing to do, and goes on past one only while it waits for the user. An entry has passed once every step of it has passed or was skipped, and a saga is complete only when every entry has passed.
+- A run takes the first entry in file order that has not passed. It skips one only when its [`when`](#when) says there is nothing to do, and goes on past one only while it waits for the user.
+
+- An entry has passed once every step of it has passed or was skipped, and a saga is complete only when every entry has passed.
+
 - Apart from a question the run went on past, everything before the active entry has passed. An entry's needs name only earlier ones, so they have passed by the time the run reaches it.
+
 - The run still checks an entry's needs as the entry starts. Should one not have passed, it stops there for the agent with `stop: entry <id> needs <name>, which has not passed`. It starts no gate, counts no failure and never moves past the entry, and `saga go` checks the needs again.
 
 ### Going on past a question
@@ -454,11 +498,18 @@ needs = []
 ```
 
 - While a `user_review` step waits, the run goes on with the first unfinished entry before it, which only an edit can put there, or else with the first later entry that writes a `needs` of its own whose entries have all passed. One that writes none waits, so a saga without `needs` runs as it always did.
+
 - The question stays open for the user the whole time, and the agent still has one step at a time. Its block names the question in a `meanwhile:` line.
+
 - An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. A rejection taken up so is shown to the agent before the question is asked again. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
+
 - Only one question is passed at a time. A second one, a failed check, a rejected review, and a pause all stop the run as ever.
+
 - Files may change while the user looks at them, so commit the work before the step that asks. `saga lint` warns when an entry would go on past a question before the commit that follows it.
+
 - `SAGA_STATE` goes by the entries' order in the file and by their needs, whichever ran first.
+
+#### What is refused
 
 What is refused, with exit 2:
 
@@ -485,10 +536,15 @@ The agent changes a saga by editing its TOML, the saga file or a chapter it incl
 Nothing asks the user. Saga reads the saga file again on every command, so an edit takes effect at the next one:
 
 - Adding, removing or reordering entries after the active one takes effect at once. The active step stays the one the agent is on wherever entries move.
+
 - Work put before the active entry goes first, also when that entry stands inside a review's fix. See [Putting off a chapter](#putting-off-a-chapter).
+
 - A complete saga that gains a top-level entry after its last passed one becomes active again at that entry's first step.
+
 - Steps appended to the end of a passed entry reopen it at the first new step, as long as no entry after it has begun. No other work moves.
+
 - An edit to a step waiting on the user is an edit like any other: the question stands as long as the step is still there and still asks the user.
+
 - An edit saga refuses, and a saga file that is gone or invalid, exit 2, naming the entry or file to fix.
 
 ### Putting off a chapter
@@ -496,10 +552,15 @@ Nothing asks the user. Saga reads the saga file again on every command, so an ed
 What is urgent goes above the active entry in the file, or the active entry goes below it. The next `saga go` starts the first unfinished entry in the file, and the one it leaves is put off as it stands:
 
 - Its passed steps stay passed, and its open findings, its round and the fix it is on are kept. `saga status --steps` still shows them, the fixes that passed as `done` and the rest as `stopped`: it goes on at the first of those.
+
 - Its turn comes when everything before it in the file has passed. It goes on at the same step and the same fix, and nothing that passed runs again.
+
 - The log says `Went on to step <m> while step <n> waits its turn`.
+
 - A check, review or build under way ends first, and what it says counts.
+
 - A question to the user stays open, and the work before it goes on in the meantime, as in [Going on past a question](#going-on-past-a-question). A review stuck on the user is asked again once its turn comes.
+
 - While the run is past a question, work put between that question and the active entry goes first only when it writes a `needs` of its own, since the rest waits for the question.
 
 ### The steps being worked
@@ -507,16 +568,23 @@ What is urgent goes above the active entry in the file, or the active entry goes
 Steps inside an entry have no ids, so saga knows the active step by its place in its entry. An edit may not disturb what comes before it:
 
 - Any step may be reworded, a passed one too, while its entry keeps as many steps as it had: the active step keeps its place, and a passed step stays passed.
+
 - Steps after the active one may be added, removed or moved.
+
 - An edit that changes how many steps the entry has must leave the steps before the active one as they were when it became active. When it doesn't, every command that reads the saga exits 2 with `step <n> is being worked: put back the steps before it in <title>`.
+
 - When the active step, or any step after it, is alike a step before it in every field, such an edit gives nothing to tell the two apart by. Every command that reads the saga then exits 2 with `<title> repeats a step, so its steps cannot change until it is done`.
+
 - The same holds for the fixes before a running fix, by how many fixes there are.
 
 ### Removing
 
 - An edit may remove an entry whatever its state, one with a user gate included, since user gates are saga's only permission check.
+
 - When it held the active step the run goes on at the first entry that has not passed, a question that step had asked going with it, or the saga is complete when none is left.
+
 - The steps after it are renumbered, since a number is a step's place in the file. The work it left in the tree stays as it is.
+
 - Saga forgets a removed entry once a command keeps the edit. An entry put back after that, or a new one under the same id, starts at its first step. To move an entry, make the edit in one write.
 
 ### Renaming
@@ -530,17 +598,28 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 - `saga start` writes `id = "c<n>"`, `<n>` the first free number from 1, into each top-level entry of the started file that has none. It uses toml_edit, which keeps the file's comments, spacing and order.
 - `saga start` and the command that keeps an edit do the same for entries added since, so an entry inserted above worked steps never moves what passed onto other work.
 - No other command writes a saga file, and an included file is never written. Until then `status` shows a new entry without an id, and the agent leaves `id` out of one it adds.
+
+#### Sagas started from the global folder
+
 - A saga started from the global folder is never written, since every project reads it, so its run takes no edit to that file. Every command that reads the saga exits 2 with `<path> is shared by every project and was edited after this run began: put the edit back to go on, or, to edit it for this project alone, copy the file to .saga/sagas/<name>.toml and run saga go --saga <name>`. An edit to a shared chapter that a project's saga includes is taken like any other.
+
 - Once the project has a saga of that name itself, in `sagas/` or `.saga/sagas/`, the next `saga go` or Accept goes on from it, whether or not the shared file was edited. What passed stays passed, and rounds, findings, an open question and the pause point stay too. The shared file and the runs of other projects stay as they are. The copy takes edits like any saga of the project from then on.
+
 - An entry without an `id` in the shared saga is known to the run only by its place. So once it has begun it must stand in the copy at the same place, under the same title. Otherwise `saga go` exits 2 with `<path> has <title> as entry <n>, where <title> has begun: keep what has begun in its place, and put new work after it`, and changes nothing. An entry with an `id` must keep it in the copy, or `saga go` exits 2 with `<path> has no entry with the id <id>, under which <title> has begun: keep that id`.
 
 ### Noticing an edit
 
 - `saga start` records one SHA-256 of the saga as it runs, with every include spliced in: every step's prompt, check and `when`, and every entry's id, label, kind and `needs`. Each field goes in after its length.
+
 - A comment or spacing edit so changes nothing, while any edit to what runs changes the hash, in the saga file or a chapter it includes. That covers every key of a check.
+
 - Every command that reads the saga compares the hash. When it differs, saga works from the edited saga at once: `status` shows its steps and numbers without writing anything, and the next command that writes the run keeps the edit.
+
 - Keeping an edit records the new hash and leaves every entry the edit kept as it was: passed steps stay passed, the active step stays active, and round counts and findings stay.
+
 - An edit put back before any such command leaves nothing behind.
+
+#### What the command prints
 
 The command that keeps an edit prints `took the edited saga` before anything else, and `saga go` does it before it runs any gate. Under it comes one line, indented by two spaces, for each begun entry that lost something, in the order the entries began, and none when nothing did:
 
@@ -588,13 +667,19 @@ With no key, nothing in saga keeps an agent from answering a request itself. Ins
 - Each saga's state lives in `.saga/state/<name>.toml`:
   - the saga file's path and the saga's hash;
   - each passed step's entry id and place in that entry, and its round count above 1;
+
   - each skipped step's entry id, place in that entry and reason;
   - the active entry's id, the active step's place in it, its failure count, its round and any fix it is on;
+
   - its stop, who answers it and any question it asks, whether it is paused, and how many answers the user has given;
   - the one running gate with its id's hash and the identities that prove it alive.
+
 - A passed or skipped step is found again by its entry id and its place among that entry's steps. Each round count is saved the same way.
+
 - A running fix clears when its step passes or the saga starts over, while a step returning from its fixes to its review keeps its round.
+
 - Every command that writes a saga's state takes the lock `.saga/lock` for one short read, check and write, never across a check's run or a wait on a reviewer or the user. Concurrent commands take turns, and none waits on another's gate.
+
 - `saga start` writes `.saga/.gitignore` holding `*`, so the folder stays out of the project's git without an edit to its own `.gitignore`.
 
 ## Other tools

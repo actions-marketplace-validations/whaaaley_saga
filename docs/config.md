@@ -46,6 +46,12 @@ These are all there are:
 | `saga.approve_for_me` | `false` | whether the reviewer answers a `user_review` step [before you do](gates.md#approve-for-me) |
 | `saga.round_cap` | `10` | how many failures a step may have before it is [stuck](commands.md#the-round-cap) |
 | `saga.remind_after` | `60` | after how many minutes without movement `hooks.remind` runs |
+| `saga-window.sound_command` | `["paplay"]`, on a Mac `["afplay"]` | the program that plays the window's [sounds](window.md#sounds) |
+
+### The rules
+
+| Rule | At first | What it decides |
+| --- | --- | --- |
 | `saga.rules.check_limit` | `"30m"` | when a check is stopped, and with it the check of a `when` |
 | `saga.rules.agent_limit` | `"1h"` | when a reviewer or a builder is stopped |
 | `saga.rules.script_limit` | `"30s"` | when `hooks.issues` or `hooks.remind` is stopped |
@@ -54,7 +60,6 @@ These are all there are:
 | `saga.rules.shown_lines` | `40` | how many of a failed check's last lines the agent or the builder gets |
 | `saga.rules.asks_again` | `2` | how often one review is [sent back to its reviewer](gates.md#asking-again) when its answer lacks something |
 | `saga.rules.unproven_findings` | `"drop"` | whether a finding whose quoted lines [aren't in the file](gates.md#which-findings-stand) stays in the log, `drop`, or goes to the agent, `send` |
-| `saga-window.sound_command` | `["paplay"]`, on a Mac `["afplay"]` | the program that plays the window's [sounds](window.md#sounds) |
 
 [Hooks](#hooks) and [Rules](#rules) state what each takes.
 The window accepts nothing for you: only a `user_review` step asks. You answer it, or your reviewer does once you set `approve_for_me`.
@@ -78,6 +83,8 @@ hooks.read = "via claude --read-only --model <other model>"
 [project."~/work/clients/**".saga]
 round_cap = 3
 ```
+
+### How the blocks combine
 
 - `<path>` in `[project."<path>".saga]` is an absolute path or one starting `~/`, which names your home. It matches the project folder it names, or, ending `/**`, every project inside that folder.
 - Each setting counts from the most specific block that sets it: an exact path before a `/**` one, a longer path before a shorter, and `[saga]` last. So a project setting only `round_cap` still runs the reviewer `[saga]` names.
@@ -141,6 +148,9 @@ remind = "sh scripts/remind.sh"
 
 - `read` may read files and answers.
   `write` may read and change them, and a command then checks the edits.
+
+### How a hook is written
+
 - Each hook is one command. The agent, the model and the effort are in it, and saga hands it over without reading it, so every reviewer and builder is treated alike.
 - `read` and `write` also take a table with a `name`, as `read = { name = "Claude", run = "via claude --read-only" }`.
   The name stands wherever saga or the window says who reviewed or built, and counts before a [model the agent names](gates.md#the-model).
@@ -188,11 +198,19 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 '''
 ```
 
+### How a text is filled in
+
 - A name in braces is a place, which saga fills with a fact.
+
 - Blank lines divide a text into paragraphs. A paragraph with a place saga has nothing for is left out with the blank lines after it, such as the decisions of a project that has none.
+
 - A paragraph with `{id}` always stays, since saga could not read an answer without the id. A place with nothing to say is empty there.
+
 - Saga does nothing else to a text, so all other blank lines and spaces reach the agent. A fact goes in as it is, once, without the line end after it: braces and blank lines in a step's prompt stay what they are.
+
 - The texts of `agent.user_rejected.no_reason` and `agent.lint` end a line saga prints, so one over several lines is put on one.
+
+### Which places a text has
 
 | Entry | Who reads it, and when | Its places |
 | --- | --- | --- |
@@ -202,6 +220,13 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 | `reviewer.quote_not_found` | the reviewer, when quoted lines are not in the file | `{findings}`, `{brief}` |
 | `reviewer.points_missing` | the reviewer, when it left points without an answer | `{missing}`, `{brief}` |
 | `builder.brief` | the builder, as each build starts | `{step}`, `{saga}`, `{prompt}`, `{chapter}`, `{check}`, `{failed}`, `{decisions}`, `{findings}` |
+
+`{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again. `{last_findings}` lists what the last review of this step found, and is empty in the first one and after one that ended without an answer. The brief `saga init` writes doesn't use it: a reviewer whose command starts a new conversation each time knows them only from there.
+
+#### Texts for the working agent
+
+| Entry | Who reads it, and when | Its places |
+| --- | --- | --- |
 | `agent.rule`, and `hint` and `next` in `agent.<stop>` | the working agent, under what a command prints, as [The hint block](commands.md#the-hint-block) states | `{go}`, `{name}` |
 | `agent.user_rejected.no_reason` | the working agent, after `the user gave no reason`, when the window's Reject was pressed | none |
 | `agent.lint.file_exists` and `agent.lint.freshness` | whoever runs [`saga lint`](commands.md#saga-lint), after what the warning found | `{path}` |
@@ -209,8 +234,6 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 | `agent.lint.uncommitted` | the same | `{question}`, the step that asks the user |
 | `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
 | `agent.reminder.paused` | an agent that works while its saga is paused, by [`saga remind --session`](commands.md#an-agent-that-works-while-its-saga-is-paused) | `{saga}`, `{step}`, `{since}` |
-
-`{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again. `{last_findings}` lists what the last review of this step found, and is empty in the first one and after one that ended without an answer. The brief `saga init` writes doesn't use it: a reviewer whose command starts a new conversation each time knows them only from there.
 
 ### When the wording is missing
 
