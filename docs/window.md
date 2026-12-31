@@ -250,6 +250,7 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Pause point reached after chapter <k>, step <n>: <label>` | the command that takes the saga past the end of that chapter. `Paused at step` or `Stopped by the user at step` follows it, or `Saga complete` |
 | `Resumed at step <n>` | the `saga go` that lifts the pause, or a `saga resume` |
 | `Went on to step <m> while step <n> waits for the user` | a run [going on past a question](sagas.md#going-on-past-a-question) |
+| `Went on to step <m> while step <n> waits its turn` | an edit [putting off a chapter](sagas.md#putting-off-a-chapter) |
 | `Answered by the user: accepted step <n>` or `rejected step <n>: <reason>` | an answer to such a question, kept until the entry that went on has ended |
 | `Saga complete` | any command that completes the saga |
 | `Saga restarted: <name>` | any `start` that replaces a started saga of that name: `--force` over one not complete, or a plain `start` over a complete one |
@@ -726,6 +727,7 @@ What it shows:
   - A builder's model is never shown there.
   - The name takes at most two thirds of the footer. The text at its left gives way first, and each fades out where it is cut.
 - A line that names a model is never drawn, whichever agent printed it.
+- What an agent's own program printed to standard error, its `stderr+` lines, stands on a band of its own behind an amber `!`, in the muted color and whole, so a warning never reads as the agent's words.
 - With no log it reads `No agent has run yet. When a builder or reviewer works a step, its output streams here.` This is centered under its top bar in balanced lines of near equal width, as CSS's `text-wrap: balance` sets them. A tab that shows a refusal reads the same, so switching tabs never moves the list.
 - An `--agent-output` read that exits 2 keeps the lines last read and shows the command's first line of stderr above them, as a failed read of the list keeps its last state.
 

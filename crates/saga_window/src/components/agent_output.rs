@@ -44,6 +44,8 @@ pub struct Command {
 pub enum Item {
   Agent(String),
   Commands(Vec<Command>),
+  /// What the agent's own program printed beside the agent's words.
+  Warnings(Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -165,6 +167,11 @@ pub fn rounds(lines: &[String]) -> Vec<Round> {
       && let Some(command) = commands.last_mut()
     {
       command.exit = code.parse().ok();
+    } else if let Some(warned) = line.strip_prefix("stderr+ ") {
+      match round.items.last_mut() {
+        Some(Item::Warnings(warnings)) => warnings.push(String::from(warned)),
+        _ => round.items.push(Item::Warnings(vec![String::from(warned)])),
+      }
     } else {
       round.items.push(Item::Agent(line.clone()));
     }

@@ -281,6 +281,7 @@ Saga runs the command when it reaches the step, before any agent, check, reviewe
 | exits 0 and prints something | the step runs |
 | exits 0 and prints nothing, or only blank lines | the step is skipped, and its reason reads `nothing from: <when>` |
 | exits with anything else, or runs longer than a check may | the run stops for the agent with `stop: when failed: <why>` and the last lines printed, as many as [`shown_lines`](config.md#rules) says. It counts as a failed check, and the next `saga go` runs the command again |
+| is cut off, since the `saga go` that asked was killed | nothing was decided: it counts no failure and wakes nobody, and the next `saga go` asks again |
 
 - Only standard output counts as printing something. What the command writes to standard error shows only when it fails.
 - On an entry that includes a saga, `when` is asked once and skips every step of that saga.
@@ -488,7 +489,7 @@ saga = "performance"
 needs = []
 ```
 
-- While a `user_review` step waits, the run goes on with the first later entry that writes a `needs` of its own whose entries have all passed. One that writes none waits, so a saga without `needs` runs as it always did.
+- While a `user_review` step waits, the run goes on with the first unfinished entry before it, which only an edit can put there, or else with the first later entry that writes a `needs` of its own whose entries have all passed. One that writes none waits, so a saga without `needs` runs as it always did.
 - The question stays open for the user the whole time, and the agent still has one step at a time. Its block names the question in a `meanwhile:` line.
 - An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. A rejection taken up so is shown to the agent before the question is asked again. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
 - Only one question is passed at a time. A second one, a failed check, a rejected review, `saga stop` and the user's own stop all stop the run as ever.
@@ -501,7 +502,7 @@ What is refused, with exit 2:
 | --- | --- |
 | a `needs` names no entry, a later entry, the entry itself, or a position such as `@1` rather than a written id | `entry <id> in <path> needs <name>, which is no earlier entry's id` |
 | `needs` is in an included saga file | `needs in <path> is allowed only in the started saga file` |
-| an edit puts unfinished work before work that has begun, whatever `needs` says | `entry <id> has begun, so <name> cannot go before it: put <name> after it`, `<id>` being the first passed or active entry with unfinished work before it and `<name>` the first such unfinished entry |
+| an edit puts unfinished work before work that has passed, whatever `needs` says | `entry <id> has passed, so <name> cannot go before it: put <name> after it`, `<id>` being the first passed entry with unfinished work before it and `<name>` the first unfinished one |
 | an edit appends steps to a passed entry once a later one has begun | `entry <id> has passed: put the new steps in an entry of their own after the active one`, or `after the last one that passed` when no entry is active |
 
 ### One entry at a time
@@ -520,10 +521,22 @@ The agent changes a saga by editing its TOML, the saga file or a chapter it incl
 Nothing asks the user. Saga reads the saga file again on every command, so an edit takes effect at the next one:
 
 - Adding, removing or reordering entries after the active one takes effect at once. The active step stays the one the agent is on wherever entries move.
+- Work put before the active entry goes first, also when that entry stands inside a review's fix. See [Putting off a chapter](#putting-off-a-chapter).
 - A complete saga that gains a top-level entry after its last passed one becomes active again at that entry's first step.
 - Steps appended to the end of a passed entry reopen it at the first new step, as long as no entry after it has begun. No other work moves.
 - An edit to a step waiting on the user is an edit like any other: the question stands as long as the step is still there and still asks the user.
 - An edit saga refuses, and a saga file that is gone or invalid, exit 2, naming the entry or file to fix.
+
+### Putting off a chapter
+
+What is urgent goes above the active entry in the file, or the active entry goes below it. The next `saga go` starts the first unfinished entry in the file, and the one it leaves is put off as it stands:
+
+- Its passed steps stay passed, and its open findings, its round and the fix it is on are kept. `saga status --steps` still shows them, the fixes that passed as `done` and the rest as `stopped`: it goes on at the first of those.
+- Its turn comes when everything before it in the file has passed. It goes on at the same step and the same fix, and nothing that passed runs again.
+- The log says `Went on to step <m> while step <n> waits its turn`.
+- A check, review or build under way ends first, and what it says counts.
+- A question to the user stays open, and the work before it goes on in the meantime, as in [Going on past a question](#going-on-past-a-question). A review stuck on the user is asked again once its turn comes.
+- While the run is past a question, work put between that question and the active entry goes first only when it writes a `needs` of its own, since the rest waits for the question.
 
 ### The steps being worked
 

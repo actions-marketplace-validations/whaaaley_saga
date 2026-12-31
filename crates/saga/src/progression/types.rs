@@ -21,6 +21,9 @@ pub(crate) struct State {
   pub(crate) active: Option<Active>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) aside: Option<Aside>,
+  /// The chapters an edit put behind other work, each as it stood, until its turn comes.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) put_off: Vec<Active>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) reply: Option<Reply>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -77,6 +80,15 @@ pub(crate) struct Point {
 static NOT_RUNNING: Option<Attempt> = None;
 
 impl State {
+  /// Every chapter that has begun and not passed: the active one, the question gone past, and those put off.
+  pub(crate) fn under_way(&self) -> impl Iterator<Item = &Active> {
+    self.active.iter().chain(self.aside.iter().map(|aside| &aside.active)).chain(&self.put_off)
+  }
+
+  pub(crate) fn under_way_mut(&mut self) -> impl Iterator<Item = &mut Active> {
+    self.active.iter_mut().chain(self.aside.iter_mut().map(|aside| &mut aside.active)).chain(&mut self.put_off)
+  }
+
   pub(crate) fn complete(&self) -> bool {
     self.active.is_none()
   }

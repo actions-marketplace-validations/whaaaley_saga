@@ -79,8 +79,10 @@ fn silent(state: State) -> Applied {
 }
 
 fn moved(saga: &Saga, passed: Applied) -> Applied {
-  let (state, reached) = point::looked_at(saga, passed.state);
+  let (state, went_on) = in_turn(saga, passed.state);
+  let (state, reached) = point::looked_at(saga, state);
   let mut events = passed.events;
+  events.extend(went_on);
   let end = if state.complete() { events.len().saturating_sub(1) } else { events.len() };
   events.splice(end..end, reached);
   if state.paused || state.held.is_some() {
@@ -223,13 +225,22 @@ pub(crate) fn past_question(saga: &Saga, state: &State) -> anyhow::Result<Option
   }))
 }
 
-pub(crate) fn aside_step(saga: &Saga, aside: &Active) -> usize {
+pub(crate) fn step_of(saga: &Saga, aside: &Active) -> usize {
   index_of(saga, &aside.entry, aside.inner).unwrap_or_default() + 1
+}
+
+/// Goes on with the work an edit put before the chapter under way, which waits its turn from then on.
+pub(crate) fn in_turn(saga: &Saga, state: State) -> (State, Option<String>) {
+  let step = state.at(saga) + 1;
+  let state = progress::put_off(saga, state);
+  let now = state.at(saga) + 1;
+  let went_on = (now != step).then(|| format!("Went on to step {} while step {} waits its turn", now, step));
+  (state, went_on)
 }
 
 /// Keeps the user's reply to a question the saga went on past, until the chapter it went on with has ended.
 pub(crate) fn replied(saga: &Saga, state: State, reply: Reply) -> Applied {
-  let step = state.aside.as_ref().map_or(0, |aside| aside_step(saga, &aside.active));
+  let step = state.aside.as_ref().map_or(0, |aside| step_of(saga, &aside.active));
   let said = match &reply {
     Reply::Accepted => format!("accepted step {}", step),
     Reply::Rejected { reason, .. } => format!("rejected step {}: {}", step, reason),
@@ -253,10 +264,13 @@ pub(crate) fn closing_event(saga: &Saga, state: &State) -> Option<String> {
   closes.then(|| format!("Findings answered on step {}", state.at(saga) + 1))
 }
 
+/// How the history says that a pause took hold, before the step's number.
+pub(crate) const PAUSES: [&str; 2] = ["Paused at step ", "Stopped by the user at step "];
+
 pub(crate) fn pause_event(saga: &Saga, state: &State) -> Option<String> {
-  let words = if state.held.is_some() { "Stopped by the user" } else { "Paused" };
+  let words = PAUSES[usize::from(state.held.is_some())];
   let pauses = (state.paused || state.held.is_some()) && state.running().is_none() && !state.complete();
-  pauses.then(|| format!("{} at step {}", words, state.at(saga) + 1))
+  pauses.then(|| format!("{}{}", words, state.at(saga) + 1))
 }
 
 fn stopped(mut state: State, failures: usize, stop: Stopped) -> State {

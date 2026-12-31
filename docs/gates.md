@@ -376,6 +376,7 @@ When it is emptied:
 | `run: ended <epoch ms> <outcome>` | when it ended and how, after its last line |
 | `tool: <run>` | the command a check runs |
 | `tool+ <line>` | a line the check prints to standard output or standard error, as it arrives |
+| `stderr+ <line>` | a line the builder or reviewer command prints to standard error, such as a warning of the agent's own program. A line saga reads itself, as tokens, a model or a session, keeps its form, and a line of standard output that begins so gets a space before it |
 | `tool exit <code>` | the check exited non-zero |
 | `saga: <text>` | a line saga adds itself |
 

@@ -205,7 +205,7 @@ impl Shown<'_> {
 
   fn meanwhile(&self) -> Option<String> {
     let aside = self.state.aside.as_ref()?;
-    let step = machine::aside_step(self.saga, &aside.active);
+    let step = machine::step_of(self.saga, &aside.active);
     Some(match &aside.reply {
       Some(Reply::Accepted) => format!("step {} was accepted, taken up once this chapter ends", step),
       Some(Reply::Rejected { .. }) => format!("step {} was rejected, taken up once this chapter ends", step),

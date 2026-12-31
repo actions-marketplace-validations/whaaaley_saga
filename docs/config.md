@@ -296,6 +296,7 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 | `agent.lint.line_count` | the same | none |
 | `agent.lint.uncommitted` | the same | `{question}`, the step that asks the user |
 | `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
+| `agent.reminder.paused` | an agent that works while its saga is paused, by [`saga remind --session`](commands.md#an-agent-that-works-while-its-saga-is-paused) | `{saga}`, `{step}`, `{since}` |
 
 `{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again. `{last_findings}` lists what the last review of this step found, and is empty in the first one and after one that ended without an answer. The brief `saga init` writes doesn't use it: a reviewer whose command starts a new conversation each time knows them only from there.
 

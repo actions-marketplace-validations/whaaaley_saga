@@ -16,7 +16,7 @@ const BUILD: &[&str] = &["step", "saga", "prompt", "chapter", "check", "failed",
 const STOP: &[&str] = &["go", "name"];
 
 /// The places each entry may name. Any other entry of `agent` is a stop's `hint` or `next`.
-const ENTRIES: [(&str, &[&str]); 14] = [
+const ENTRIES: [(&str, &[&str]); 15] = [
   ("reviewer.brief", REVIEW),
   ("reviewer.for_the_user", &[]),
   ("reviewer.no_verdict", &["brief"]),
@@ -31,6 +31,7 @@ const ENTRIES: [(&str, &[&str]); 14] = [
   ("agent.lint.line_count", &[]),
   ("agent.lint.uncommitted", &["question"]),
   ("agent.reminder.text", &["saga", "minutes", "status"]),
+  ("agent.reminder.paused", &["saga", "step", "since"]),
 ];
 
 /// A stop the working agent reads a hint under.
@@ -348,6 +349,12 @@ impl Prompts {
 
   pub(crate) fn reminder(&self) -> anyhow::Result<Wording> {
     self.entry("agent.reminder.text")
+  }
+
+  pub(crate) fn paused(&self) -> anyhow::Result<Wording> {
+    let paused = self.entry("agent.reminder.paused")?;
+    anyhow::ensure!(is_one_line(&paused), "{}: agent.reminder.paused holds a newline, which must stay one line", self.path.display());
+    Ok(paused)
   }
 
   pub(crate) fn rule(&self) -> anyhow::Result<Wording> {

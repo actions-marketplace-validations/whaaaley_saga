@@ -84,7 +84,7 @@ pub(crate) fn facts<'a>(saga: &Saga, state: &'a State, now: u64) -> Facts<'a> {
     held: state.held.is_some(),
     paused: state.paused,
     complete: state.complete(),
-    unmet: progress::unmet(saga, state),
+    unmet: progress::unmet(saga, state).filter(|_| !progress::asks_user(saga, state)),
     until: when.and_then(|when| when.asks.until()).filter(|at| *at > now),
     stopped,
     ready: ready(saga, state),

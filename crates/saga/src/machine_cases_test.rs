@@ -434,9 +434,9 @@ fn an_entry_whose_need_has_not_passed_stops_for_the_agent_and_starts_no_gate() {
 }
 
 #[test]
-fn a_sign_off_whose_need_has_not_passed_is_never_asked() {
+fn a_sign_off_put_behind_a_need_of_its_own_stays_with_the_user() {
   let saga = saga();
   let state = State { passed: Vec::new(), ..signing(&saga) };
 
-  assert!(matches!(decided(&saga, &state), Decision::Stop(stop) if stop.agent()));
+  assert!(matches!(decided(&saga, &state), Decision::Stop(stop) if !stop.agent()));
 }

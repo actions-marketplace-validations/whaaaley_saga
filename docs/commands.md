@@ -26,6 +26,7 @@ saga end --reason "done" greeting
 | [`saga init`](#saga-init) | sets your reviewer, and shows the stop hook | you |
 | [`saga issues`](#saga-issues) | prints the project's backlog | the window |
 | [`saga remind`](#saga-remind) | runs your reminder for a saga nothing has moved for an hour | the window |
+| [`saga remind --session <id>`](#an-agent-that-works-while-its-saga-is-paused) | tells a session that works on that its saga is paused | a hook |
 | [`saga window`](#saga-window) | opens the window | you |
 | [`saga watch`](#saga-watch) | tells the window on Windows what changed inside WSL | that window |
 | [`saga --version`](#saga---version) | prints the version | anyone |
@@ -295,7 +296,7 @@ Each round is laid out in this order:
 | `      stopped  <title>` | a fix the round left unfinished |
 
 - The heading prints even when a step has one round, and even with no finding once the reviewer approved it or an escalation stopped it, so the window draws its `no findings` row under it. Nothing prints for a step whose review never ended a round.
-- A round whose review approved or reached its cap lists no fix. The live round prints its fixes as `done`, `active` or `locked`.
+- A round whose review approved or reached its cap lists no fix. The live round prints its fixes as `done`, `active` or `locked`, and that of a [chapter put off](sagas.md#putting-off-a-chapter) as `done` or `stopped`.
 
 ### Skipped steps
 
@@ -799,6 +800,21 @@ The hook runs through `sh -c` in the project folder, and is stopped after [`hook
 
 `saga remind` prints `reminded: <saga>` for each reminder and exits 0. With no hook set, or nothing standing still, it prints nothing. A hook that fails or runs out of time makes it exit 2 with `saga.hooks.remind failed for <saga>: <why>`, once the other sagas had their turn, and is tried again after the next `remind_after`.
 
+#### An agent that works while its saga is paused
+
+Work goes on unseen when an agent keeps working after its saga was paused, since no step holds it. `saga remind --session <id>` prints one line for each paused saga session `<id>` owns, in this project and in every other:
+
+```text
+Ship is paused at step 4 since 2026-12-31 14:05, so no step holds what you do now: write it into the saga as a chapter, or finish it and stop
+```
+
+- The first call after the pause prints it, and then one call in each half hour. Every other call prints nothing and exits 0, as while no saga of the session is paused.
+- A pause while a check, review or build runs counts once that has ended, as [`saga stop`](#saga-stop) says.
+- A saga stopped by the user counts as paused. One that waits for the user's answer or for a time does not.
+- It wakes nobody. A hook that runs after each tool the agent uses calls it, so only a working agent reads it. [Claude Code hooks](harness.md#claude-code-hooks) has that hook.
+- The words are `agent.reminder.paused` in [`prompts.toml`](config.md#prompts). They must stay one line. Without them it exits 2 with `<path> has no agent.reminder.paused`, as seldom as it would print the line.
+- Saga keeps the time of the last line in `reminded-paused/<saga>`, in its state folder for the project.
+
 ### `saga end`
 
 `saga end [--run <id>] --reason <text> <name>` finishes a saga for good, always a whole one. The run is kept under `.saga/completed/`, not deleted.
@@ -927,8 +943,8 @@ Weak checks:
 
 Edits that break a run:
 
-- On a saga started from the same file, lint also checks the file against the run's state with the checker every command uses. After the warnings it prints one line `error: <refusal>` for every entry the file breaks. `<refusal>` is the text any command would exit 2 with for it, as `error: entry c12 has begun, so c9 cannot go before it: put c9 after it`.
-- It names a passed or active entry placed after unfinished work, steps appended to a passed entry once a later one has begun, and an edit to the steps of the entry being worked that [Editing a saga](sagas.md#editing-a-saga) refuses. A removed entry is no error, since an edit may remove any.
+- On a saga started from the same file, lint also checks the file against the run's state with the checker every command uses. After the warnings it prints one line `error: <refusal>` for every entry the file breaks. `<refusal>` is the text any command would exit 2 with for it, as `error: entry c12 has passed, so c9 cannot go before it: put c9 after it`.
+- It names a passed entry placed after unfinished work, steps appended to a passed entry once a later one has begun, and an edit to the steps of the entry being worked that [Editing a saga](sagas.md#editing-a-saga) refuses. A removed entry is no error, since an edit may remove any.
 - It still writes nothing, takes no lock and finishes no cut-off decision. A sound edit prints nothing.
 
 ### `saga window`

@@ -2075,6 +2075,177 @@ mod a_pause_point {
   }
 }
 
+mod put_off {
+  use super::*;
+
+  const MEND: &str = "version = 1\nname = \"Mend\"\n\n[[step]]\nprompt = \"Prove it\"\ncheck = { gate = \"command_succeed\", run = \"test -f proven && echo proven >> runs.txt\" }\n\n[[step]]\nprompt = \"Mend it\"\ncheck = { gate = \"command_succeed\", run = \"test -f mended && echo mended >> runs.txt\" }\n";
+
+  /// A step that passes once the file `<id>-ok` is there, and writes its id to runs.txt each time it does.
+  fn entry(id: &str, needs: &str) -> String {
+    let run = format!("test -f {id}-ok && echo {id} >> runs.txt");
+    format!("\n[[step]]\nid = \"{id}\"\n{needs}prompt = \"Work {id}\"\ncheck = {{ gate = \"command_succeed\", run = \"{run}\" }}\n")
+  }
+
+  fn question(id: &str) -> String {
+    format!("\n[[step]]\nid = \"{id}\"\nprompt = \"Work {id}\"\ncheck = {USER}\n")
+  }
+
+  fn order(project: &Project, entries: &[String]) {
+    project.write("sagas/ship.toml", &format!("version = 1\nname = \"Ship\"\n{}", entries.concat()));
+  }
+
+  fn started(entries: &[String]) -> Project {
+    let project = Project::new();
+    project.write("a-ok", "");
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{}", entries.concat()));
+    project.saga(&["go"]);
+    project
+  }
+
+  fn finish(project: &Project, id: &str) -> String {
+    project.write(&format!("{id}-ok"), "");
+    project.saga(&["go"]).text
+  }
+
+  fn runs(project: &Project) -> String {
+    fs::read_to_string(project.root.join("runs.txt")).unwrap_or_default()
+  }
+
+  fn steps(project: &Project) -> String {
+    project.saga(&["status", "--steps", "--saga", "ship"]).text
+  }
+
+  #[test]
+  fn work_put_before_a_chapter_that_has_only_begun_goes_first() {
+    let project = started(&[entry("a", ""), entry("b", "")]);
+    order(&project, &[entry("a", ""), entry("n", ""), entry("b", "")]);
+
+    let linted = project.saga(&["lint", "ship"]);
+    let gone = project.saga(&["go"]);
+
+    assert_eq!(linted.code, 0, "{}", linted.text);
+    has(&gone.text, "Ship: stopped at step 2 of 3");
+    has(&steps(&project), "  passed  1. Work a\n  active  2. Work n\n");
+    let log = fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap();
+    assert_eq!(log.matches("Went on to step 2 while step 3 waits its turn").count(), 1, "{log}");
+
+    has(&finish(&project, "n"), "Ship: stopped at step 3 of 3");
+    has(&finish(&project, "b"), "Ship: complete");
+    assert_eq!(runs(&project), "a\nn\nb\n");
+  }
+
+  /// A saga whose second chapter `b` has passed a step, and stands at the second fix of its rejected review.
+  fn inside_a_fix() -> (Project, String) {
+    let project = Project::new();
+    project.write("chapters/mend.toml", MEND);
+    let review = "\n[[step]]\nprompt = \"Review b\"\ncheck = { gate = \"agent_review\" }\non_dirty = \"mend\"\n";
+    project.write("chapters/part.toml", &format!("version = 1\nname = \"Part\"\n{}{review}", entry("built", "").replace("id = \"built\"\n", "")));
+    let part = String::from("\n[[step]]\nid = \"b\"\nsaga = \"part\"\n");
+    project.write("a-ok", "");
+    project.write("built-ok", "");
+    project.rejects(&["it is slow"]);
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{}{part}", entry("a", "")));
+    project.saga(&["go"]);
+    project.write("proven", "");
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 3 of 3, fix 2 of 2, round 2");
+    (project, part)
+  }
+
+  #[test]
+  fn a_chapter_put_behind_other_work_inside_a_fix_keeps_its_steps_its_findings_and_its_fix() {
+    let (project, part) = inside_a_fix();
+    order(&project, &[entry("a", ""), entry("n", ""), entry("m", ""), part]);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 2 of 5");
+    let waiting = steps(&project);
+    has(&waiting, "  passed  4. Work built\n  locked  5. Review b\n");
+    has(&waiting, "it is slow");
+    has(&finish(&project, "n"), "Ship: stopped at step 3 of 5");
+    let back = finish(&project, "m");
+
+    has(&back, "Ship: stopped at step 5 of 5, fix 2 of 2, round 2");
+    has(&back, "it is slow");
+    project.remove("answer");
+    project.write("mended", "");
+    has(&project.saga(&["go"]).text, "Ship: complete");
+    assert_eq!(runs(&project), "a\nbuilt\nproven\nn\nm\nmended\n");
+  }
+
+  #[test]
+  fn the_step_list_shows_the_fix_a_chapter_goes_on_at() {
+    let (project, part) = inside_a_fix();
+    order(&project, &[entry("a", ""), entry("n", ""), part]);
+    project.saga(&["go"]);
+
+    has(&steps(&project), "it is slow (rule: it works)\n      done     Prove it\n      stopped  Mend it\n");
+  }
+
+  #[test]
+  fn a_chapter_put_back_in_front_goes_on_where_it_stood() {
+    let entries = [entry("a", ""), entry("b", "")];
+    let project = started(&entries);
+    order(&project, &[entry("a", ""), entry("n", ""), entry("b", "")]);
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 2 of 3");
+    has(&steps(&project), "  active  2. Work n\n");
+    order(&project, &[entries.concat(), entry("n", "")]);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 2 of 3");
+    has(&steps(&project), "  active  2. Work b\n");
+    has(&finish(&project, "b"), "Ship: stopped at step 3 of 3");
+    has(&finish(&project, "n"), "Ship: complete");
+    assert_eq!(runs(&project), "a\nb\nn\n");
+  }
+
+  #[test]
+  fn a_question_stays_open_while_work_put_before_it_goes_first() {
+    let project = started(&[entry("a", ""), question("q")]);
+    let id = project.id("ship");
+    order(&project, &[entry("a", ""), entry("n", ""), entry("m", ""), question("q")]);
+
+    let gone = project.saga(&["go"]).text;
+
+    has(&gone, "Ship: stopped at step 2 of 4");
+    has(&gone, &format!("meanwhile: step 4 waits for the user: Work q ({id})"));
+    has(&finish(&project, "n"), "Ship: stopped at step 3 of 4");
+    has(&project.saga(&["accept", "--id", &id]).text, "accepted step 4, taken up once this chapter ends");
+    has(&finish(&project, "m"), "Ship: complete");
+    assert_eq!(runs(&project), "a\nn\nm\n");
+  }
+
+  #[test]
+  fn past_a_question_only_work_that_needs_nothing_from_it_goes_before_the_chapter_under_way() {
+    let free = "needs = []\n";
+    let project = started(&[question("q"), entry("b", free)]);
+    order(&project, &[question("q"), entry("w", ""), entry("n", free), entry("b", free)]);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 3 of 4");
+    has(&finish(&project, "n"), "Ship: stopped at step 4 of 4");
+    has(&finish(&project, "b"), "Ship: stopped at step 1 of 4, for the user");
+    assert_eq!(runs(&project), "n\nb\n");
+  }
+
+  #[test]
+  fn a_review_that_runs_while_work_is_put_before_it_still_counts() {
+    let review = String::from("\n[[step]]\nid = \"r\"\nprompt = \"Work r\"\ncheck = { gate = \"agent_review\" }\n");
+    let project = Project::new();
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{review}{}", entry("z", "")));
+    project.write("slow", "");
+    let child = project.spawn(&["go"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    order(&project, &[entry("n", ""), review.clone(), entry("z", "")]);
+    project.rejects(&["it is slow"]);
+    project.remove("slow");
+    finished(child);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 1 of 3");
+    let back = finish(&project, "n");
+
+    has(&back, "Ship: stopped at step 2 of 3");
+    has(&back, "it is slow");
+    assert_eq!(project.lines("reviews.txt"), 1);
+  }
+}
+
 mod past_a_question {
   use super::*;
 
@@ -2629,16 +2800,16 @@ mod order {
   }
 
   #[test]
-  fn unfinished_work_never_goes_before_work_that_has_begun_whatever_it_needs() {
-    for needs in ["", "needs = []\n", "needs = [\"a\"]\n"] {
-      let project = reviewing(needs);
+  fn unfinished_work_never_goes_before_work_that_has_passed_whatever_it_needs() {
+    for needs in ["", "needs = []\n"] {
+      let project = reviewing("");
       let state = fs::read_to_string(project.root.join(".saga/state/order.toml")).unwrap();
-      project.write("sagas/order.toml", &saga_with(&[entry("a", "", PASS), entry("n", "", PASS), entry("b", needs, REVIEW), entry("c", "", PASS)]));
+      project.write("sagas/order.toml", &saga_with(&[entry("n", "", PASS), entry("a", needs, PASS), entry("b", "", REVIEW), entry("c", "", PASS)]));
 
       let gone = project.saga(&["go"]);
       let linted = project.saga(&["lint", "order"]);
 
-      let refusal = "entry b has begun, so n cannot go before it: put n after it";
+      let refusal = "entry a has passed, so n cannot go before it: put n after it";
       assert_eq!(gone.code, 2, "{}", gone.text);
       has(&gone.text, refusal);
       assert_eq!(linted.code, 2, "{}", linted.text);
@@ -2953,6 +3124,39 @@ mod evidence {
   }
 }
 
+#[test]
+fn a_program_s_warning_is_marked_in_the_log_and_the_agent_s_own_lines_are_not() {
+  let warned = "echo 'unknown model' >&2; echo '{\"tokens\": {\"new\": 3, \"cached\": 4}}' >&2\n";
+  let project = Project::new();
+  project.write("reviewer.sh", &format!("{}echo 'I read it.'\n{}", warned, REVIEWER));
+  project.write("builder.sh", &format!("cat > brief.txt\n{}echo 'I built it.'\n", warned));
+  project.start("ship", &saga_of("Ship", &[("Build it", "{ gate = \"agent_build\", run = \"exit 0\" }"), ("Judge it", REVIEW)]));
+
+  let ran = project.saga(&["go"]);
+
+  has(&ran.text, "Ship: complete\n");
+  for (step, said) in [("1", "I built it."), ("2", "I read it.")] {
+    let log = project.saga(&["status", "--saga", "ship", "--agent-output", "--step", step]).text;
+    has(&log, "\nstderr+ unknown model\n");
+    has(&log, &format!("\n{}\n", said));
+    has(&log, "\n{\"tokens\": {\"new\": 3, \"cached\": 4}}\n");
+  }
+}
+
+#[test]
+fn a_reviewer_who_quotes_a_marked_warning_is_not_logged_as_warning() {
+  let project = Project::new();
+  project.write("reviewer.sh", &format!("echo 'unknown model' >&2\necho 'stderr+ unknown model'\n{}", REVIEWER));
+  project.start("ship", &saga_of("Ship", &[("Judge it", REVIEW)]));
+
+  project.saga(&["go"]);
+
+  let log = project.saga(&["status", "--saga", "ship", "--agent-output", "--step", "1"]).text;
+  let warned = log.lines().filter(|line| *line == "stderr+ unknown model").count();
+  let quoted = log.lines().filter(|line| *line == " stderr+ unknown model").count();
+  assert_eq!((warned, quoted), (1, 1), "{}", log);
+}
+
 mod a_when {
   use super::*;
 
@@ -3003,6 +3207,30 @@ mod a_when {
     project.write("chapters/fix.toml", &saga(&[step("Fix it", "when = \"echo yes\"", PASS)]));
     project.write("sagas/ship.toml", text);
     project.saga(&["start", "ship"])
+  }
+
+  #[test]
+  fn a_when_whose_run_was_killed_is_asked_again_by_its_session_and_wakes_nobody() {
+    let project = Project::new();
+    project.start(
+      "ship",
+      &saga(&[step("Do it", &format!("when = \"echo asked >> asked.txt; {}; echo work\"", WAITS), r#"{ gate = "command_succeed", run = "touch did" }"#)]),
+    );
+    let mut running = project.spawn(&["go", "--saga", "ship", "--session", "s1"]);
+    assert!(eventually(|| project.root.join("asking").exists()), "the when never began");
+    running.child.kill().unwrap();
+    running.child.wait().unwrap();
+    project.write("ok", "");
+
+    let again = finished(project.spawn(&["go", "--session", "s1"]));
+
+    lacks(&again.text, "interrupted");
+    has(&again.text, "Ship: complete\n");
+    let told = events(&project).join("\n");
+    lacks(&told, "interrupted");
+    lacks(&told, "failed");
+    assert_eq!(fs::read_to_string(project.root.join("asked.txt")).unwrap(), "asked\nasked\n");
+    assert!(project.root.join("did").exists(), "the step was skipped");
   }
 
   #[test]
@@ -3318,7 +3546,7 @@ mod a_when {
   }
 
   #[test]
-  fn a_running_when_is_named_and_an_interrupted_one_is_a_failure() {
+  fn a_running_when_is_named_and_an_interrupted_one_counts_as_nothing() {
     let project = started(&[], &[step("One", &format!("when = \"{}\"", WAITS), PASS)]);
     let mut running = project.spawn(&["go", "--saga", "ship"]);
     assert!(eventually(|| project.root.join("asking").exists()));
@@ -3329,7 +3557,9 @@ mod a_when {
     running.child.wait().unwrap();
 
     has(&project.saga(&["stop", "--saga", "ship"]).text, "Ship: ");
-    has(&events(&project).join("\n"), "Check failed on step 1: when interrupted");
+    let told = events(&project).join("\n");
+    lacks(&told, "interrupted");
+    lacks(&told, "failed");
   }
 }
 
@@ -3961,6 +4191,212 @@ mod moved_sessions {
     has(&here.text, &format!("\n\n{}There: ", place(&project, "there")));
     lacks(&here.text, "Done");
     has(&outside.text, &format!("{}Here: running", place(&project, "here")));
+  }
+}
+
+mod a_pause_noticed {
+  use super::*;
+  use std::time::SystemTime;
+
+  const QUIET: (i32, String) = (0, String::new());
+
+  const WORDS: &str = "config-home/saga/prompts.toml";
+
+  fn owned() -> Project {
+    let project = Project::new();
+    let own = |line: &str| {
+      if line.starts_with("paused = ") {
+        "paused = \"mauve {saga} | {step} | {since} | khaki\"\n".into()
+      } else {
+        format!("{line}\n")
+      }
+    };
+    project.write(WORDS, &PROMPTS.lines().map(own).collect::<String>());
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("First", PASS), ("Build", NEEDS_OK)]));
+    assert_eq!(project.saga(&["start", "--session", "s1", "ship"]).code, 0);
+    project.saga(&["go", "--saga", "ship"]);
+    project
+  }
+
+  fn finished_call(project: &Project, session: &str) -> (i32, String) {
+    let run = project.saga(&["remind", "--session", session]);
+    (run.code, run.text)
+  }
+
+  fn is_told(project: &Project) {
+    let (code, text) = finished_call(project, "s1");
+    let since = text.strip_prefix("mauve Ship | 2 | ").and_then(|rest| rest.strip_suffix(" | khaki\n")).unwrap_or_else(|| panic!("{text:?}"));
+    assert_eq!(code, 0);
+    let digits: String = since.chars().map(|one| if one.is_ascii_digit() { '0' } else { one }).collect();
+    assert_eq!(digits, "0000-00-00 00:00");
+  }
+
+  // Dates the last line this many seconds back, and the pause an hour.
+  fn last_told(project: &Project, seconds: u64) {
+    let log = ".saga/history/ship.log";
+    let hour_ago = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() - 60 * 60_000;
+    let dated = |line: &str| {
+      let fields: Vec<&str> = line.splitn(4, ' ').collect();
+      format!("{} {} {} {}\n", fields[0], fields[1], hour_ago, fields[3])
+    };
+    let text = fs::read_to_string(project.root.join(log)).unwrap();
+    project.write(log, &text.lines().map(dated).collect::<String>());
+    let root = fs::canonicalize(&project.root).unwrap();
+    let kept = project.root.join("state-home/saga").join(root.strip_prefix("/").unwrap()).join("reminded-paused/ship");
+    fs::File::options().write(true).open(kept).unwrap().set_modified(SystemTime::now() - Duration::from_secs(seconds)).unwrap();
+  }
+
+  #[test]
+  fn a_working_agent_reads_one_line_after_the_pause_and_one_each_half_hour() {
+    let project = owned();
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+
+    project.saga(&["stop"]);
+    is_told(&project);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+    last_told(&project, 30 * 60 - 20);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+    last_told(&project, 30 * 60);
+    is_told(&project);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+  }
+
+  #[test]
+  fn a_saga_that_goes_on_is_quiet_and_its_next_pause_is_told_at_once() {
+    let project = owned();
+    project.saga(&["stop"]);
+    is_told(&project);
+
+    project.saga(&["go", "--saga", "ship"]);
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+    std::thread::sleep(Duration::from_millis(20));
+    project.saga(&["stop"]);
+
+    is_told(&project);
+  }
+
+  #[test]
+  fn a_pause_that_waits_for_a_review_to_end_is_told_once_it_takes_hold() {
+    let project = owned();
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("First", PASS), ("Review it", REVIEW), ("After", PASS)]));
+    project.write("slow", "");
+    let child = project.spawn(&["go", "--saga", "ship"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    finished(project.spawn(&["stop"]));
+
+    let during = finished_call(&project, "s1");
+    project.remove("slow");
+    finished(child);
+    let after = finished_call(&project, "s1");
+
+    assert_eq!(during, QUIET);
+    assert_eq!(project.state("ship"), "paused");
+    has(&after.1, "mauve Ship | 3 | ");
+  }
+
+  #[test]
+  fn a_text_of_two_lines_is_refused() {
+    let project = owned();
+    let text = fs::read_to_string(project.root.join(WORDS)).unwrap();
+    project.write(WORDS, &text.replace("paused = \"mauve", "paused = \"first\\nmauve"));
+    project.saga(&["stop"]);
+
+    let (code, said) = finished_call(&project, "s1");
+
+    assert_eq!(code, 2, "{said}");
+    has(&said, "prompts.toml: agent.reminder.paused holds a newline, which must stay one line");
+    lacks(&said, "mauve");
+  }
+
+  #[test]
+  fn a_stop_by_the_user_is_told_too() {
+    let project = owned();
+    project.saga(&["stop", "--hold"]);
+
+    is_told(&project);
+  }
+
+  #[test]
+  fn another_session_and_a_question_for_the_user_get_no_line() {
+    let project = owned();
+    project.saga(&["stop"]);
+    let asking = Project::new();
+    asking.write("sagas/ship.toml", &saga_of("Ship", &[("Show it", USER)]));
+    asking.saga(&["start", "--session", "s1", "ship"]);
+
+    assert_eq!(finished_call(&project, "s2"), QUIET);
+    assert_eq!(asking.state("ship"), "user");
+    assert_eq!(finished_call(&asking, "s1"), QUIET);
+  }
+
+  #[test]
+  fn a_saga_no_session_owns_tells_nobody() {
+    let project = shipping(&[("Build", NEEDS_OK)]);
+    project.saga(&["stop"]);
+
+    assert_eq!(finished_call(&project, "s1"), QUIET);
+  }
+
+  #[test]
+  fn a_session_that_works_in_another_folder_is_told_all_the_same() {
+    let project = owned();
+    project.saga(&["stop"]);
+
+    let run = project.command(&["remind", "--session", "s1"]).current_dir("/").output().unwrap();
+
+    has(&String::from_utf8_lossy(&run.stdout), "mauve Ship | 2 | ");
+  }
+
+  #[test]
+  fn a_missing_text_is_named_once_and_a_bad_session_is_refused() {
+    let project = owned();
+    project.saga(&["stop"]);
+    let words = project.root.join(WORDS);
+    let text = fs::read_to_string(&words).unwrap();
+    let without: String = text.lines().filter(|line| !line.starts_with("paused = ")).map(|line| format!("{line}\n")).collect();
+    fs::write(&words, without).unwrap();
+
+    let (code, said) = finished_call(&project, "s1");
+    let (again, bad) = (finished_call(&project, "s1"), finished_call(&project, "a b"));
+
+    assert_eq!(code, 2);
+    has(&said, "prompts.toml has no agent.reminder.paused");
+    assert_eq!(again, QUIET);
+    assert_eq!(bad.0, 2);
+    has(&bad.1, "--session takes an id of letters, digits and dashes");
+  }
+
+  #[test]
+  fn tools_that_end_at_once_read_one_line_between_them() {
+    let project = owned();
+    project.saga(&["stop"]);
+
+    for _ in 0..20 {
+      let calls: Vec<Running> = (0..8).map(|_| project.spawn(&["remind", "--session", "s1"])).collect();
+      let told: String = calls.into_iter().map(|call| finished(call).text).collect();
+
+      assert_eq!(told.matches("mauve").count(), 1, "{told}");
+      last_told(&project, 31 * 60);
+    }
+  }
+
+  #[test]
+  fn neither_the_pause_nor_its_line_wakes_a_resting_agent() {
+    let project = Project::new();
+    project.write(".saga/config.toml", "[saga]\nhooks.remind = \"touch woken\"\n");
+    project.write("sagas/ship.toml", &saga_of("Ship", &[("Build", NEEDS_OK)]));
+    project.saga(&["start", "--session", "s1", "ship"]);
+    assert_eq!(finished(project.spawn(&["go", "--session", "s1"])).code, 2);
+    let mut driver = project.spawn(&["go", "--session", "s1"]);
+
+    project.saga(&["stop"]);
+    assert_eq!(finished_call(&project, "s1").0, 0);
+    std::thread::sleep(Duration::from_millis(500));
+
+    let ended = driver.child.try_wait().unwrap();
+    assert!(ended.is_none_or(|status| status.success()), "{}", driver.stderr.text());
+    assert_eq!(driver.stderr.text(), "");
+    assert!(!project.root.join("woken").exists());
   }
 }
 
