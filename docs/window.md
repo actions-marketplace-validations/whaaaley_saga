@@ -523,7 +523,7 @@ Beside that button stands a second one, for the [pause point](commands.md#a-paus
 | `Pause after this chapter` | no point is set | sets it after the running chapter |
 | `Pauses after chapter <k>`, with an X | a point is set, by you or by an agent | takes it away |
 
-- The heading of every chapter that is not done has a small pause icon at its right end, always there. Under the pointer it says `Pause after this one`, and a press sets the point there, or moves it there.
+- The heading of every chapter that is not done has a small filled pause icon at its right end, always there, in line with the gate icons below it. Under the pointer it says `Pause after this one`, and a press sets the point there, or moves it there.
 - The chosen chapter's icon is blue, with `Pauses after this` beside it at all times. A press on it takes the point away.
 - A press runs `saga stop --hold --after <chapter>` or `--after none`. A second press does nothing until saga has answered the first, and one that fails is told as a failed Accept is.
 - A saga that waits for you or that is stopped has both too. A complete saga and a preview have neither, and a saga without labeled chapters or before its first one has no `Pause after this chapter`.

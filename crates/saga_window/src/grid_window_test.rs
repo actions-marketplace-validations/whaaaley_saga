@@ -91,15 +91,28 @@ fn a_step_and_what_stands_under_it_stand_on_the_grid_at_every_width(cx: &mut Tes
 }
 
 #[gpui::test]
-fn the_gate_icons_in_the_lines_are_small_ones(cx: &mut TestAppContext) {
+fn the_gate_icons_in_the_lines_are_a_little_smaller_than_the_big_ones(cx: &mut TestAppContext) {
   for width in [NARROW, WIDE] {
     for (gate, glyph) in [("command_succeed", "gate"), ("agent_review", "robot"), ("user_review", "person")] {
       let (_, cx) = small_window_test::opened(marked(&format!("Process 1 {gate}\n")), width, cx);
-      let [glyph, slot] = [format!("gate-glyph {glyph}.svg 12"), String::from("step-mark-1")].map(|part| drawn(cx, &part));
+      let [glyph, slot] = [format!("gate-glyph {glyph}.svg 14"), String::from("step-mark-1")].map(|part| drawn(cx, &part));
 
-      assert_eq!(glyph.size.map(f32::from), gpui::size(12., 12.), "{gate} at {width}");
+      assert_eq!(glyph.size.map(f32::from), gpui::size(14., 14.), "{gate} at {width}");
       assert_eq!((glyph.center(), f32::from(slot.size.width)), (slot.center(), 16.), "{gate} at {width}");
     }
+  }
+}
+
+#[gpui::test]
+fn a_chapter_s_pause_icon_is_a_small_filled_one_in_line_with_the_gate_icons(cx: &mut TestAppContext) {
+  for width in [NARROW, WIDE] {
+    let (_, cx) = small_window_test::opened(reviewing(), width, cx);
+    let [pause, name, gate] = ["pause-glyph pause-fill.svg 8", "heading-name CHAPTER 1", "step-mark-1"].map(|part| drawn(cx, part));
+
+    assert_eq!(pause.size.map(f32::from), gpui::size(8., 8.), "{width}");
+    assert_eq!(pause.center().x, gate.center().x, "{width}");
+    assert!((pause.center().y - name.center().y).abs() <= px(0.5), "{width}: {pause:?} {name:?}");
+    assert_eq!([pause.origin.x, pause.origin.y].map(|at| f32::from(at).fract()), [0., 0.], "off the pixels at {width}: {pause:?}");
   }
 }
 

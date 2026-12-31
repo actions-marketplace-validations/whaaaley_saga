@@ -1,7 +1,7 @@
 use gpui::{AssetSource, SharedString, Styled, Svg, px, svg};
 use std::borrow::Cow;
 
-/// How wide an icon, a spinner or a mark is as seen. Only this file can make one, so there are no others than the two below.
+/// How wide an icon, a spinner or a mark is as seen. Only this file can make one, so there are no others than the four below.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct IconSize(f32);
 
@@ -13,7 +13,13 @@ impl IconSize {
 
 pub(crate) const BIG_ICON: IconSize = IconSize(16.);
 
+/// The gate at the end of a step's line: in the middle of a box as wide as a big icon, it lies on whole pixels.
+pub(crate) const LINE_ICON: IconSize = IconSize(14.);
+
 pub(crate) const SMALL_ICON: IconSize = IconSize(12.);
+
+/// The pause button of a chapter, no taller than the heading beside it.
+pub(crate) const TINY_ICON: IconSize = IconSize(8.);
 
 pub(crate) fn icon(path: impl Into<SharedString>, size: IconSize) -> Svg {
   svg().path(path).size(px(size.pixels()))
@@ -77,13 +83,15 @@ pub(crate) const SKIPPED_PATH: &str = "skipped.svg";
 
 pub(crate) const PAUSE_PATH: &str = "pause.svg";
 
+pub(crate) const PAUSE_FILL_PATH: &str = "pause-fill.svg";
+
 pub(crate) const MINIMIZE_PATH: &str = "minimize-window.svg";
 
 pub(crate) const MAXIMIZE_PATH: &str = "maximize-window.svg";
 
 pub(crate) const RESTORE_PATH: &str = "restore-window.svg";
 
-pub(crate) const ICONS: [(&str, &[u8]); 32] = [
+pub(crate) const ICONS: [(&str, &[u8]); 33] = [
   (SPINNER_PATH, include_bytes!("../../../assets/icons/spinner.svg")),
   (CHECKED_PATH, include_bytes!("../../../assets/icons/check-circle-fill.svg")),
   (UNCHECKED_PATH, include_bytes!("../../../assets/icons/circle.svg")),
@@ -113,6 +121,7 @@ pub(crate) const ICONS: [(&str, &[u8]); 32] = [
   (CLOCK_PATH, include_bytes!("../../../assets/icons/clock-bold.svg")),
   (SKIPPED_PATH, include_bytes!("../../../assets/icons/skip-forward-bold.svg")),
   (PAUSE_PATH, include_bytes!("../../../assets/icons/pause.svg")),
+  (PAUSE_FILL_PATH, include_bytes!("../../../assets/icons/pause-fill.svg")),
   (MINIMIZE_PATH, include_bytes!("../../../assets/icons/minimize-window.svg")),
   (MAXIMIZE_PATH, include_bytes!("../../../assets/icons/maximize-window.svg")),
   (RESTORE_PATH, include_bytes!("../../../assets/icons/restore-window.svg")),
@@ -164,6 +173,26 @@ mod tests {
     let off: Vec<_> = drawn.filter(|(_, ends)| ends.iter().any(|end| end.is_none_or(|end| end > 2))).collect();
 
     assert!(off.is_empty(), "off by tenths of a pixel: {off:?}");
+  }
+
+  /// How strongly each pixel is painted, row by row, of an icon drawn as wide and as high as this.
+  fn painted(path: &str, side: usize) -> Vec<Vec<u8>> {
+    let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(Assets));
+    let size = gpui::size(gpui::DevicePixels(side as i32), gpui::DevicePixels(side as i32));
+    let bytes = Assets.load(path).unwrap().unwrap_or_else(|| panic!("there is no {path}"));
+    let drawn = renderer.render_parsed(&renderer.parse_svg(&bytes).unwrap(), gpui::SvgSize::Size(size)).unwrap();
+    let width = drawn.size(0).width.0 as usize;
+    drawn.as_bytes(0).unwrap().chunks_exact(4 * width).map(|row| row.as_chunks::<4>().0.iter().map(|pixel| pixel[3]).collect()).collect()
+  }
+
+  #[test]
+  fn the_pause_icon_of_a_chapter_is_two_filled_bars_on_whole_pixels() {
+    let rows = painted("pause-fill.svg", 8);
+    let (inside, ends) = (&rows[1..7], [&rows[0], &rows[7]]);
+
+    assert_eq!(rows.len(), 8);
+    assert!(inside.iter().all(|row| row[..] == [255, 255, 255, 0, 0, 255, 255, 255]), "{rows:?}");
+    assert!(ends.iter().all(|row| [1, 6].iter().all(|bar| row[*bar] == 255)), "the bars stop short of the ends: {rows:?}");
   }
 
   #[test]
