@@ -250,6 +250,7 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Pause point reached after chapter <k>, step <n>: <label>` | the command that takes the saga past the end of that chapter. `Paused at step` or `Stopped by the user at step` follows it, or `Saga complete` |
 | `Resumed at step <n>` | the `saga go` that lifts the pause, or a `saga resume` |
 | `Went on to step <m> while step <n> waits for the user` | a run [going on past a question](sagas.md#going-on-past-a-question) |
+| `Went on to step <m> while step <n> waits its turn` | an edit [putting off a chapter](sagas.md#putting-off-a-chapter) |
 | `Answered by the user: accepted step <n>` or `rejected step <n>: <reason>` | an answer to such a question, kept until the entry that went on has ended |
 | `Saga complete` | any command that completes the saga |
 | `Saga restarted: <name>` | any `start` that replaces a started saga of that name: `--force` over one not complete, or a plain `start` over a complete one |

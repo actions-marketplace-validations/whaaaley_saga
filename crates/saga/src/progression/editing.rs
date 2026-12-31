@@ -14,6 +14,7 @@ pub(crate) fn kept(saga: &Saga, mut state: State) -> State {
   let here = |id: &str| saga.entry(id).is_some();
   state.active = state.active.filter(|active| here(&active.entry));
   state.aside = state.aside.filter(|aside| here(&aside.active.entry));
+  state.put_off.retain(|active| here(&active.entry));
   state.ahead.retain(|id| here(id));
   state.passed.retain(|passed| here(&passed.id));
   state.skipped.retain(|skip| here(&skip.id));
@@ -26,9 +27,9 @@ pub(crate) fn kept(saga: &Saga, mut state: State) -> State {
 
 fn worked(stored: &State, id: &str) -> Option<&'static str> {
   let asks = |active: &Active| matches!(active.stopped, Some(Stopped::SignOff | Stopped::Escalated { .. } | Stopped::Capped { .. }));
-  if stored.active.iter().chain(progress::aside(stored)).any(|active| active.entry == id && asks(active)) {
+  if stored.under_way().any(|active| active.entry == id && asks(active)) {
     Some("waiting on you")
-  } else if progress::is_active(stored, id) {
+  } else if stored.under_way().any(|active| active.entry == id) {
     Some("in progress")
   } else {
     let skipped = stored.began.iter().any(|began| began.id == id && (0..began.steps).all(|inner| progress::why_skipped(stored, id, inner).is_some()));
@@ -64,7 +65,7 @@ pub(crate) fn disturbed(saga: &Saga, stored: &State) -> Vec<String> {
     let moved = now.before != *before;
     moved.then(|| format!("step {} is being worked: put back the steps before it in {}", entry.first + active.inner + 1, title))
   };
-  stored.active.iter().chain(progress::aside(stored)).filter_map(refusal).collect()
+  stored.under_way().filter_map(refusal).collect()
 }
 
 pub(crate) fn shared_edit(stored: &State) -> anyhow::Result<Option<String>> {
@@ -95,11 +96,13 @@ pub(crate) fn taken(saga: &Saga, stored: State) -> anyhow::Result<State> {
 fn settled(saga: &Saga, stored: State) -> anyhow::Result<(State, Vec<String>)> {
   progress::refuse(shared_edit(&stored)?.or_else(|| disturbed(saga, &stored).into_iter().next()))?;
   let settled = progress::settle(saga, trimmed(saga, stored))?;
+  let (settled, went_on) = machine::in_turn(saga, settled);
   let state = State {
     hash: pin::saga_hash(saga),
     ..recorded(saga, settled)
   };
-  Ok(point::looked_at(saga, state))
+  let (state, reached) = point::looked_at(saga, state);
+  Ok((state, went_on.into_iter().chain(reached).collect()))
 }
 
 pub(crate) struct Taken {
@@ -128,7 +131,7 @@ fn recorded(saga: &Saga, mut state: State) -> State {
     began.title = progress::title(saga, found);
     began.steps = found.count;
   }
-  for active in state.active.iter_mut().chain(state.aside.iter_mut().map(|aside| &mut aside.active)) {
+  for active in state.under_way_mut() {
     active.mark = progress::mark(saga, &active.entry, active.inner, active.fixing);
     progress::ask_anew(progress::whens_of(progress::chapter_of(saga, active)), active);
     active.stopped = still_stopped(saga, active);

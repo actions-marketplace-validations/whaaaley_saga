@@ -80,7 +80,7 @@ pub(crate) fn rejected(id: &str, saga: &Saga, state: &State) -> Option<Rejected>
     && let Some(Reply::Rejected { about, answers, .. }) = &aside.reply
     && is_asked(about, *answers)
   {
-    let step = machine::aside_step(saga, &aside.active);
+    let step = machine::step_of(saga, &aside.active);
     return Some(Rejected { step, kept: true });
   }
   let refused = state.refused.as_ref().filter(|refused| is_asked(&refused.about, refused.answers));

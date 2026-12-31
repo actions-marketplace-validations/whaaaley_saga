@@ -130,8 +130,8 @@ pub(crate) fn settle_for(saga: &Saga, mut stored: State, deciding: Option<&str>)
     let passed = stored.passed.remove(position);
     return Ok(place(saga, stored, entry, passed.steps));
   }
-  let mut deciding_on = stored.active.iter().chain(aside(&stored)).filter(|active| deciding.is_none_or(|id| id == active.entry));
-  refuse(deciding_on.find_map(|active| active_break(saga, &stored, active)))?;
+  let broken = stored.under_way().filter(|active| deciding.is_none_or(|id| id == active.entry)).find_map(|active| active_break(saga, &stored, active));
+  refuse(broken)?;
   Ok(if stored.complete() { open_next(saga, stored) } else { stored })
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn breaks(saga: &Saga, stored: &State) -> Vec<String> {
   let lengthened = stored.passed.iter().filter_map(|passed| lengthened(saga, passed));
   let mut found: Vec<String> = lengthened.filter_map(|entry| append_break(saga, stored, entry)).collect();
   found.extend(order_break(saga, stored));
-  found.extend(stored.active.iter().chain(aside(stored)).filter_map(|active| active_break(saga, stored, active)));
+  found.extend(stored.under_way().filter_map(|active| active_break(saga, stored, active)));
   found.extend(editing::disturbed(saga, stored));
   found
 }
@@ -157,10 +157,11 @@ fn has_begun(stored: &State, id: &str) -> bool {
 }
 
 fn order_break(saga: &Saga, stored: &State) -> Option<String> {
-  let unfinished = saga.entries.iter().position(|entry| !is_worked_past(stored, &entry.id))?;
-  let begun = saga.entries[unfinished + 1..].iter().find(|entry| has_begun(stored, &entry.id))?;
+  let unfinished = first_unfinished(saga, stored)?;
+  let passed = |entry: &&Entry| !stored.ahead.contains(&entry.id) && is_worked_past(stored, &entry.id);
+  let begun = saga.entries[unfinished + 1..].iter().find(passed)?;
   let name = &saga.entries[unfinished].id;
-  Some(format!("entry {} has begun, so {} cannot go before it: put {} after it", begun.id, name, name))
+  Some(format!("entry {} has passed, so {} cannot go before it: put {} after it", begun.id, name, name))
 }
 
 fn active_break(saga: &Saga, stored: &State, active: &Active) -> Option<String> {
@@ -190,9 +191,11 @@ pub(crate) fn place(saga: &Saga, mut state: State, entry: usize, inner: usize) -
       steps: entry.count,
     });
   }
+  let waiting = state.put_off.iter().position(|active| inner == 0 && active.entry == entry.id);
+  let active = waiting.map_or_else(|| fresh_active(saga, entry, inner), |at| state.put_off.remove(at));
   State {
     reply: None,
-    active: Some(fresh_active(saga, entry, inner)),
+    active: Some(active),
     checkpoint: None,
     ..state
   }
@@ -283,12 +286,32 @@ pub(crate) fn aside(state: &State) -> Option<&Active> {
   state.aside.as_ref().map(|aside| &aside.active)
 }
 
-/// The first chapter after `past` and before the pause point that says itself what it needs, all of it passed. One that says nothing waits for the chapter above it.
+/// The first chapter before the pause point that can go on while the one at `past` waits: work put before it, or a later one that says itself what it needs, all of it passed. One that says nothing waits for the chapter above it.
 fn free(saga: &Saga, state: &State, past: &str) -> Option<usize> {
   let at = saga.entries.iter().position(|entry| entry.id == past)?;
   let limit = point::limit(saga, state);
-  let opens = |entry: &Entry| entry.first < limit && entry.written && !is_worked_past(state, &entry.id) && entry.needs.iter().all(|need| is_worked_past(state, need));
-  saga.entries[at + 1..].iter().position(opens).map(|after| at + 1 + after)
+  let needs_nothing = |entry: &Entry| entry.written && entry.needs.iter().all(|need| is_worked_past(state, need));
+  let opens = |(place, entry): (usize, &Entry)| place != at && entry.first < limit && !is_worked_past(state, &entry.id) && (place < at || needs_nothing(entry));
+  saga.entries.iter().enumerate().position(opens)
+}
+
+/// Puts the chapter under way behind the work an edit put before it. A question to the user stays, since the saga goes on past it, and so does a gate that runs.
+pub(crate) fn put_off(saga: &Saga, mut state: State) -> State {
+  let stays = asks_user(saga, &state) || state.running().is_some();
+  let Some(active) = state.active.clone().filter(|_| !stays) else { return state };
+  let first = match aside(&state) {
+    Some(asking) => free(saga, &state, &asking.entry),
+    None => first_unfinished(saga, &state),
+  };
+  let Some(first) = first.filter(|first| saga.entries[*first].first < state.at(saga) - active.inner) else {
+    return state;
+  };
+  state.put_off.push(active);
+  if state.aside.is_some() { open_ahead(saga, state, first) } else { place(saga, state, first, 0) }
+}
+
+fn first_unfinished(saga: &Saga, state: &State) -> Option<usize> {
+  saga.entries.iter().position(|entry| !is_worked_past(state, &entry.id))
 }
 
 fn open_ahead(saga: &Saga, mut state: State, entry: usize) -> State {
@@ -320,7 +343,7 @@ pub(crate) fn open_next(saga: &Saga, mut state: State) -> State {
       ..state
     };
   }
-  match saga.entries.iter().position(|entry| !is_worked_past(&state, &entry.id)) {
+  match first_unfinished(saga, &state) {
     Some(entry) => place(saga, state, entry, 0),
     None => State { active: None, ..state },
   }

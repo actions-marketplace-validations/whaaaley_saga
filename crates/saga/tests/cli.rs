@@ -2650,7 +2650,7 @@ mod reorganize {
     let run = project.saga(&["status", "--steps"]);
 
     assert_eq!(run.code, 2, "{}", run.text);
-    let expected = "saga: entry b has begun, so c cannot go before it: put c after it\n";
+    let expected = "saga: entry b has passed, so c cannot go before it: put c after it\n";
     assert!(run.text.starts_with(expected), "{}", run.text);
   }
 
@@ -2667,7 +2667,7 @@ mod reorganize {
     let run = project.saga(&["go"]);
 
     assert_eq!(run.code, 2, "{}", run.text);
-    assert!(run.text.contains("entry c1 has begun, so @1 cannot go before it: put @1 after it"), "{}", run.text);
+    assert!(run.text.contains("entry c1 has passed, so @1 cannot go before it: put @1 after it"), "{}", run.text);
   }
 
   #[test]
@@ -9028,14 +9028,14 @@ mod lint {
     project.saga(&["start", "three"]);
     project.advance(&["--saga", "three"]);
     project.advance(&["--saga", "three"]);
-    let added = "[[step]]\nid = \"x\"\nprompt = \"Added\"\ncheck = { gate = \"command_succeed\", run = \"exit 0\" }\n\n[[step]]\nid = \"c\"\nneeds = [\"x\"]";
-    project.write("sagas/three.toml", &THREE.replace("prompt = \"First\"", "prompt = \"First, reworded\"").replacen("[[step]]\nid = \"c\"", added, 1));
+    let added = "[[step]]\nid = \"x\"\nprompt = \"Added\"\ncheck = { gate = \"command_succeed\", run = \"exit 0\" }\n\n[[step]]\nid = \"b\"";
+    project.write("sagas/three.toml", &THREE.replace("prompt = \"First\"", "prompt = \"First, reworded\"").replacen("[[step]]\nid = \"b\"", added, 1));
 
     let linted = lint(&project, &["three"]);
 
     assert_eq!(linted.code, 2, "{}{}", linted.stdout, linted.stderr);
     let errors: Vec<&str> = linted.stdout.lines().filter(|line| line.starts_with("error: ")).collect();
-    assert_eq!(errors, ["error: entry c has begun, so x cannot go before it: put x after it"], "{}", linted.stdout);
+    assert_eq!(errors, ["error: entry b has passed, so x cannot go before it: put x after it"], "{}", linted.stdout);
   }
 
   #[test]
@@ -16320,7 +16320,7 @@ mod editing {
       let run = project.saga(&["go"]);
 
       assert_eq!(run.code, 2, "{}", run.text);
-      assert!(run.text.contains("entry first has begun, so c1 cannot go before it: put c1 after it"), "{}", run.text);
+      assert!(run.text.contains("entry first has passed, so c1 cannot go before it: put c1 after it"), "{}", run.text);
       assert_eq!((project.read(COPY), project.read(".saga/state/plan.toml")), (copy, state));
     }
 
@@ -16762,17 +16762,17 @@ mod editing {
     }
 
     #[test]
-    fn an_entry_back_before_work_that_has_begun_is_refused_with_the_place_it_can_take() {
+    fn an_entry_back_before_work_that_has_begun_goes_first() {
       let project = three();
       let first = cut(&project, 0);
       project.advance(&[]);
       let left = blocks(&project).concat();
       project.write("sagas/plan.toml", &format!("{HEAD}{first}{left}"));
 
-      let refused = project.saga(&["go"]);
+      let listed = project.saga(&["status", "--steps"]);
 
-      assert_eq!(refused.code, 2, "{}", refused.text);
-      assert!(refused.text.contains("entry c2 has begun, so c1 cannot go before it: put c1 after it"), "{}", refused.text);
+      assert!(listed.text.contains("  active  1. "), "{}", listed.text);
+      assert!(listed.text.contains("  locked  2. "), "{}", listed.text);
     }
   }
 

@@ -295,7 +295,7 @@ Each round is laid out in this order:
 | `      stopped  <title>` | a fix the round left unfinished |
 
 - The heading prints even when a step has one round, and even with no finding once the reviewer approved it or an escalation stopped it, so the window draws its `no findings` row under it. Nothing prints for a step whose review never ended a round.
-- A round whose review approved or reached its cap lists no fix. The live round prints its fixes as `done`, `active` or `locked`.
+- A round whose review approved or reached its cap lists no fix. The live round prints its fixes as `done`, `active` or `locked`, and that of a [chapter put off](sagas.md#putting-off-a-chapter) as `done` or `stopped`.
 
 ### Skipped steps
 
@@ -927,8 +927,8 @@ Weak checks:
 
 Edits that break a run:
 
-- On a saga started from the same file, lint also checks the file against the run's state with the checker every command uses. After the warnings it prints one line `error: <refusal>` for every entry the file breaks. `<refusal>` is the text any command would exit 2 with for it, as `error: entry c12 has begun, so c9 cannot go before it: put c9 after it`.
-- It names a passed or active entry placed after unfinished work, steps appended to a passed entry once a later one has begun, and an edit to the steps of the entry being worked that [Editing a saga](sagas.md#editing-a-saga) refuses. A removed entry is no error, since an edit may remove any.
+- On a saga started from the same file, lint also checks the file against the run's state with the checker every command uses. After the warnings it prints one line `error: <refusal>` for every entry the file breaks. `<refusal>` is the text any command would exit 2 with for it, as `error: entry c12 has passed, so c9 cannot go before it: put c9 after it`.
+- It names a passed entry placed after unfinished work, steps appended to a passed entry once a later one has begun, and an edit to the steps of the entry being worked that [Editing a saga](sagas.md#editing-a-saga) refuses. A removed entry is no error, since an edit may remove any.
 - It still writes nothing, takes no lock and finishes no cut-off decision. A sound edit prints nothing.
 
 ### `saga window`

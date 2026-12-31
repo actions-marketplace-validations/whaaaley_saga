@@ -42,7 +42,7 @@ pub(crate) fn onto_copy(copy: &Saga, stored: State) -> anyhow::Result<State> {
       *id = entry.id.clone();
     }
   };
-  for active in state.active.iter_mut().chain(state.aside.iter_mut().map(|aside| &mut aside.active)) {
+  for active in state.under_way_mut() {
     active.asked_as = Some(active.entry.clone());
     rename(&mut active.entry);
   }

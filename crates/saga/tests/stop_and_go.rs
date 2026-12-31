@@ -2075,6 +2075,177 @@ mod a_pause_point {
   }
 }
 
+mod put_off {
+  use super::*;
+
+  const MEND: &str = "version = 1\nname = \"Mend\"\n\n[[step]]\nprompt = \"Prove it\"\ncheck = { gate = \"command_succeed\", run = \"test -f proven && echo proven >> runs.txt\" }\n\n[[step]]\nprompt = \"Mend it\"\ncheck = { gate = \"command_succeed\", run = \"test -f mended && echo mended >> runs.txt\" }\n";
+
+  /// A step that passes once the file `<id>-ok` is there, and writes its id to runs.txt each time it does.
+  fn entry(id: &str, needs: &str) -> String {
+    let run = format!("test -f {id}-ok && echo {id} >> runs.txt");
+    format!("\n[[step]]\nid = \"{id}\"\n{needs}prompt = \"Work {id}\"\ncheck = {{ gate = \"command_succeed\", run = \"{run}\" }}\n")
+  }
+
+  fn question(id: &str) -> String {
+    format!("\n[[step]]\nid = \"{id}\"\nprompt = \"Work {id}\"\ncheck = {USER}\n")
+  }
+
+  fn order(project: &Project, entries: &[String]) {
+    project.write("sagas/ship.toml", &format!("version = 1\nname = \"Ship\"\n{}", entries.concat()));
+  }
+
+  fn started(entries: &[String]) -> Project {
+    let project = Project::new();
+    project.write("a-ok", "");
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{}", entries.concat()));
+    project.saga(&["go"]);
+    project
+  }
+
+  fn finish(project: &Project, id: &str) -> String {
+    project.write(&format!("{id}-ok"), "");
+    project.saga(&["go"]).text
+  }
+
+  fn runs(project: &Project) -> String {
+    fs::read_to_string(project.root.join("runs.txt")).unwrap_or_default()
+  }
+
+  fn steps(project: &Project) -> String {
+    project.saga(&["status", "--steps", "--saga", "ship"]).text
+  }
+
+  #[test]
+  fn work_put_before_a_chapter_that_has_only_begun_goes_first() {
+    let project = started(&[entry("a", ""), entry("b", "")]);
+    order(&project, &[entry("a", ""), entry("n", ""), entry("b", "")]);
+
+    let linted = project.saga(&["lint", "ship"]);
+    let gone = project.saga(&["go"]);
+
+    assert_eq!(linted.code, 0, "{}", linted.text);
+    has(&gone.text, "Ship: stopped at step 2 of 3");
+    has(&steps(&project), "  passed  1. Work a\n  active  2. Work n\n");
+    let log = fs::read_to_string(project.root.join(".saga/history/ship.log")).unwrap();
+    assert_eq!(log.matches("Went on to step 2 while step 3 waits its turn").count(), 1, "{log}");
+
+    has(&finish(&project, "n"), "Ship: stopped at step 3 of 3");
+    has(&finish(&project, "b"), "Ship: complete");
+    assert_eq!(runs(&project), "a\nn\nb\n");
+  }
+
+  /// A saga whose second chapter `b` has passed a step, and stands at the second fix of its rejected review.
+  fn inside_a_fix() -> (Project, String) {
+    let project = Project::new();
+    project.write("chapters/mend.toml", MEND);
+    let review = "\n[[step]]\nprompt = \"Review b\"\ncheck = { gate = \"agent_review\" }\non_dirty = \"mend\"\n";
+    project.write("chapters/part.toml", &format!("version = 1\nname = \"Part\"\n{}{review}", entry("built", "").replace("id = \"built\"\n", "")));
+    let part = String::from("\n[[step]]\nid = \"b\"\nsaga = \"part\"\n");
+    project.write("a-ok", "");
+    project.write("built-ok", "");
+    project.rejects(&["it is slow"]);
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{}{part}", entry("a", "")));
+    project.saga(&["go"]);
+    project.write("proven", "");
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 3 of 3, fix 2 of 2, round 2");
+    (project, part)
+  }
+
+  #[test]
+  fn a_chapter_put_behind_other_work_inside_a_fix_keeps_its_steps_its_findings_and_its_fix() {
+    let (project, part) = inside_a_fix();
+    order(&project, &[entry("a", ""), entry("n", ""), entry("m", ""), part]);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 2 of 5");
+    let waiting = steps(&project);
+    has(&waiting, "  passed  4. Work built\n  locked  5. Review b\n");
+    has(&waiting, "it is slow");
+    has(&finish(&project, "n"), "Ship: stopped at step 3 of 5");
+    let back = finish(&project, "m");
+
+    has(&back, "Ship: stopped at step 5 of 5, fix 2 of 2, round 2");
+    has(&back, "it is slow");
+    project.remove("answer");
+    project.write("mended", "");
+    has(&project.saga(&["go"]).text, "Ship: complete");
+    assert_eq!(runs(&project), "a\nbuilt\nproven\nn\nm\nmended\n");
+  }
+
+  #[test]
+  fn the_step_list_shows_the_fix_a_chapter_goes_on_at() {
+    let (project, part) = inside_a_fix();
+    order(&project, &[entry("a", ""), entry("n", ""), part]);
+    project.saga(&["go"]);
+
+    has(&steps(&project), "it is slow (rule: it works)\n      done     Prove it\n      stopped  Mend it\n");
+  }
+
+  #[test]
+  fn a_chapter_put_back_in_front_goes_on_where_it_stood() {
+    let entries = [entry("a", ""), entry("b", "")];
+    let project = started(&entries);
+    order(&project, &[entry("a", ""), entry("n", ""), entry("b", "")]);
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 2 of 3");
+    has(&steps(&project), "  active  2. Work n\n");
+    order(&project, &[entries.concat(), entry("n", "")]);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 2 of 3");
+    has(&steps(&project), "  active  2. Work b\n");
+    has(&finish(&project, "b"), "Ship: stopped at step 3 of 3");
+    has(&finish(&project, "n"), "Ship: complete");
+    assert_eq!(runs(&project), "a\nb\nn\n");
+  }
+
+  #[test]
+  fn a_question_stays_open_while_work_put_before_it_goes_first() {
+    let project = started(&[entry("a", ""), question("q")]);
+    let id = project.id("ship");
+    order(&project, &[entry("a", ""), entry("n", ""), entry("m", ""), question("q")]);
+
+    let gone = project.saga(&["go"]).text;
+
+    has(&gone, "Ship: stopped at step 2 of 4");
+    has(&gone, &format!("meanwhile: step 4 waits for the user: Work q ({id})"));
+    has(&finish(&project, "n"), "Ship: stopped at step 3 of 4");
+    has(&project.saga(&["accept", "--id", &id]).text, "accepted step 4, taken up once this chapter ends");
+    has(&finish(&project, "m"), "Ship: complete");
+    assert_eq!(runs(&project), "a\nn\nm\n");
+  }
+
+  #[test]
+  fn past_a_question_only_work_that_needs_nothing_from_it_goes_before_the_chapter_under_way() {
+    let free = "needs = []\n";
+    let project = started(&[question("q"), entry("b", free)]);
+    order(&project, &[question("q"), entry("w", ""), entry("n", free), entry("b", free)]);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 3 of 4");
+    has(&finish(&project, "n"), "Ship: stopped at step 4 of 4");
+    has(&finish(&project, "b"), "Ship: stopped at step 1 of 4, for the user");
+    assert_eq!(runs(&project), "n\nb\n");
+  }
+
+  #[test]
+  fn a_review_that_runs_while_work_is_put_before_it_still_counts() {
+    let review = String::from("\n[[step]]\nid = \"r\"\nprompt = \"Work r\"\ncheck = { gate = \"agent_review\" }\n");
+    let project = Project::new();
+    project.start("ship", &format!("version = 1\nname = \"Ship\"\n{review}{}", entry("z", "")));
+    project.write("slow", "");
+    let child = project.spawn(&["go"]);
+    assert!(eventually(|| project.root.join("reviewing").exists()));
+    order(&project, &[entry("n", ""), review.clone(), entry("z", "")]);
+    project.rejects(&["it is slow"]);
+    project.remove("slow");
+    finished(child);
+
+    has(&project.saga(&["go"]).text, "Ship: stopped at step 1 of 3");
+    let back = finish(&project, "n");
+
+    has(&back, "Ship: stopped at step 2 of 3");
+    has(&back, "it is slow");
+    assert_eq!(project.lines("reviews.txt"), 1);
+  }
+}
+
 mod past_a_question {
   use super::*;
 
@@ -2629,16 +2800,16 @@ mod order {
   }
 
   #[test]
-  fn unfinished_work_never_goes_before_work_that_has_begun_whatever_it_needs() {
-    for needs in ["", "needs = []\n", "needs = [\"a\"]\n"] {
-      let project = reviewing(needs);
+  fn unfinished_work_never_goes_before_work_that_has_passed_whatever_it_needs() {
+    for needs in ["", "needs = []\n"] {
+      let project = reviewing("");
       let state = fs::read_to_string(project.root.join(".saga/state/order.toml")).unwrap();
-      project.write("sagas/order.toml", &saga_with(&[entry("a", "", PASS), entry("n", "", PASS), entry("b", needs, REVIEW), entry("c", "", PASS)]));
+      project.write("sagas/order.toml", &saga_with(&[entry("n", "", PASS), entry("a", needs, PASS), entry("b", "", REVIEW), entry("c", "", PASS)]));
 
       let gone = project.saga(&["go"]);
       let linted = project.saga(&["lint", "order"]);
 
-      let refusal = "entry b has begun, so n cannot go before it: put n after it";
+      let refusal = "entry a has passed, so n cannot go before it: put n after it";
       assert_eq!(gone.code, 2, "{}", gone.text);
       has(&gone.text, refusal);
       assert_eq!(linted.code, 2, "{}", linted.text);

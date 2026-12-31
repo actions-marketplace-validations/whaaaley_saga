@@ -8,7 +8,7 @@ use crate::output::texts::NO_SAGA;
 use crate::output::wording::Said;
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::point;
-use crate::progression::types::{Finding, Judged, State};
+use crate::progression::types::{Active, Finding, Judged, State};
 use crate::requests::question;
 use crate::state::agents::Spent;
 use crate::state::{agents, history, owners, signed, store};
@@ -221,12 +221,7 @@ pub(crate) fn print_marks(saga: &Saga, name: &str) -> anyhow::Result<()> {
 pub(crate) fn passed_places(saga: &Saga, state: &State) -> Vec<usize> {
   let mut passed = Vec::new();
   for entry in &saga.entries {
-    let reached = state
-      .active
-      .iter()
-      .chain(state.aside.iter().map(|aside| &aside.active))
-      .find(|active| active.entry == entry.id)
-      .map_or(0, |active| active.inner);
+    let reached = state.under_way().find(|active| active.entry == entry.id).map_or(0, |active| active.inner);
     let count = if machine::is_worked_past(state, &entry.id) { entry.count } else { reached };
     passed.extend(entry.first..entry.first + count);
   }
@@ -381,15 +376,24 @@ pub(crate) fn print_listing(saga: &Saga, state: &State, stop: &[String]) {
       for round in state.kept.iter().filter(|round| machine::index_of(saga, &round.id, round.inner) == Some(index)) {
         print_round(round.round, round.by_user, &round.findings);
         print_skipped(&round.judged);
-        for fix in &round.fixes {
-          println!("      {:<8} {}", if fix.done { "done" } else { "stopped" }, fix.title);
-        }
+        print_worked(round.fixes.iter().map(|fix| (fix.done, &fix.title)));
       }
-      if let Some(active) = state.active.as_ref().filter(|active| label == "active" && !active.findings.is_empty()) {
+      let here = |active: &&Active| active.entry == entry.id && active.inner == inner && !active.findings.is_empty();
+      if let Some(active) = state.under_way().find(here) {
         print_round(active.rejected, active.by_user, &active.findings);
         print_skipped(&active.judged);
+        if label != "active" {
+          let ran = active.fixing.unwrap_or(active.fixes.len());
+          print_worked(active.fixes.iter().enumerate().map(|(place, title)| (place < ran, title)));
+        }
       }
     }
+  }
+}
+
+fn print_worked<'a>(fixes: impl Iterator<Item = (bool, &'a String)>) {
+  for (done, title) in fixes {
+    println!("      {:<8} {}", if done { "done" } else { "stopped" }, title);
   }
 }
 
