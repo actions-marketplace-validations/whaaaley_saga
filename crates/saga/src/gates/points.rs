@@ -1,9 +1,7 @@
 use crate::gates::findings::{self, Answered};
 use crate::progression::types::{Attempt, Raised, Vote};
+use crate::rules::Rules;
 use std::path::Path;
-
-/// How often one review is sent back for the points it left out.
-pub(crate) const ANSWER_CAP: usize = 5;
 
 /// A point's name as it is compared, since a reviewer copies it by hand.
 pub(crate) fn name_of(point: &str) -> String {
@@ -65,26 +63,28 @@ pub(crate) enum Next {
 
 /// One review as it is heard, over every reply it takes until the quotes are found and each point has its answer.
 pub(crate) struct Hearing {
+  rules: Rules,
   points: Vec<String>,
   answers: Vec<Answered>,
   held: Option<Vote>,
   unquoted: Option<Vote>,
   last: Vec<Raised>,
-  asked_for_quotes: bool,
-  asked_for_a_reply: bool,
+  asked_for_quotes: usize,
+  asked_for_a_reply: usize,
   follow_ups: usize,
 }
 
 impl Hearing {
-  pub(crate) fn of(points: Vec<String>) -> Hearing {
+  pub(crate) fn of(points: Vec<String>, rules: &Rules) -> Hearing {
     Hearing {
+      rules: rules.clone(),
       points,
       answers: Vec::new(),
       held: None,
       unquoted: None,
       last: Vec::new(),
-      asked_for_quotes: false,
-      asked_for_a_reply: false,
+      asked_for_quotes: 0,
+      asked_for_a_reply: 0,
       follow_ups: 0,
     }
   }
@@ -98,24 +98,24 @@ impl Hearing {
     attempt.points = self.missing();
     attempt.held = self.held.clone();
     attempt.unquoted = self.unquoted.clone();
-    attempt.asked_for_quotes = self.asked_for_quotes;
+    attempt.asked_for_quotes = self.asked_for_quotes > 0;
   }
 
   pub(crate) fn next(&mut self, reply: Option<(Vote, Vec<Answered>)>, late: bool) -> Next {
     let heard = match reply {
       Some((vote, answers)) => {
         self.answers.extend(answers);
-        let (vote, not_found) = findings::unquoted(vote, Path::new("."));
-        if !not_found.is_empty() && !self.asked_for_quotes {
-          self.asked_for_quotes = true;
+        let (vote, not_found) = findings::unquoted(vote, Path::new("."), self.rules.unproven);
+        if !not_found.is_empty() && self.rules.asks_for_quotes.allows(self.asked_for_quotes) {
+          self.asked_for_quotes += 1;
           self.unquoted = Some(vote);
           return Next::Ask("sent back", Again::QuoteNotFound(not_found));
         }
         self.unquoted = None;
         Some(vote)
       }
-      None if !late && !self.asked_for_a_reply && self.follow_ups == 0 => {
-        self.asked_for_a_reply = true;
+      None if !late && self.follow_ups == 0 && self.rules.asks_for_verdict.allows(self.asked_for_a_reply) => {
+        self.asked_for_a_reply += 1;
         return Next::Ask("no verdict", Again::NoVerdict);
       }
       None => self.unquoted.take(),
@@ -130,7 +130,7 @@ impl Hearing {
     if missing.is_empty() || matches!(held, Vote::Escalate { .. }) {
       return Next::Done(held);
     }
-    if late || self.follow_ups == ANSWER_CAP {
+    if late || !self.rules.asks_for_points.allows(self.follow_ups) {
       let reason = with_findings(format!("no answer to {}", missing.join(", ")), &held);
       return Next::Done(Vote::Escalate { reason });
     }
@@ -161,10 +161,10 @@ fn left_behind(attempt: &Attempt) -> Option<Vote> {
 }
 
 /// What a review comes to once nobody is left to ask: a rejection stands, and an approval only with every point answered.
-pub(crate) fn unwatched(attempt: &Attempt, reply: Option<(Vote, Vec<Answered>)>) -> Option<Vote> {
+pub(crate) fn unwatched(attempt: &Attempt, reply: Option<(Vote, Vec<Answered>)>, rules: &Rules) -> Option<Vote> {
   let (vote, answers) = match reply {
     Some((vote, answers)) => {
-      let vote = if attempt.asked_for_quotes { findings::unquoted(vote, Path::new(".")).0 } else { vote };
+      let vote = if attempt.asked_for_quotes { findings::unquoted(vote, Path::new("."), rules.unproven).0 } else { vote };
       (joined(attempt.held.clone(), vote), answers)
     }
     None => (left_behind(attempt)?, Vec::new()),
@@ -187,7 +187,7 @@ mod tests {
   }
 
   fn listed() -> Hearing {
-    Hearing::of(vec![String::from("Correctness"), String::from("Security")])
+    Hearing::of(vec![String::from("Correctness"), String::from("Security")], &crate::rules::first::rules())
   }
 
   fn reason(next: Next) -> Option<String> {

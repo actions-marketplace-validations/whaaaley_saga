@@ -7,6 +7,7 @@ use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::point;
 use crate::progression::types::{Judged, Refused, Reply, State, Stopped};
 use crate::requests::question::{self, Question};
+use crate::rules::Rules;
 use crate::state::store;
 use lib::local_time::Moment;
 use std::fmt::Arguments;
@@ -222,9 +223,9 @@ impl Shown<'_> {
     Ok(Guide::of(said, &[("go", &go), ("name", &name)], self.own_next(said).as_ref()))
   }
 
-  pub(crate) fn left(&self, seen: &Seen, passes: Vec<String>, wakes: bool) -> anyhow::Result<Block> {
+  pub(crate) fn left(&self, seen: &Seen, (passes, wakes): (Vec<String>, bool), rules: &Rules) -> anyhow::Result<Block> {
     let output = match &seen.decision {
-      Decision::Stop(Stop::Failed(why)) => why.lines().skip(1).map(String::from).collect(),
+      Decision::Stop(Stop::Failed(why)) => rules.shown_lines.last(&why.lines().skip(1).collect::<Vec<&str>>()).iter().map(|line| String::from(*line)).collect(),
       _ => Vec::new(),
     };
     let block = self.block(seen)?;

@@ -1,3 +1,4 @@
+mod given;
 mod left;
 
 use std::fs;
@@ -256,6 +257,9 @@ impl Project {
   }
 
   fn command(&self, args: &[&str]) -> Command {
+    if args != ["init"] {
+      given::rules(&self.root);
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_saga"));
     // A run under saga's own check inherits its markers, which would refuse every write the test makes.
     command.env_remove("SAGA_CHECK").env_remove("SAGA_STATE");
@@ -289,6 +293,9 @@ impl Project {
   }
 
   fn saga(&self, args: &[&str]) -> Run {
+    if args != ["init"] {
+      given::rules(&self.root);
+    }
     let mut bounded = Command::new("timeout");
     bounded.arg("40").arg(env!("CARGO_BIN_EXE_saga")).args(args).current_dir(&self.root);
     bounded
@@ -385,6 +392,7 @@ mod usage {
   #[test]
   fn version_runs_inside_a_check_and_writes_nothing() {
     let project = Project::new();
+    given::rules(&project.root);
 
     let before = Command::new("find").arg(&project.root).output().unwrap().stdout;
 
@@ -420,6 +428,7 @@ mod usage {
   #[test]
   fn help_prints_one_form_a_line_and_exits_0() {
     let project = Project::new();
+    given::rules(&project.root);
     let before = Command::new("find").arg(&project.root).output().unwrap().stdout;
 
     for args in [
@@ -5645,7 +5654,7 @@ mod init {
   }
 
   #[test]
-  fn an_empty_answer_writes_nothing_and_prints_the_hint() {
+  fn an_empty_answer_sets_no_reviewer_and_prints_the_hint() {
     let project = Project::new();
     fs::remove_file(project.root.join(".saga/config.toml")).unwrap();
 
@@ -5653,11 +5662,12 @@ mod init {
 
     assert_eq!(run.code, 0, "{}", run.text);
     assert!(says(&project, &run, "hint: set saga.hooks.read in ", " before a run reaches a review"), "{}", run.text);
-    assert!(!project.root.join(".saga/config.toml").exists() && !project.root.join(GLOBAL).exists());
+    assert!(!project.root.join(".saga/config.toml").exists());
+    assert_eq!(config(&project, GLOBAL)["saga"].get("hooks"), None);
   }
 
   #[test]
-  fn standard_input_at_its_end_writes_nothing_and_prints_the_hint() {
+  fn standard_input_at_its_end_sets_no_reviewer_and_prints_the_hint() {
     let project = Project::new();
     fs::remove_file(project.root.join(".saga/config.toml")).unwrap();
 
@@ -5699,7 +5709,7 @@ mod init {
 
     assert!(run.text.contains(PROMPT), "{}", run.text);
     assert_eq!(config(&project, ".saga/config.toml")["saga"]["hooks"]["read"].as_str(), Some("codex exec -"));
-    assert!(!project.root.join(GLOBAL).exists());
+    assert_eq!(config(&project, GLOBAL)["saga"].get("hooks"), None);
   }
 
   #[test]
@@ -11096,9 +11106,9 @@ mod building {
   #[test]
   fn an_advance_with_a_builder_that_is_not_a_string_is_refused() {
     let project = Project::new();
-    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/review", "write": 3 } } }).to_string());
     project.write("sagas/built.toml", BUILD_THEN_REVIEW);
     project.saga(&["start", "built"]);
+    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/review", "write": 3 } } }).to_string());
 
     let run = project.advance(&[]);
 
@@ -11841,9 +11851,9 @@ mod features {
 
   fn with_saga(saga: serde_json::Value) -> Project {
     let project = Project::new();
-    project.write_config(&serde_json::json!({ "saga": saga }).to_string());
     project.write("sagas/built.toml", BUILT);
     project.saga(&["start", "built"]);
+    project.write_config(&serde_json::json!({ "saga": saga }).to_string());
     project
   }
 
@@ -12029,9 +12039,9 @@ mod features {
   #[test]
   fn an_unknown_feature_refuses_a_command_step_before_its_check_runs() {
     let project = Project::new();
-    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/review" }, "features": { "parallel": true } } }).to_string());
     project.write("sagas/checked.toml", CHECKED);
     project.saga(&["start", "checked"]);
+    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/review" }, "features": { "parallel": true } } }).to_string());
 
     let run = project.advance(&[]);
 
@@ -12043,9 +12053,9 @@ mod features {
   #[test]
   fn an_unknown_feature_refuses_a_review_before_the_reviewer_starts() {
     let project = Project::new();
-    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/review" }, "features": { "parallel": true } } }).to_string());
     project.write("sagas/reviewed.toml", REVIEWED);
     project.saga(&["start", "reviewed"]);
+    project.write_config(&serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/review" }, "features": { "parallel": true } } }).to_string());
 
     let run = project.advance(&[]);
 
@@ -14480,7 +14490,10 @@ mod placeholders {
   }
 
   fn refused(project: &Project, config: serde_json::Value) -> Run {
-    configured(project, config);
+    if !project.root.join("sagas/reviewed.toml").exists() {
+      configured(project, serde_json::json!({ "saga": { "hooks": { "read": "sh scripts/r" } } }));
+    }
+    project.write_config(&config.to_string());
     project.saga(&["go"])
   }
 

@@ -62,6 +62,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/saga/src/requests/` | the user's requests and the saga's hash |
 | `crates/saga/src/gates/` | the gates: command checks, reviews, builds and outcomes |
 | `crates/saga/src/state/` | the state: its types, its store, progression through the steps, the runner record and the history log |
+| `crates/saga/src/rules.rs` | what `[saga.rules]` says, and the only place a limit or a count in it comes from |
 | `crates/saga/src/output/` | what commands print, and in `wording.rs` the one way from `prompts.toml` to an agent |
 | `crates/saga_window/src/` | the window, built as `saga-window`, with its reusable pieces in `crates/saga_window/src/components/` |
 | `crates/saga_window/src/preview/` | the window preview, built as `saga-window-preview` from `window_preview.rs`: its component list, each component's states, and the made-up sagas they draw |
@@ -69,7 +70,7 @@ cargo bench -p saga --bench compare -- run ~/compared    # measure time and memo
 | `crates/lib/src/` | the parts that know nothing of saga, as [the architecture](architecture.md#code-that-knows-nothing-of-saga) lists |
 | `assets/` | the window's bundled files: the Inter and JetBrains Mono fonts in `fonts/`, and Phosphor's icons in `icons/`, some moved by a fraction of a pixel to draw sharp, beside the spinner |
 | `crates/saga_window/assets/` | the window's sounds in `sounds/`, [the app icon](window.md#the-app-icon) at each size in `app-icon/`, and what puts it into a launcher in `launcher/` |
-| `library/` | the starter set of chapters and scripts a user copies, as [The starter set](sagas.md#the-starter-set) states, which saga itself never reads |
+| `library/` | the starter set of chapters and scripts a user copies, as [The starter set](sagas.md#the-starter-set) states. Of it saga holds only `prompts.toml` and `rules.toml`, for `saga init` to write out |
 | `scripts/` | `check`, the format, lint and test gate; `ci/`, what CI runs; and `dev/`, tools for working on saga, such as `dev/sounds`, which writes the window's sounds with sox |
 | `crates/saga/benches/compare.rs` | [the comparison](#the-comparison) with other runners |
 | `crates/saga/tests/cli.rs` | the CLI tests, each running the built binary in its own temporary project |
@@ -108,6 +109,8 @@ SAGA_REAL_REVIEWERS='<read hook>' cargo test -p saga --test real_reviewers -- --
 - The Windows job builds `saga-window.exe` and opens it with the `saga` of the same commit inside WSL, through `crates/saga_window/tests/windows.rs`, a test that runs only when asked for since it changes the WSL it finds. It checks that a project is read, a change is seen, `saga window` and a second start join, nothing runs while nothing changes, and closing it leaves nothing running. The run keeps its screenshots.
 
 ## Code style
+
+A file name says what the file is, as [Conventional Files](https://whaaaley.github.io/dogtag/) states, and `check.yaml` runs [dogtag](https://github.com/whaaaley/dogtag) on every name. A file that holds only tests ends in `_test.rs`, or in `_integration_test.rs` when they use real files or programs.
 
 An agent loads the skill for each kind of change, a file of rules kept in the maintainer's `agent-instructions` repository:
 

@@ -6,6 +6,7 @@ use crate::output::warn;
 use crate::output::wording::Sent;
 use crate::progression::types::{Attempt, Gate};
 use crate::requests::request;
+use crate::rules;
 use crate::state::{history, runners, store};
 use anyhow::Context;
 use lib::process;
@@ -14,10 +15,6 @@ use std::fs;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::time::Duration;
-
-/// How long a hook may run, in milliseconds.
-const AFTER_LIMIT: u64 = 10 * 60 * 1000;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Agent {
@@ -89,7 +86,7 @@ fn begin(key: &str, line: &Line) -> anyhow::Result<()> {
   let held = held_by_hooks()?;
   held.lock_shared().context("cannot lock the file its hooks hold")?;
   let mut command = std::process::Command::new(lib::process::this_program().context("cannot find the running saga")?);
-  command.args(["after-run", &line.saga, &line.step.to_string(), key, &set.command, &serde_json::to_string(line)?, &AFTER_LIMIT.to_string()]);
+  command.args(["after-run", &line.saga, &line.step.to_string(), key, &set.command, &serde_json::to_string(line)?]);
   command.process_group(0).stdin(Stdio::null()).stdout(Stdio::from(held)).stderr(Stdio::null());
   let mut child = command.spawn()?;
   let recorded = process::identity(child.id()).map_or(Ok(()), |hook| runners::record_hook(&line.saga, &hook));
@@ -97,8 +94,8 @@ fn begin(key: &str, line: &Line) -> anyhow::Result<()> {
   recorded
 }
 
-pub(crate) fn run(name: &str, step: &str, key: &str, command: &str, line: &str, limit: &str) -> Outcome {
-  let limit = Duration::from_millis(limit.parse().context("after-run takes its limit in milliseconds")?);
+pub(crate) fn run(name: &str, step: &str, key: &str, command: &str, line: &str) -> Outcome {
+  let limit = rules::load()?.after_hook_limit;
   let line = Sent::record(&serde_json::from_str(line).context("after-run takes the line of its hook")?)?;
   let Err(why) = hook::run(command, Some(&line), &[], Stdio::null(), limit) else { return Ok(0) };
   let _guard = store::lock()?;

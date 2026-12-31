@@ -1,6 +1,6 @@
 use crate::icons::{CLOSE_PATH, MAXIMIZE_PATH, MINIMIZE_PATH, RESTORE_PATH};
-use crate::log_window::{SETTLED, drawn, draws, opened, settle};
-use crate::loop_window::{land, tabbed, titled};
+use crate::log_window_integration_test::{SETTLED, drawn, draws, opened, settle};
+use crate::loop_window_integration_test::{land, tabbed, titled};
 use crate::style::{GRIP, GRIP_LIT, MUTED, TEXT};
 use crate::title_bar::{Act, Desk, Frame, MARGIN};
 use crate::{SagaWindow, fixtures};

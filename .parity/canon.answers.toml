@@ -1,4 +1,9 @@
 [files]
+[files.".canon-shared/assets.toml"]
+
+[[files.".canon-shared/assets.toml".file]]
+why = "standards shares this version since December 30, and each Go tool copies it with its next work"
+verdict = "reference"
 [files.".canon-shared/docs-lengths.toml"]
 
 [[files.".canon-shared/docs-lengths.toml".file]]
@@ -42,17 +47,22 @@ why = "saga is Rust: rustup sets it up, its window crate builds against Wayland,
 verdict = "project"
 behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
 
+[[files.".github/workflows/check.yaml".1f42fcfa317f]]
+why = "saga's names and rules are checked in this one workflow, while the siblings have dogtag in names.yaml"
+verdict = "project"
+behavior = "aligning would add a second workflow with a job of its own for one command"
+
 [[files.".github/workflows/check.yaml".366fcfbe9162]]
 why = "Saga is Rust with a window: CI sets up Rust and the window's libraries, and on Windows tries the zip a release ships."
 verdict = "project"
 behavior = "which language and platforms a tool's CI checks"
 
-[[files.".github/workflows/check.yaml".a93eb59821bb]]
-why = "saga is Rust: rustup sets it up, its window crate builds against Wayland, X11 and fontconfig headers, and CI keeps the build and the passed tests between runs"
+[[files.".github/workflows/check.yaml".651e28bea8df]]
+why = "saga's names and rules are checked in this one workflow, while the siblings have dogtag in names.yaml"
 verdict = "project"
-behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
+behavior = "aligning would add a second workflow with a job of its own for one command"
 
-[[files.".github/workflows/check.yaml".bac3e63753ab]]
+[[files.".github/workflows/check.yaml".a93eb59821bb]]
 why = "saga is Rust: rustup sets it up, its window crate builds against Wayland, X11 and fontconfig headers, and CI keeps the build and the passed tests between runs"
 verdict = "project"
 behavior = "aligning would drop the toolchain and libraries saga needs, or build and test everything again on every run"
@@ -183,6 +193,12 @@ behavior = "aligning would leave a user to work out what a saga's exit codes mea
 why = "saga's contract is too long for a README someone new reads, so docs/commands.md states this part of it"
 verdict = "project"
 behavior = "aligning would put the full contract back into the README, past what a new reader or an agent can take in"
+[files."docs/compared.md"]
+
+[[files."docs/compared.md".file]]
+why = "saga is compared with four tools, row by row, which its README has no room for; the siblings compare themselves in the README"
+verdict = "project"
+behavior = "aligning would lose what each row means"
 [files."docs/config.md"]
 
 [[files."docs/config.md".file]]
@@ -219,13 +235,6 @@ behavior = "aligning would put the full contract back into the README, past what
 why = "This page explains canon's own rules, settings or speed. saga's docs state what saga does, one file for each part of it."
 verdict = "project"
 behavior = "A reader of saga's docs would find a page about a program saga is not."
-[files."docs/reference.md"]
-
-[[files."docs/reference.md".file]]
-why = "saga's README is its whole contract, which agents read through CLAUDE.md, so it keeps no separate reference"
-verdict = "project"
-behavior = "aligning would move saga's contract out of the README agents read"
-notes = "splitting the README into a short one and docs/reference.md is a chapter of the work saga for the user to decide"
 [files."docs/run-the-benchmarks.md"]
 
 [[files."docs/run-the-benchmarks.md".file]]

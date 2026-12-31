@@ -1,6 +1,7 @@
 use crate::format::include::folder_of;
 use crate::format::saga::Check;
 use crate::gates::outcome::Answer;
+use crate::rules::Rules;
 use crate::state::agents::Log;
 use crate::state::store;
 use anyhow::Context;
@@ -10,10 +11,6 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 pub(crate) const RELEASE: &[u8] = b"go\n";
-
-pub(crate) const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
-
-pub(crate) const REVIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 pub(crate) const OUTPUT_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -56,8 +53,6 @@ pub(crate) fn discard(launched: Launched) {
   }
 }
 
-const KEPT_LINES: usize = 40;
-
 pub(crate) const EXPECTED: &str = ", expected 0";
 
 pub(crate) const OTHER_OUTPUT: &str = "printed other output";
@@ -69,21 +64,21 @@ pub(crate) fn take(printed: &Printed) -> String {
   String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn with_output(why: String, printed: &str) -> String {
+fn with_output(why: String, printed: &str, rules: &Rules) -> String {
   let lines: Vec<&str> = printed.lines().map(str::trim_end).collect();
-  let last = &lines[lines.len().saturating_sub(KEPT_LINES)..];
+  let last = rules.shown_lines.last(&lines);
   std::iter::once(why.as_str()).chain(last.iter().copied()).collect::<Vec<_>>().join("\n")
 }
 
-pub(crate) fn run_runner(launched: Launched, check: &Check, log: &Log) -> Answer {
+pub(crate) fn run_runner(launched: Launched, check: &Check, log: &Log, rules: &Rules) -> Answer {
   let shown = Printed::default();
-  match run_held(launched, check, log, &shown) {
-    Answer::Reject(why) => Answer::Reject(with_output(why, &take(&shown))),
+  match run_held((launched, check), log, &shown, rules) {
+    Answer::Reject(why) => Answer::Reject(with_output(why, &take(&shown), rules)),
     answer => answer,
   }
 }
 
-fn run_held(launched: Launched, check: &Check, log: &Log, shown: &Printed) -> Answer {
+fn run_held((launched, check): (Launched, &Check), log: &Log, shown: &Printed, rules: &Rules) -> Answer {
   if let Some(cwd) = folder_of(check).filter(|cwd| !Path::new(cwd).is_dir()) {
     return Answer::Reject(format!("working folder {} does not exist", cwd));
   }
@@ -103,7 +98,7 @@ fn run_held(launched: Launched, check: &Check, log: &Log, shown: &Printed) -> An
   }
   let printed = output.is_some().then(|| Arc::new(Mutex::new(Vec::new())));
   let kept = printed.clone().unwrap_or_else(|| Arc::clone(shown));
-  let ended = ran(&mut child, log, (&kept, shown));
+  let ended = ran(&mut child, log, (&kept, shown), rules);
   if let Ok(Some(status)) = &ended
     && !status.success()
   {
@@ -136,12 +131,12 @@ fn unwaited(run: &str, error: &std::io::Error) -> String {
   format!("could not wait for `{}`: {}", run, error)
 }
 
-fn ran(child: &mut std::process::Child, log: &Log, (out, err): (&Printed, &Printed)) -> Ended {
+fn ran(child: &mut std::process::Child, log: &Log, (out, err): (&Printed, &Printed), rules: &Rules) -> Ended {
   use std::io::Write;
   let output = child.stdout.take().map(|stream| log.follow_tool(stream, Some(Arc::clone(out))));
   let error_output = child.stderr.take().map(|stream| log.follow_tool(stream, Some(Arc::clone(err))));
   let _ = child.stdin.take().map(|mut released| released.write_all(RELEASE));
-  let waited = lib::spawn::wait(child, CHECK_TIMEOUT, std::time::Duration::from_millis(20))?;
+  let waited = lib::spawn::wait(child, rules.check_limit.time(), std::time::Duration::from_millis(20))?;
   log.used(waited.used);
   lib::spawn::drain(output.into_iter().chain(error_output).collect(), OUTPUT_GRACE);
   Ok(waited.exit)
@@ -151,14 +146,14 @@ fn exited(status: std::process::ExitStatus) -> String {
   format!("{}{}", status, EXPECTED)
 }
 
-pub(crate) fn ask(launched: Launched, run: &str) -> Answer {
+pub(crate) fn ask(launched: Launched, run: &str, rules: &Rules) -> Answer {
   let Launched::Command { mut child } = launched else { return Answer::Approve };
   let (printed, errors) = (Printed::default(), Printed::default());
-  let ended = ran(&mut child, &Log::none(), (&printed, &errors));
-  asked(run, ended, &take(&printed), &take(&errors))
+  let ended = ran(&mut child, &Log::none(), (&printed, &errors), rules);
+  asked(run, ended, (&take(&printed), &take(&errors)), rules)
 }
 
-fn asked(run: &str, ended: Ended, printed: &str, errors: &str) -> Answer {
+fn asked(run: &str, ended: Ended, (printed, errors): (&str, &str), rules: &Rules) -> Answer {
   let why = match ended {
     Ok(Some(status)) if status.success() => return if printed.trim().is_empty() { Answer::Nothing } else { Answer::Approve },
     Ok(Some(status)) => format!("`{}` exited with {}", run, exited(status)),
@@ -166,7 +161,7 @@ fn asked(run: &str, ended: Ended, printed: &str, errors: &str) -> Answer {
     Err(error) => unwaited(run, &error),
   };
   let shown: Vec<&str> = printed.lines().chain(errors.lines()).collect();
-  Answer::Reject(with_output(why, &shown.join("\n")))
+  Answer::Reject(with_output(why, &shown.join("\n"), rules))
 }
 
 fn sections_answer(found: &str, path: &str, sections: &[String]) -> Answer {
@@ -211,6 +206,7 @@ pub(crate) fn check_run(name: &str, run: Option<&str>) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::rules::first::rules;
 
   #[test]
   fn a_discarded_check_is_stopped_before_its_command_runs() {
@@ -233,11 +229,11 @@ mod tests {
   fn a_failure_keeps_its_reason_first_and_the_last_lines_printed() {
     let printed: Vec<String> = (1..=45).map(|line| format!("line {}", line)).collect();
 
-    let kept = with_output(String::from("exit 101"), &printed.join("\n"));
+    let kept = with_output(String::from("exit 101"), &printed.join("\n"), &rules());
     let lines: Vec<&str> = kept.lines().collect();
 
     assert_eq!((lines.len(), lines[0], lines[1], lines[40]), (41, "exit 101", "line 6", "line 45"));
-    assert_eq!(with_output(String::from("exit 1"), ""), "exit 1");
+    assert_eq!(with_output(String::from("exit 1"), "", &rules()), "exit 1");
   }
 
   #[test]
@@ -249,6 +245,9 @@ mod tests {
     };
 
     assert_eq!([Ok(None), lost()].map(|ended| why(judged("make", None, ended))), ["check timed out", "could not wait for `make`: no such process"]);
-    assert_eq!([Ok(None), lost()].map(|ended| why(asked("make", ended, "a", "b\n"))), ["timed out\na\nb", "could not wait for `make`: no such process\na\nb"]);
+    assert_eq!(
+      [Ok(None), lost()].map(|ended| why(asked("make", ended, ("a", "b\n"), &rules()))),
+      ["timed out\na\nb", "could not wait for `make`: no such process\na\nb"]
+    );
   }
 }

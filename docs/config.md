@@ -46,7 +46,8 @@ In `[saga]`:
 | Key | Holds |
 | --- | --- |
 | `hooks.read`, `hooks.write`, `hooks.after_read`, `hooks.after_write`, `hooks.issues`, `hooks.remind` | the commands saga runs for you, as [Hooks](#hooks) states |
-| `round_cap` | how many failures a step may have before it is stuck, as [The round cap](commands.md#the-round-cap) states |
+| `rules` | how long saga waits, how often it asks again and what becomes of a finding, as [Rules](#rules) states |
+| `round_cap` | how many failures a step may have before it is stuck, as [The round cap](commands.md#the-round-cap) states; `10` unless set |
 | `remind_after` | after how many minutes without movement [`saga remind`](commands.md#saga-remind) runs `hooks.remind`; `60` unless set |
 | `kinds` | the project's chapter kinds and their colors, as [Chapter kinds](#chapter-kinds) states |
 | `features` | optional features turned on or off, as [Features](#features) states |
@@ -96,7 +97,7 @@ Saga reads two files and no others:
 - Every started saga of a project reads the same merged settings.
 - A change to either file applies at the next command, needing no Accept. `saga status --inputs` lists both, each whether or not it exists, so the window watches each.
 - After its `state:` line, `saga start` prints one `config: <path>` line per config file it read, the global file first, and one `found: <path>` line per saga or chapter file read from the global folder, so the run shows where its settings came from.
-- Saga writes to a config file only in `saga init`, and only the reviewer you give it when none is set. `saga init` also writes [`prompts.toml`](#prompts), once.
+- Saga writes to a config file only in `saga init`: the reviewer you give it when none is set, and in the global file each [rule](#rules), `round_cap`, `remind_after` and `features` it has no value for. It changes no value that is there. `saga init` also writes [`prompts.toml`](#prompts), once.
 - The window's saved tabs sit beside the global file in `tabs.toml`, as [What it remembers](window.md#what-it-remembers) states, so `config.toml` holds only settings.
 
 ### How the places combine
@@ -110,6 +111,7 @@ Each setting takes its whole value from the most specific place that sets it. Fr
 - So a project setting only `round_cap` still runs the reviewer the global file names.
 - `hooks` merges hook by hook.
   A project setting only `hooks.write` still runs the other hooks of the global file.
+- `rules` merges rule by rule.
 - A `features` or `kinds` table is never merged inside: the most specific one counts whole.
 
 `approve_for_me` in a project's `.saga/config.toml` exits 2 at any command reading the config with `approve_for_me in <path> belongs in the global config`, so the file an agent works beside never turns it on. A value other than `true` or `false` exits 2 with `approve_for_me in <path> takes true or false`.
@@ -196,9 +198,67 @@ Each reads one JSON line:
 - It runs once, however the run ended: approved, rejected, failed, timed out or interrupted. A run counts from the moment saga records it, so one interrupted before its command could begin is told too, as the log tells it. A review that saga sent back for a missing answer or quote is still one run.
 - `saga go` answers without waiting for it.
 - The next review or build in the project waits until it is over, in any saga there. Checks go on meanwhile, and so does a review or build that another saga has already begun: it runs beside the hook.
-- It is stopped after 10 minutes, and when its saga is ended or started again.
+- It is stopped after `after_hook_limit`, one of the [rules](#rules), and when its saga is ended or started again.
 - It changes no step. When it fails or runs out of time, the saga's log gets one line, such as `saga.hooks.after_read failed after step 12: exited 1: <the first line it printed on standard error>`.
 - Without it nothing changes.
+
+## Rules
+
+What saga waits for, how often it asks again and what it does with a finding stands in `[saga.rules]`. `saga init` writes it, with these values:
+
+```toml
+[saga.rules]
+check_limit = "30m"
+review_limit = "1h"
+build_limit = "1h"
+hook_limit = "30s"
+after_hook_limit = "10m"
+wait_limit = "12h"
+idle_after = "15m"
+idle_after_waking = "2h"
+shown_lines = 40
+asks_for_verdict = 1
+asks_for_quotes = 1
+asks_for_points = 5
+doubtful_findings = "drop"
+unproven_findings = "drop"
+low_harm_findings = "send"
+empty_rejection = "pass"
+```
+
+| Rule | What it decides |
+| --- | --- |
+| `check_limit` | when a check is stopped, and with it the check of a `when` |
+| `review_limit`, `build_limit` | when a reviewer or a builder is stopped |
+| `hook_limit` | when `hooks.issues` or `hooks.remind` is stopped |
+| `after_hook_limit` | when `hooks.after_read` or `hooks.after_write` is stopped |
+| `wait_limit` | when `saga go --session` stops waiting for you. Your answer still counts later, and wakes nobody unless a saga of that project still waits for a time |
+| `idle_after` | when an agent that did nothing counts as idle, as [`saga status --worked`](commands.md#--worked) prints it |
+| `idle_after_waking` | the same once saga woke it, when that is later |
+| `shown_lines` | how many of a failed check's last lines the agent or the builder gets |
+| `asks_for_verdict` | how often one review is sent back for an answer saga can read |
+| `asks_for_quotes` | how often it is sent back for quoted lines that aren't in the file |
+| `asks_for_points` | how often it is sent back for points it left out |
+| `doubtful_findings` | whether a `doubtful` finding goes to the agent, `send`, or stays in the log, `drop` |
+| `unproven_findings` | the same for one whose quoted lines aren't in the file, once saga has asked for them |
+| `low_harm_findings` | the same for one of `low` harm |
+| `empty_rejection` | what a rejection comes to when all its findings were dropped: the step passes, `pass`, or it counts as a reviewer that escalates, `ask` |
+
+- A time is a whole number and `s`, `m` or `h`, as `"90s"`, and at least one second. `shown_lines` is a whole number of at least 1, and an `asks_for` one of at least 0.
+- A project's own `[saga.rules]` changes the rules it names, and the global file's others hold.
+- Saga keeps no value to fall back on. With a rule missing in every file, `saga start`, `saga go`, `saga issues`, `saga remind` and `saga status --worked` start nothing and exit 2 with `<global path> has no saga.rules.<rule>: run saga init, which adds it`.
+- Every other command goes on without it, and `saga status` shows the saga as always.
+- Any other value exits 2 at any command reading the config with `cannot read <path>: saga.rules.<rule> is not <what it takes>`:
+
+| Rule | What it takes |
+| --- | --- |
+| the ones that hold a time | `a time such as "30m"` |
+| `shown_lines` | `a whole number of at least 1` |
+| `asks_for_verdict`, `asks_for_quotes`, `asks_for_points` | `a whole number of at least 0` |
+| `doubtful_findings`, `unproven_findings`, `low_harm_findings` | `drop or send` |
+| `empty_rejection` | `pass or ask` |
+
+- A rule saga doesn't know exits 2 with `cannot read <path>: saga.rules.<rule> is not a rule`, and `rules` that is no table with `cannot read <path>: saga.rules is not a table`.
 
 ## Prompts
 
@@ -224,7 +284,7 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 
 | Entry | Who reads it, and when | Its places |
 | --- | --- | --- |
-| `reviewer.brief` | the reviewer, as each review starts | `{step}`, `{saga}`, `{project}`, `{prompt}`, `{changes}`, `{for_the_user}`, `{points}`, `{decisions}`, `{id}` |
+| `reviewer.brief` | the reviewer, as each review starts | `{step}`, `{saga}`, `{project}`, `{prompt}`, `{changes}`, `{for_the_user}`, `{points}`, `{decisions}`, `{last_findings}`, `{id}` |
 | `reviewer.for_the_user` | goes into `{for_the_user}` on a `user_review` step, with `approve_for_me` set | none |
 | `reviewer.no_verdict` | the reviewer, when saga could not read its reply | `{brief}` |
 | `reviewer.quote_not_found` | the reviewer, when quoted lines are not in the file | `{findings}`, `{brief}` |
@@ -237,7 +297,7 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 | `agent.lint.uncommitted` | the same | `{question}`, the step that asks the user |
 | `agent.reminder.text` | `hooks.remind` | `{saga}`, `{minutes}`, `{status}` |
 
-`{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again.
+`{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again. `{last_findings}` lists what the last review of this step found, and is empty in the first one and after one that ended without an answer. The brief `saga init` writes doesn't use it: a reviewer whose command starts a new conversation each time knows them only from there.
 
 A step writes a brief of its own with `reviewer_brief` or `builder_brief`, as [A brief of its own](sagas.md#a-brief-of-its-own) states.
 

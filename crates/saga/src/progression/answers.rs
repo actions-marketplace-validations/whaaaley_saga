@@ -35,7 +35,11 @@ pub(crate) fn rejected(saga: &Saga, state: State, (about, answers): (&str, usize
   let mut state = progress::keep_findings(answered(state));
   for active in state.active.iter_mut() {
     active.rejected += 1;
-    active.findings = vec![Finding { text: String::from(reason), answered: false }];
+    active.findings = vec![Finding {
+      text: String::from(reason),
+      answered: false,
+      named: false,
+    }];
     active.by_user = true;
     active.left = Some(String::new());
   }

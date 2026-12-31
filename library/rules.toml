@@ -1,0 +1,25 @@
+# How long saga waits, how often it asks again, and what it does with a review's findings.
+# saga init puts what your config.toml lacks of this into it. Change any of it there.
+
+[saga]
+round_cap = 10                      # a step is stuck after this many failures
+remind_after = 60                   # minutes without movement before hooks.remind runs
+features = { builder = true }       # hooks.write writes the steps of an agent_build gate
+
+[saga.rules]
+check_limit = "30m"                 # a check is stopped after this long
+review_limit = "1h"                 # a reviewer is stopped after this long
+build_limit = "1h"                  # a builder is stopped after this long
+hook_limit = "30s"                  # hooks.issues and hooks.remind are stopped after this long
+after_hook_limit = "10m"            # hooks.after_read and hooks.after_write are stopped after this long
+wait_limit = "12h"                  # saga go --session waits this long for you
+idle_after = "15m"                  # an agent that did nothing for this long counts as idle
+idle_after_waking = "2h"            # and one saga woke only after this long
+shown_lines = 40                    # the last lines of a failed check an agent gets
+asks_for_verdict = 1                # how often a reviewer is asked again for an answer saga can read
+asks_for_quotes = 1                 # for lines it quoted that aren't in the file
+asks_for_points = 5                 # for points it left out
+doubtful_findings = "drop"          # drop keeps them in the log alone, send gives them to the agent
+unproven_findings = "drop"          # findings whose quoted lines still aren't in the file
+low_harm_findings = "send"          # findings of low harm
+empty_rejection = "pass"            # a rejection with every finding dropped: pass, or ask, as when the reviewer escalates

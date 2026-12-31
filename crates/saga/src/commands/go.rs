@@ -13,6 +13,7 @@ use crate::progression::session::{self, Look, Reported};
 use crate::progression::types::{Gate, State};
 use crate::requests::request::NO_STATE_FOLDER;
 use crate::requests::{question, request};
+use crate::rules::{self, Limit, Rules};
 use crate::state::agents::Log;
 use crate::state::{history, owners, runners, store};
 use anyhow::Context;
@@ -24,8 +25,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-
-const WAIT_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// How long the driver sleeps at most while a time is ahead, since a sleeping computer stops its timers.
 const CLOCK_CHECK: Duration = Duration::from_secs(60);
@@ -149,6 +148,7 @@ fn claim_unowned(session: &str) -> anyhow::Result<Vec<String>> {
 }
 
 fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<Ran> {
+  let rules = rules::load()?;
   let mut live = Live::new(gates, name);
   let mut passes = Vec::new();
   let mut stopped = None;
@@ -181,7 +181,7 @@ fn drive(gates: &Real, name: &str, mode: Mode, watched: bool) -> anyhow::Result<
     mark: session::mark(&state, &stop),
     known: reported_path(name).and_then(|path| reported(&path).last(name).map(String::from)),
     answers: state.answers,
-    block: shown.left(&seen, passes, gates.session.is_some() && mode == Mode::Driving)?,
+    block: shown.left(&seen, (passes, gates.session.is_some() && mode == Mode::Driving), &rules)?,
     stop,
     refused,
     heading,
@@ -260,9 +260,10 @@ impl Gates for Real {
 }
 
 fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Manner) -> anyhow::Result<(String, Option<usize>)> {
+  let rules = rules::load()?;
   if let Some(when) = machine::pending(saga, &state) {
     let run = when.asks.run().context("the step waits for a time and asks nothing")?;
-    return run_when(guard, name, saga, state, (run, manner.answering));
+    return run_when(guard, name, saga, state, (run, manner.answering), &rules);
   }
   let chapter = &saga.chapter[state.at(saga)];
   let prepared = build::prepare(saga, &state)?;
@@ -282,9 +283,9 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
   drop(guard);
   let pid = launched.pid();
   let answer = match prepared {
-    Some(prepared) => build::build_then_check(prepared, name, &id, launched, &working.check)?,
+    Some(prepared) => build::build_then_check(prepared, name, &id, launched, (&working.check, &rules))?,
     None => {
-      let answer = check::run_runner(launched, &working.check, &log);
+      let answer = check::run_runner(launched, &working.check, &log, &rules);
       if commanded {
         log.end(check_outcome(&answer));
       }
@@ -294,7 +295,7 @@ fn run_check(guard: fs::File, name: &str, saga: &Saga, state: State, manner: Man
   settled(name, &id, pid, answer)
 }
 
-fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answering): (&str, bool)) -> anyhow::Result<(String, Option<usize>)> {
+fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answering): (&str, bool), rules: &Rules) -> anyhow::Result<(String, Option<usize>)> {
   let asked = Check::Command {
     run: String::from(run),
     output: None,
@@ -304,7 +305,7 @@ fn run_when(guard: fs::File, name: &str, saga: &Saga, state: State, (run, answer
   let (id, launched) = outcome::issue(name, saga, state, Gate::When, &asked, answering)?;
   drop(guard);
   let pid = launched.pid();
-  settled(name, &id, pid, check::ask(launched, run))
+  settled(name, &id, pid, check::ask(launched, run, rules))
 }
 
 fn settled(name: &str, id: &str, pid: Option<u32>, answer: Answer) -> anyhow::Result<(String, Option<usize>)> {
@@ -426,7 +427,8 @@ impl Waiting<'_> {
 
 enum Turn {
   Woke,
-  Waits(Waits),
+  /// What they wait for, and how long this project lets a session wait for the user.
+  Waits(Waits, Limit),
   Done,
 }
 
@@ -452,7 +454,7 @@ impl Waits {
   /// The longest sleep before the next look, and none once nothing is left to wait for.
   fn nap(self, left: Option<Duration>, now: u64) -> Option<Duration> {
     let clock = self.until.map(|at| Duration::from_millis(at.saturating_sub(now)).min(CLOCK_CHECK));
-    clock.or(left.filter(|_| self.user))
+    clock.into_iter().chain(left.filter(|_| self.user)).min()
   }
 }
 
@@ -524,11 +526,12 @@ impl<'a> Place<'a> {
     }
     self.waiting.remember(&all);
     question::file_all_locked();
-    Ok(Turn::Waits(waits))
+    Ok(Turn::Waits(waits, rules::load()?.wait_limit))
   }
 }
 
 pub(crate) fn go_session(session: &str) -> Outcome {
+  let begun = Instant::now();
   let found = owners::places(session)?;
   let mut projects: Vec<(PathBuf, bool)> = found.elsewhere.into_iter().map(|project| (project, false)).collect();
   projects.extend(found.here.map(|project| (project, true)));
@@ -536,23 +539,31 @@ pub(crate) fn go_session(session: &str) -> Outcome {
   let mut watch = Watch::empty()?;
   let taken: Option<anyhow::Result<Vec<Place>>> = projects.into_iter().map(|(project, here)| Place::take(project, here, session, &mut watch).transpose()).collect();
   let Some(mut places) = taken.transpose()? else { return Ok(0) };
-  let deadline = Instant::now() + WAIT_TIMEOUT;
   let mut told = None;
   loop {
     let mut waits = Waits::default();
-    for place in &mut places {
+    let mut left = None;
+    for mut place in std::mem::take(&mut places) {
       if !place.owned.still_ours() {
         return Ok(0);
       }
       match place.turn() {
         Ok(Turn::Woke) => return Ok(2),
-        Ok(Turn::Waits(found)) => waits = waits.with(found),
+        Ok(Turn::Waits(found, limit)) => {
+          let rest = limit.time().checked_sub(begun.elapsed()).filter(|_| found.user);
+          let found = Waits { user: rest.is_some(), ..found };
+          if found == Waits::default() {
+            continue;
+          }
+          waits = waits.with(found);
+          left = left.into_iter().chain(rest).min();
+        }
         Ok(Turn::Done) => {}
         Err(error) if place.here => return Err(error),
         Err(error) => warn::warn(format!("skipped {}: {:#}", place.project.display(), error)),
       }
+      places.push(place);
     }
-    let left = deadline.checked_duration_since(Instant::now());
     let Some(left) = waits.nap(left, process::now_millis()) else { return Ok(0) };
     let time = waits.until.filter(|_| !waits.user);
     if time.is_none() || time != told {
@@ -741,22 +752,25 @@ mod tests {
   }
 
   const DAY: u64 = 24 * 60 * 60 * 1000;
+  const LONG: Duration = Duration::from_secs(12 * 60 * 60);
 
   #[test]
   fn no_limit_ends_the_sleep_of_a_driver_while_a_time_is_ahead() {
     let timed = Waits { user: false, until: Some(30 * DAY) };
     let user = Waits { user: true, until: None };
 
-    assert!(timed.nap(None, 0).is_some(), "WAIT_TIMEOUT has passed");
-    assert!(Waits { user: true, ..timed }.nap(None, 0).is_some(), "WAIT_TIMEOUT has passed");
-    assert_eq!((user.nap(None, 0), user.nap(Some(WAIT_TIMEOUT), 0)), (None, Some(WAIT_TIMEOUT)));
-    assert_eq!(Waits::default().nap(Some(WAIT_TIMEOUT), 0), None);
+    assert!(timed.nap(None, 0).is_some(), "the wait has ended");
+    assert!(Waits { user: true, ..timed }.nap(None, 0).is_some(), "the wait has ended");
+    assert_eq!((user.nap(None, 0), user.nap(Some(LONG), 0)), (None, Some(LONG)));
+    assert_eq!(Waits::default().nap(Some(LONG), 0), None);
+    let short = Some(Duration::from_millis(5));
+    assert_eq!(Waits { user: true, ..timed }.nap(short, 0), short);
   }
 
   #[test]
   fn a_driver_looks_at_the_clock_once_a_minute_so_a_computer_that_slept_past_the_time_goes_on() {
     let timed = Waits { user: false, until: Some(30 * DAY) };
-    let naps = [0, 29 * DAY, 30 * DAY - 5, 30 * DAY, 31 * DAY].map(|now| timed.nap(Some(WAIT_TIMEOUT), now));
+    let naps = [0, 29 * DAY, 30 * DAY - 5, 30 * DAY, 31 * DAY].map(|now| timed.nap(Some(LONG), now));
 
     let minute = Duration::from_secs(60);
     assert_eq!(naps, [minute, minute, Duration::from_millis(5), Duration::ZERO, Duration::ZERO].map(Some));

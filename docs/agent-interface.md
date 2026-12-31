@@ -293,7 +293,7 @@ next: <the stop's answer>
 - `<title>` is the step's `label`, or its prompt's first line.
 - The `since your last answer:` list is capped at 10 gates, with `and <k> more` after that.
 - A step's [`when`](sagas.md#when) that fails stops the run before the step begins. The stop is `when failed: <why>` with the lines it printed, its hint `the step has not begun: saga asks its when again when you go`, and its `next:` line `fix what failed, then run saga go`.
-- A failing check shows its last 40 lines. The full output stays in the agent log and the window's sidebar.
+- A failing check shows its last 40 lines, or as many as [`shown_lines`](config.md#rules) says. The full output stays in the agent log and the window's sidebar.
 - `meanwhile:` names a question the run [went on past](sagas.md#going-on-past-a-question). Once the user has answered it reads `step <k> was accepted, taken up once this chapter ends`, or `was rejected`. The agent has nothing to do about it until the run comes back to that step.
 - `pause point:` names the last step the saga works on before it [pauses](commands.md#a-pause-point-saga-stop---after-chapter). The agent has nothing to do about it.
 - `id:` and the detail belong to a sign-off, and `finding:` and `skipped:` to a stop for the agent.
@@ -375,7 +375,7 @@ Run by the window's `Run again`, never by an agent. It answers the stop of that 
 
 ### `saga go --session <id>`
 
-Run by the harness's Stop hook in the background. It drives the same way but answers no stop and lifts no pause. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `WAIT_TIMEOUT`. While one waits only for its time it prints `waiting until <time>`, and drives it then.
+Run by the harness's Stop hook in the background. It drives the same way but answers no stop and lifts no pause. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `wait_limit`. While one waits only for its time it prints `waiting until <time>`, and drives it then.
 It also drives the sagas the session owns in other projects. When one of those wakes it, `project: <folder>` comes first, and the agent runs that saga's commands in that folder.
 
 ```text

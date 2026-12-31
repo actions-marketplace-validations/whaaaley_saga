@@ -1,7 +1,7 @@
 version = 4
 ignore = [".git/**", ".saga/**", "target/**", "archive/**"]
 gitignore = true
-uses = [".canon-shared/owner.toml", ".canon-shared/rust.toml", ".canon-shared/shell.toml", ".canon-shared/workflow.toml", ".canon-shared/docs.toml", ".canon-shared/readme.toml"]
+uses = [".canon-shared/owner.toml", ".canon-shared/rust.toml", ".canon-shared/shell.toml", ".canon-shared/workflow.toml", ".canon-shared/docs.toml", ".canon-shared/readme.toml", ".canon-shared/assets.toml"]
 
 [keys]
 
@@ -1047,6 +1047,7 @@ claims = [
   { op = "contains", value = "](docs/architecture.md)" },
   { op = "contains", value = "](docs/ci.md)" },
   { op = "contains", value = "](docs/commands.md)" },
+  { op = "contains", value = "](docs/compared.md)" },
   { op = "contains", value = "](docs/config.md)" },
   { op = "contains", value = "](docs/development.md)" },
   { op = "contains", value = "](docs/gates.md)" },
@@ -1064,7 +1065,7 @@ Decided on 2026-12-23.
 
 [[rule]]
 title = "docs holds only the pages README.md links"
-paths = ["docs/**", "!docs/agent-interface.md", "!docs/architecture.md", "!docs/ci.md", "!docs/commands.md", "!docs/config.md", "!docs/development.md", "!docs/gates.md", "!docs/harness.md", "!docs/sagas.md", "!docs/setup.md", "!docs/window.md", "!docs/windows.md"]
+paths = ["docs/**", "!docs/agent-interface.md", "!docs/architecture.md", "!docs/ci.md", "!docs/commands.md", "!docs/compared.md", "!docs/config.md", "!docs/development.md", "!docs/gates.md", "!docs/harness.md", "!docs/sagas.md", "!docs/setup.md", "!docs/window.md", "!docs/windows.md"]
 kind = "file"
 forbidden = true
 why = """

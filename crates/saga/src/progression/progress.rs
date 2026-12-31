@@ -14,7 +14,11 @@ pub(crate) fn split_findings(reason: &str) -> Vec<Finding> {
     }
   }
   if starts.is_empty() {
-    return vec![Finding { text: lines.join(" "), answered: false }];
+    return vec![Finding {
+      text: lines.join(" "),
+      answered: false,
+      named: false,
+    }];
   }
   let ends = starts.iter().skip(1).copied().chain(std::iter::once(lines.len()));
   starts
@@ -27,6 +31,7 @@ pub(crate) fn split_findings(reason: &str) -> Vec<Finding> {
       Finding {
         text: joined.strip_prefix(&prefix).unwrap_or(&joined).to_string(),
         answered: false,
+        named: true,
       }
     })
     .collect()

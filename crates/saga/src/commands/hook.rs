@@ -1,5 +1,6 @@
 use crate::gates::check::OUTPUT_GRACE;
 use crate::output::wording::Sent;
+use crate::rules::Limit;
 use crate::state::agents::Log;
 use lib::spawn;
 use std::ffi::OsStr;
@@ -7,10 +8,8 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub(crate) const HOOK_TIMEOUT: Duration = Duration::from_secs(30);
-
 /// What a hook's command printed on a piped standard output, or what went wrong, for a sentence that begins with the hook.
-pub(crate) fn run(hook: &str, input: Option<&Sent>, env: &[(&str, &OsStr)], output: Stdio, limit: Duration) -> Result<String, String> {
+pub(crate) fn run(hook: &str, input: Option<&Sent>, env: &[(&str, &OsStr)], output: Stdio, limit: Limit) -> Result<String, String> {
   let mut command = spawn::command(hook, spawn::Start::Now, env, None);
   command.stdout(output).stderr(Stdio::piped());
   if input.is_some() {
@@ -29,7 +28,7 @@ pub(crate) fn run(hook: &str, input: Option<&Sent>, env: &[(&str, &OsStr)], outp
   .into_iter()
   .flatten()
   .collect();
-  let waited = spawn::wait_for(&mut child, &readers, limit, Duration::from_millis(20)).map_err(|error| format!("could not be waited on: {}", error))?;
+  let waited = spawn::wait_for(&mut child, &readers, limit.time(), Duration::from_millis(20)).map_err(|error| format!("could not be waited on: {}", error))?;
   let whole = spawn::drain(readers, OUTPUT_GRACE);
   let Some(status) = waited.exit.filter(|_| whole) else { return Err(String::from("timed out")) };
   let err = take(&err);
@@ -50,7 +49,7 @@ mod tests {
 
   #[test]
   fn a_hook_past_its_limit_is_stopped() {
-    let run = |limit: u64| run("sleep 0.3", None, &[], Stdio::null(), Duration::from_millis(limit));
+    let run = |limit: u64| run("sleep 0.3", None, &[], Stdio::null(), crate::rules::first::limit(Duration::from_millis(limit)));
 
     assert_eq!(run(50), Err(String::from("timed out")));
     assert_eq!(run(30_000), Ok(String::new()));

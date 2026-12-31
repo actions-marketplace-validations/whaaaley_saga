@@ -1,5 +1,6 @@
 use crate::features::APPROVE_FOR_ME;
 use crate::gates::review;
+use crate::rules;
 use crate::state::agents::UNNAMED;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -75,10 +76,11 @@ struct Layer {
   window: Option<Table>,
 }
 
-fn flatten_hooks(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
+fn flatten(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
   if let Some(key) = saga.keys().find(|key| key.contains('.')) {
     return Err(refused(shown, format!("saga.{} is not a saga setting", key)));
   }
+  flatten_rules(shown, saga)?;
   let Some(hooks) = saga.remove("hooks") else { return Ok(()) };
   let Some(hooks) = hooks.as_object() else { return Err(refused(shown, String::from("saga.hooks is not a table"))) };
   for (hook, set) in hooks {
@@ -97,6 +99,16 @@ fn flatten_hooks(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
     }
     saga.insert(key, command);
   }
+  Ok(())
+}
+
+fn flatten_rules(shown: &Path, saga: &mut Table) -> Result<(), Failure> {
+  let Some(set) = saga.remove("rules") else { return Ok(()) };
+  let Some(set) = set.as_object() else { return Err(refused(shown, String::from("saga.rules is not a table"))) };
+  if let Some(reason) = rules::refused(set) {
+    return Err(refused(shown, reason));
+  }
+  saga.extend(set.iter().map(|(rule, value)| (format!("{}{}", rules::PREFIX, rule), value.clone())));
   Ok(())
 }
 
@@ -119,7 +131,7 @@ fn layer_of(shown: &Path, tables: &Table, folder: Option<&Path>) -> Result<Layer
   let table = |name: &str| tables.get(name).and_then(serde_json::Value::as_object).cloned();
   let mut saga = table("saga");
   if let Some(saga) = saga.as_mut() {
-    flatten_hooks(shown, saga)?;
+    flatten(shown, saga)?;
   }
   if let (Some(saga), Some(folder)) = (saga.as_mut(), folder) {
     rebase_commands(saga, folder);

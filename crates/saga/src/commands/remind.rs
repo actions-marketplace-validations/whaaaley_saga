@@ -8,6 +8,7 @@ use crate::output::wording::{self, Sent, Wording};
 use crate::progression::machine::{self, Decision, Stop};
 use crate::progression::types::State;
 use crate::requests::request;
+use crate::rules;
 use crate::state::{history, owners, store};
 use anyhow::Context;
 use lib::process;
@@ -26,6 +27,7 @@ pub(crate) fn remind() -> Outcome {
   let (path, read) = config::load();
   let tools = review::tools_config_of(&path, &read)?.unwrap_or_default();
   let after = review::whole_number(&path, &tools, "remind_after")?.unwrap_or(DEFAULT_MINUTES);
+  let rules = rules::load()?;
   let Some(command) = tools.get(REMIND).and_then(|command| command.as_str()).filter(|command| !command.trim().is_empty()) else {
     return Ok(0);
   };
@@ -34,7 +36,7 @@ pub(crate) fn remind() -> Outcome {
   for name in status::listed()? {
     let Some((session, reminder)) = due(&name, after.saturating_mul(MINUTE), &wording)? else { continue };
     let env = [("SAGA_NAME", OsStr::new(&name)), ("SAGA_SESSION", OsStr::new(&session))];
-    match hook::run(command, Some(&reminder), &env, Stdio::null(), hook::HOOK_TIMEOUT) {
+    match hook::run(command, Some(&reminder), &env, Stdio::null(), rules.hook_limit) {
       Ok(_) => println!("reminded: {}", name),
       Err(why) => failures.push(format!("saga.hooks.remind failed for {}: {}", name, why)),
     }

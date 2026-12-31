@@ -52,12 +52,12 @@ This background process is called the driver. It drives every started saga the s
 | --- | --- | --- |
 | exit 2 and the stop message | a run stopped on something the agent answers | wakes the session with it |
 | exit 2 and a line naming the user's answer | the user pressed Accept or Reject, saga acted on it, and no new stop followed | wakes the session with it |
-| exit 0 | 12 hours, saga's own `WAIT_TIMEOUT`, passed with nothing to wake it for | lets the session sleep |
+| exit 0 | [`wait_limit`](config.md#rules) passed with nothing to wake it for | lets the session sleep |
 
 - A stop only the user answers never wakes the agent. The driver waits on the user's answer, drives again after an Accept, and wakes the agent with a Reject's reason.
 - A later stop of the same session replaces the driver of the one before.
 - While a saga waits for a [`not_before`](sagas.md#not_before) the driver has no timeout of its own.
-- A harness whose background command has a timeout sets it to at least `WAIT_TIMEOUT`, and longer where a step waits longer than that. A driver it ends early is started again at the agent's next stop.
+- A harness whose background command has a timeout sets it to at least `wait_limit`, and longer where a step waits longer than that. A driver it ends early is started again at the agent's next stop.
 
 ## Claude Code hooks
 
@@ -87,7 +87,7 @@ A session owns a saga once its `saga go --session <id>` has driven it, or when i
 
 - `saga go --session` exits 2 on a stop the agent answers, a Reject among them, or once saga acted on the user's Accept. What it wakes the session with is on stderr, which Claude Code hands to the agent. `waiting for the user` and the `passed step` lines are on stdout.
 - `--session` keeps one driver per session however many times the session stops.
-- Its `timeout` matches `WAIT_TIMEOUT`, in seconds, since Claude Code otherwise stops a background hook after its default.
+- Its `timeout` matches `wait_limit`, in seconds, since Claude Code otherwise stops a background hook after its default.
 
 ### Which projects the hooks reach
 

@@ -1,5 +1,6 @@
 use crate::gates::outcome::Answer;
-use crate::progression::types::{Judged, Level, Raised, Skipped, Vote};
+use crate::progression::types::{Harm, Judged, Level, Raised, Skipped, Vote};
+use crate::rules::{Fate, Rules};
 use serde::{Deserialize, Deserializer};
 use std::path::Path;
 
@@ -8,6 +9,10 @@ const NO_ANSWER: &str = "the reviewer gave no answer";
 pub(crate) const TIMED_OUT: &str = "review timed out";
 
 const DOUBTFUL: &str = "doubtful";
+
+const LOW_HARM: &str = "low harm";
+
+const ALL_SKIPPED: &str = "the reviewer rejected, and saga skipped every finding";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,14 +49,14 @@ pub(crate) fn answered_id(output: &str) -> Option<String> {
   parsed.get("id")?.as_str().map(String::from)
 }
 
-pub(crate) fn reply(output: &str, id: &str) -> Option<(Vote, Vec<Answered>)> {
+pub(crate) fn reply(output: &str, id: &str, rules: &Rules) -> Option<(Vote, Vec<Answered>)> {
   let printed = serde_json::from_str::<Printed>(last_line(output)?).ok().filter(|printed| printed.id == id)?;
   let vote = match (printed.verdict.as_str(), printed.findings, printed.reason) {
     ("approve", None, None) => Vote::Approve,
     ("reject", Some(found), None) if found.is_empty() => Vote::Escalate {
       reason: String::from("the reviewer rejected without findings"),
     },
-    ("reject", Some(found), None) if !found.iter().any(blank) => without_doubtful(found),
+    ("reject", Some(found), None) if !found.iter().any(blank) => sorted_out(found, rules),
     ("escalate", None, Some(reason)) => Vote::Escalate { reason },
     _ => return None,
   };
@@ -93,12 +98,15 @@ fn blank(raised: &Raised) -> bool {
   [&raised.rule, &raised.at, &raised.lines, &raised.problem].iter().any(|part| part.trim().is_empty())
 }
 
-fn without_doubtful(mut found: Vec<Raised>) -> Vote {
+/// The findings by harm, without the kinds the rules keep from the agent.
+fn sorted_out(mut found: Vec<Raised>, rules: &Rules) -> Vote {
   found.sort_by_key(|raised| raised.harm);
-  let (doubtful, findings): (Vec<Raised>, Vec<Raised>) = found.into_iter().partition(|raised| raised.level == Level::Doubtful);
+  let (doubtful, found): (Vec<Raised>, Vec<Raised>) = found.into_iter().partition(|raised| raised.level == Level::Doubtful && !rules.doubtful.sent);
+  let (low, findings): (Vec<Raised>, Vec<Raised>) = found.into_iter().partition(|raised| raised.harm == Harm::Low && !rules.low_harm.sent);
+  let skipped = |raised: &[Raised], reason: &str| raised.iter().map(|raised| skip(raised, String::from(reason))).collect::<Vec<Skipped>>();
   Vote::Reject {
     findings,
-    skipped: doubtful.iter().map(|raised| skip(raised, String::from(DOUBTFUL))).collect(),
+    skipped: [skipped(&doubtful, DOUBTFUL), skipped(&low, LOW_HARM)].concat(),
   }
 }
 
@@ -136,14 +144,19 @@ fn quoted(raised: &Raised, folder: &Path) -> bool {
   kept_lines(&held).windows(lines.len()).any(|window| window == lines)
 }
 
-pub(crate) fn unquoted(vote: Vote, folder: &Path) -> (Vote, Vec<String>) {
+/// The vote as it stands with its quotes looked for, and the findings none was found for.
+pub(crate) fn unquoted(vote: Vote, folder: &Path, unproven: Fate) -> (Vote, Vec<String>) {
   let Vote::Reject { findings, mut skipped } = vote else { return (vote, Vec::new()) };
+  if unproven.sent {
+    let missing = findings.iter().filter(|raised| !quoted(raised, folder)).map(line_of).collect();
+    return (Vote::Reject { findings, skipped }, missing);
+  }
   let (kept, missing): (Vec<Raised>, Vec<Raised>) = findings.into_iter().partition(|raised| quoted(raised, folder));
   skipped.extend(missing.iter().map(|raised| skip(raised, format!("the quoted lines are not in {}", file_of(&raised.at)))));
   (Vote::Reject { findings: kept, skipped }, missing.iter().map(line_of).collect())
 }
 
-pub(crate) fn settle(vote: Vote) -> (Answer, Judged) {
+pub(crate) fn settle(vote: Vote, rules: &Rules) -> (Answer, Judged) {
   let (findings, skipped) = match vote {
     Vote::Approve => return (Answer::Approve, Judged::default()),
     Vote::Escalate { reason } => return (Answer::Escalate(reason), Judged::default()),
@@ -152,7 +165,8 @@ pub(crate) fn settle(vote: Vote) -> (Answer, Judged) {
   };
   let judged = Judged { skipped };
   if findings.is_empty() {
-    return (Answer::Approve, judged);
+    let answer = if rules.empty_passes { Answer::Approve } else { Answer::Escalate(String::from(ALL_SKIPPED)) };
+    return (answer, judged);
   }
   let numbered: Vec<String> = findings.iter().enumerate().map(|(index, raised)| format!("{}. {}", index + 1, line_of(raised))).collect();
   (Answer::Reject(numbered.join("\n")), judged)
@@ -161,10 +175,11 @@ pub(crate) fn settle(vote: Vote) -> (Answer, Judged) {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::rules::first::rules;
   use std::fs;
 
   fn read(output: &str, id: &str) -> Option<Vote> {
-    reply(output, id).map(|(vote, _)| vote)
+    reply(output, id, &rules()).map(|(vote, _)| vote)
   }
 
   fn raised(problem: &str, level: Level) -> Raised {
@@ -254,7 +269,7 @@ mod tests {
       harm("high", "certain", "six"),
     ]);
 
-    let (answer, judged) = settle(read(&printed, "k1").unwrap());
+    let (answer, judged) = settle(read(&printed, "k1").unwrap(), &rules());
 
     let listed = "reject 1. high harm, likely: src/a.rs:3: three (rule: it works)\n2. high harm, certain: src/a.rs:3: six (rule: it works)\n3. medium harm, certain: src/a.rs:3: four (rule: it works)\n4. low harm, certain: src/a.rs:3: one (rule: it works)";
     assert_eq!(kind(&answer), listed);
@@ -349,7 +364,7 @@ mod tests {
       quoting("b.rs:2", "let one = 1;"),
     ];
 
-    let (vote, named) = unquoted(reject(found.iter().chain(&missing).cloned().collect()), &folder);
+    let (vote, named) = unquoted(reject(found.iter().chain(&missing).cloned().collect()), &folder, rules().unproven);
 
     fs::remove_dir_all(&folder).unwrap();
     let Vote::Reject { findings, skipped } = vote else { panic!("not a reject") };
@@ -366,7 +381,7 @@ mod tests {
   fn a_round_none_of_whose_findings_stand_approves() {
     let vote = read(&rejecting(&[finding(|finding| finding["level"] = "doubtful".into())]), "k1").unwrap();
 
-    let (answer, judged) = settle(vote);
+    let (answer, judged) = settle(vote, &rules());
 
     assert_eq!(kind(&answer), "approve");
     assert_eq!(judged.counted().as_deref(), Some("1 finding"));
@@ -374,8 +389,8 @@ mod tests {
 
   #[test]
   fn an_escalation_and_a_failure_keep_their_words() {
-    let (escalated, _) = settle(Vote::Escalate { reason: String::from("ask") });
-    let (rejected, _) = settle(Vote::Failed { why: String::from("review timed out") });
+    let (escalated, _) = settle(Vote::Escalate { reason: String::from("ask") }, &rules());
+    let (rejected, _) = settle(Vote::Failed { why: String::from("review timed out") }, &rules());
 
     assert_eq!(kind(&escalated), "escalate ask");
     assert_eq!(kind(&rejected), "reject review timed out");

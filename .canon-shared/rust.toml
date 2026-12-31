@@ -26,13 +26,13 @@ Fix what it warns about, or give the reason in the attribute itself: #[allow(unu
 Decided on 2026-12-25.
 """
 
-[patterns.runs-python]
+[patterns.rust-runs-python]
 regex = '(?m)^#!.*python|\bpython3?\s+(-|\S*\.py)'
 hits = ["#!/usr/bin/env python3", "python3 - \"$@\" << 'PYTHON'", "nice python run.py", "python3 -c 'print(1)'"]
 misses = ["go run ./tools/report", "# no Python here", "python = \"old\""]
 
 [[rule]]
-title = "No file is Python"
+title = "No file of a Rust project is Python"
 paths = ["**/*.py"]
 kind = "file"
 forbidden = true
@@ -43,12 +43,50 @@ Decided on 2026-12-25.
 """
 
 [[rule]]
-title = "No script runs Python"
+title = "No script of a Rust project runs Python"
 paths = ["scripts/**", "**/*.sh", ".hooks/**", ".github/**"]
 kind = "file"
-claims = [{ op = "not matches", pattern = "runs-python" }]
+claims = [{ op = "not matches", pattern = "rust-runs-python" }]
 why = """
 A few lines of Python inside a script need the same runtime as a whole program, and no check reads them.
 Use a small Rust program in examples/, or what the shell already has.
 Decided on 2026-12-25.
+"""
+
+# The clean-up is the last thing in the file, with nothing but comments between it and the line that runs the check
+[patterns.takes-older-builds-away]
+regex = '(?m)^"\$(?:@|\{1:\?[^}\n]*\}(?:" "\$\{@:2\})?)"\n(?:(?:#[^\n]*)?\n)*if command -v keep-latest > /dev/null; then keep-latest; fi\n*\z'
+hits = [
+  "\"$@\"\nif command -v keep-latest > /dev/null; then keep-latest; fi\n",
+  "\"${1:?name a check, such as lint}\"\n\n# Why.\nif command -v keep-latest > /dev/null; then keep-latest; fi\n",
+  "\"${1:?name a check}\" \"${@:2}\"\nif command -v keep-latest > /dev/null; then keep-latest; fi\n",
+]
+misses = [
+  "\"$@\"\n",
+  "# keep-latest runs somewhere else",
+  "if command -v keep-latest > /dev/null; then keep-latest; fi\n\"$@\"\n",
+  "\"$@\" || true\nif command -v keep-latest > /dev/null; then keep-latest; fi\n",
+  "\"$@\"\nif command -v keep-latest > /dev/null; then keep-latest; fi\ncargo build\n",
+]
+
+# The script ends at the first command that fails, one inside a pipe included
+[patterns.stops-at-a-failure]
+regex = '(?m)^set -[a-z]*e[a-z]*o pipefail[ \t]*$'
+hits = ["set -eo pipefail\n", "set -euo pipefail\n"]
+misses = ["set -e\n", "set -uo pipefail\n", "# set -e\n", "set +e\n"]
+
+# It goes on after a failure from here
+[patterns.goes-on-after-a-failure]
+regex = '(?m)^[^#\n]*\b(?:set|shopt)\b[^#\n]*(?:[ \t]\+[a-z]*e[a-z]*\b|\+o[ \t]+(?:errexit|pipefail)|-uo[ \t]+(?:errexit|pipefail))'
+hits = ["set +e\n", "test() { set +e; false; }\n", "  set +euo pipefail\n", "set +o errexit\n", "set +o pipefail\n", "shopt -uo errexit\n"]
+misses = ["set -euo pipefail\n", "set +x\n", "# set +e\n", "set -e\n"]
+
+[[rule]]
+title = "A build takes the older ones away"
+paths = ["scripts/check"]
+claims = [{ op = "matches", pattern = "takes-older-builds-away" }, { op = "matches", pattern = "stops-at-a-failure" }, { op = "not matches", pattern = "goes-on-after-a-failure" }]
+why = """
+Cargo never deletes an older build, so a project's target folder grows to 100 GB and more.
+End scripts/check, after its last command, with: if command -v keep-latest > /dev/null; then keep-latest; fi
+There, below set -euo pipefail and with neither turned off anywhere, it runs only once the check has passed, and it does nothing where the command is missing, as in CI. Decided on 2026-12-27.
 """

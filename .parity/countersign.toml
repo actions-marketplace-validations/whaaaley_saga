@@ -1,2 +1,4 @@
 reference = "../countersign"
 include = [".hooks/**", ".canon-shared/**", "countersign.toml", ".gitattributes", "LICENSE"]
+# Each tool's reference tells of its own commands, and shares too little with the others' to be one page.
+exclude = ["docs/reference.md"]

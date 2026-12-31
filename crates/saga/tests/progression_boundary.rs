@@ -61,7 +61,7 @@ fn no_module_outside_progression_changes_a_step_s_progress_itself() {
   sources(&src(), &mut found);
   let inside = src().join("progression");
   let mut changing = Vec::new();
-  for path in found.iter().filter(|path| !path.starts_with(&inside) && !path.ends_with("machine_cases.rs")) {
+  for path in found.iter().filter(|path| !path.starts_with(&inside) && !path.ends_with("machine_cases_test.rs")) {
     let text = fs::read_to_string(path).unwrap();
     let mut literal = false;
     for (number, line) in text.lines().enumerate() {

@@ -2,16 +2,14 @@ use crate::Outcome;
 use crate::commands::status;
 use crate::gates::changes;
 use crate::requests::{question, request};
+use crate::rules;
 use crate::state::{owners, store};
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-const QUIET_AFTER: Duration = Duration::from_secs(15 * 60);
-
-const TURN_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn worked() -> Outcome {
+  let rules = rules::load()?;
   let mut stopped = Vec::new();
   for name in status::listed()? {
     let Ok((saga, state)) = store::load(&name) else { continue };
@@ -29,7 +27,7 @@ pub(crate) fn worked() -> Outcome {
     let turn = turn_began(name);
     let seen = [modified(Path::new(&store::state_path(name))), edited, turn].into_iter().flatten().max();
     let Some(seen) = seen else { continue };
-    let until = turn.map(|turn| turn + TURN_LIMIT).into_iter().fold(seen + QUIET_AFTER, SystemTime::max);
+    let until = turn.map(|turn| turn + rules.idle_after_waking.time()).into_iter().fold(seen + rules.idle_after.time(), SystemTime::max);
     println!("{} worked {} until {}", name, millis(seen), millis(until));
   }
   Ok(0)

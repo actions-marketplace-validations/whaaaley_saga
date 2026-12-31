@@ -1,5 +1,5 @@
-use crate::log_window::{MORNING, SETTLED, click, drawn, find, opened, settle};
-use crate::loop_window::{land, tabbed, titled, waiting};
+use crate::log_window_integration_test::{MORNING, SETTLED, click, drawn, find, opened, settle};
+use crate::loop_window_integration_test::{land, tabbed, titled, waiting};
 use crate::{SagaWindow, fixtures, tabs};
 use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 use std::path::Path;
