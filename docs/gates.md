@@ -421,15 +421,14 @@ A reviewer or builder can report what it spent, by printing one line that is a J
   - The session id is one word, on a line before the total. A total without one is only logged.
 - Saga parses it with serde_json against one schema: `tokens` holds those four keys and no other, each a whole number of at least 0, and the object holds nothing else. Any other line, a malformed one included, is only logged.
 - It adds them to the token count of the step's round under way, the round `saga status` prints. Saga keeps that in the saga's state for every run and follow-up of the round and never empties it. A check or builder run of a step with no review counts as round 1.
-- `saga status --saga <name> --tokens` prints one line for each agent in each round, `<n> <round> <agent> <new> <cached> <model>`, in step order and then round order, so a passed step keeps every round's. It exits as `saga status` does.
-  - `<agent>` is `reviewer` or `builder`, each counted apart. A follow-up adds to the line of the agent it follows up.
-  - `<model>` is the [name of its hook](config.md#hooks), whatever the agent prints.
-    Without one it is the last model the agent [named](#the-model), or `unknown` when it named none.
+- `saga status --json` holds one entry for each agent in each round, in the [`agents`](commands.md#--json) of a step, so a passed step keeps every round's.
+  - `agent` is `reviewer` or `builder`, each counted apart. A follow-up adds to the entry of the agent it follows up.
+  - `model` is the [name of its hook](config.md#hooks), whatever the agent prints.
+    Without one it is the last model the agent [named](#the-model), and it is left out when it named none.
     Either keeps its spaces, a run of them as one.
-  - A reviewer always has a line, `0 0` when it reported no tokens.
+  - A reviewer always has an entry, with 0 for both when it reported no tokens.
     A builder has one once it reported tokens or a model.
-  - A round still running has no line until its agent reports either.
-- `--tokens` takes no other flag beside `--saga`, and a bare `--tokens` exits 2 with the usage.
+  - A round still running has none until its agent reports either.
 - The window's step list shows each round's count beside that round's `round <k>` label under the step's title, after its [reviewer](#the-model), as `<new> new, <cached> cached`. It is in the palette's faint color, one step dimmer than the label's muted color and never faded by opacity.
 - Each number is written in thousands as `84k`, millions as `1.2M` past a million, or billions as `1.2B` past a billion. A round that reported none shows no count.
 
@@ -445,7 +444,7 @@ Without one, a reviewer or builder can say which model it is, by printing one li
 ```
 
 - It goes on a line of its own, anywhere before the answer, since saga reads the last line as the answer.
-- Saga logs it as printed and keeps it for the round, since the reviewer can change between two rounds. `saga status --tokens` prints it.
+- Saga logs it as printed and keeps it for the round, since the reviewer can change between two rounds. `saga status --json` holds it.
 - The window's step list names each round's reviewer beside its label, and the run log under each review's [result](#the-result-bar) and at its [foot](window.md#run-log).
   A builder that shares a round with a review has a row of its own above it.
   A review that named no model reads `unknown reviewer`, never left out.

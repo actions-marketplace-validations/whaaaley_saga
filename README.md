@@ -152,10 +152,11 @@ saga go --session <id>
 
 ### Keep the buttons yours
 
-Accept, Reject and Resume are also commands, `saga accept`, `saga reject` and `saga resume`, so block your agent from running them, or the agent could answer in your place.
-In Claude Code, add these three rules to `permissions.deny` in the project's `.claude/settings.json`:
+Accept, Reject, Pause and Resume are also commands, `saga accept`, `saga reject`, `saga pause` and `saga resume`, so block your agent from running them, or the agent could answer in your place.
+In Claude Code, add these four rules to `permissions.deny` in the project's `.claude/settings.json`:
 
 - `Bash(saga accept:*)`
+- `Bash(saga pause:*)`
 - `Bash(saga resume:*)`
 - `Bash(saga reject:*)`
 
@@ -246,11 +247,13 @@ To approve edits to certain files, [set up countersign](docs/setup.md#countersig
 saga init                        asks for your reviewer command and saves it for every project
 saga start <saga>                starts the project's saga at step 1, and refuses a second one
 saga status                      prints the step each saga is at
-saga status --brief              prints what the current step will send its agent
+saga status --steps              lists every step, done and ahead
+saga status --json               prints all of it for a script
 saga status --costs              lists what costs the most time, tokens, CPU and memory
 saga go                          runs every gate it can, until one needs the agent or you
-saga stop                        pauses a saga until saga go --saga <name>
-saga stop --after <chapter>      pauses it once that chapter is done
+saga pause                       pauses a saga until saga resume, as the window's button does
+saga pause --after <chapter>     pauses it once that chapter is done
+saga resume                      lets a paused saga go on
 saga lint <saga>                 names checks that could pass without the work being done
 saga end --reason <text> <name>  finishes a saga for good, keeping its record
 saga restore <name>              brings an ended saga back
@@ -258,14 +261,13 @@ saga issues                      prints the open issues, fetched by a command yo
 saga remind                      runs a command of yours when a saga hasn't moved for an hour
 saga window                      opens the window
 saga accept, saga reject         answer a sign-off, as the window's buttons do
-saga resume                      lets a saga go on that you stopped in the window
 ```
 
 [docs/commands.md](docs/commands.md) holds every flag, printed line and exit code.
 
 ### The window
 
-`saga window` shows the sagas of the project you are in, and `saga window --all` those of all your projects.
+`saga window` shows every saga you have started, of all your projects.
 
 - It opens on the log, newest first. Click a line to go to that step.
 - Each saga has a tab, where every step stands under its chapter with its gate and each round of findings.

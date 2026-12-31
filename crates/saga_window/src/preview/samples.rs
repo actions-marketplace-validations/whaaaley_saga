@@ -1,20 +1,12 @@
-use crate::parse;
-use crate::parse::{Current, Run, Status, View};
+use crate::parse::{Current, Status, View};
 use crate::tabs::Lifecycle;
+use crate::{parse, shorthand};
 use std::sync::Arc;
 
 pub(super) struct Saga {
   pub(super) status: Arc<Status>,
   pub(super) current: Option<Current>,
   pub(super) state: Lifecycle,
-}
-
-fn printed(code: i32, stdout: &str) -> Run {
-  Run::Exited {
-    code,
-    stdout: String::from(stdout),
-    stderr: String::new(),
-  }
 }
 
 fn spent(status: &str) -> String {
@@ -25,12 +17,12 @@ fn spent(status: &str) -> String {
   TOKENS.lines().filter(worked).map(|line| format!("{}\n", line)).collect()
 }
 
-pub(super) fn saga(code: i32, status: &str, current: &str) -> Saga {
-  saga_marked(code, status, current, MARKS)
+pub(super) fn saga(status: &str, current: &str) -> Saga {
+  saga_marked(status, current, MARKS)
 }
 
-pub(super) fn saga_marked(code: i32, status: &str, current: &str, marks: &str) -> Saga {
-  let view = parse::with_tokens(parse::view(printed(code, status), printed(0, current), printed(0, marks)), printed(0, &spent(status)));
+pub(super) fn saga_marked(status: &str, current: &str, marks: &str) -> Saga {
+  let view = parse::view(&shorthand::saga(status, current, marks, &spent(status)));
   let View::Saga { status, current, state } = view else { panic!("the sample status is no saga's") };
   Saga {
     status,
@@ -132,7 +124,7 @@ next: tell the user the saga is paused, then stop
 ";
 
 pub(super) const HELD_CURRENT: &str = "\
-CSV export: stopped by the user at step 6 of 10, round 3
+CSV export: paused at step 6 of 10, round 3
 prompt: Review the tests with the reviewer agent, fixing each finding it returns until it comes back clean
 check: agent review
 hint: only the user lets it go on, in the window; saga go starts nothing until then

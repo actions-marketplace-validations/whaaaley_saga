@@ -3,6 +3,7 @@ use crate::progression::machine;
 use crate::progression::types::{Event, STATE_FOLDER, State};
 use crate::state::agents;
 use anyhow::Context;
+use saga_format::history::{history_line, whole_lines};
 use std::fs;
 
 pub(crate) fn history_path(name: &str) -> String {
@@ -44,17 +45,8 @@ pub(crate) fn read_history(name: &str) -> std::io::Result<String> {
   Ok(String::from_utf8_lossy(&bytes[..whole]).into_owned())
 }
 
-pub(crate) fn history_line(line: &str) -> Option<(u64, usize, u64, &str)> {
-  let mut fields = line.splitn(4, ' ');
-  Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, fields.next()?))
-}
-
 fn logged_seq(history: &str, run: u64) -> usize {
   whole_lines(history).filter_map(history_line).filter(|(found, ..)| *found == run).map(|(_, seq, ..)| seq).max().unwrap_or_default()
-}
-
-pub(crate) fn whole_lines(history: &str) -> impl Iterator<Item = &str> {
-  history.split_inclusive('\n').filter(|line| line.ends_with('\n')).map(|line| line.trim_end_matches('\n'))
 }
 
 pub(crate) fn append_events(name: &str, state: &State) -> anyhow::Result<()> {
@@ -79,19 +71,6 @@ pub(crate) fn append_events(name: &str, state: &State) -> anyhow::Result<()> {
     file.write_all(lines.as_bytes())
   };
   append().with_context(|| format!("cannot write {}", history_path(name)))
-}
-
-pub(crate) fn events_after(name: &str, state: &State, after: usize) -> anyhow::Result<Vec<(usize, u64, String)>> {
-  let history = read_history(name).with_context(|| format!("cannot read {}", history_path(name)))?;
-  let mut found: Vec<(usize, u64, String)> = whole_lines(&history)
-    .filter_map(history_line)
-    .filter(|(run, seq, ..)| *run == state.run && *seq > after)
-    .map(|(_, seq, at, event)| (seq, at, String::from(event)))
-    .collect();
-  let logged = logged_seq(&history, state.run);
-  let now = agents::now_millis();
-  found.extend(state.events.iter().filter(|event| event.seq > logged.max(after)).map(|event| (event.seq, now, event.text.clone())));
-  Ok(found)
 }
 
 pub(crate) const SAGA_COMPLETE: &str = "Saga complete";

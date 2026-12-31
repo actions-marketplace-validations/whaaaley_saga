@@ -1,9 +1,9 @@
 use crate::components::tabs::TabState;
 use crate::go_to::placement;
 use crate::list_rows::ListRow;
-use crate::parse::{Run, View};
+use crate::parse::View;
 use crate::tabs::{FirstRead, Launching, Lifecycle, Row};
-use crate::{Project, SagaWindow, fixtures, loop_window_integration_test, parse, sign_off};
+use crate::{Project, SagaWindow, fixtures, loop_window_integration_test, shorthand, sign_off};
 use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualContext, VisualTestContext, px, size};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,28 +11,24 @@ use std::time::{Duration, Instant};
 
 const LONG: &str = "Publish only what the reviewer approved in the last step, tell the session of each saga it names, and move each adopted or declined proposal to its folder. If it refuses because the reviewer did not answer, run the review again, read what it says in full, and write down in one line what changed since the round before, so the next reader finds the reason beside the work and not in a chat that nobody opens a second time.";
 
-fn exited(printed: String) -> Run {
-  fixtures::exited(3, &printed)
-}
-
 fn waiting() -> View {
   let steps = format!("Process: reviews shared rules and checks every project\nchapter 1: Publish\n  passed  1. Write it\n  active  2. {LONG}\n    stop     sign-off: look at it\n    asks     sign-off 91b7\n  locked  3. Ship it\n");
   let current =
     format!("Process: stopped at step 2 of 3, for the user\nstop: sign-off: look at it\nid: 91b7\nprompt: {LONG}\ncheck: the user signs off\n\nhint: the user answers this in the window\nnext: show the user the work, then stop\n");
-  parse::view(exited(steps), exited(current), exited(String::from("Process 1 command_succeed\nProcess 2 user_review\nProcess 3 command_succeed\n")))
+  shorthand::view(&steps, &current, "Process 1 command_succeed\nProcess 2 user_review\nProcess 3 command_succeed\n")
 }
 
 fn went_on(label: &str, said: &str) -> View {
   let steps = format!("Process\n  passed  1. Write it\n  {label:<7} 2. Show it\n  active  3. Write the docs\n");
   let current = format!("Process: stopped at step 3 of 3, for the agent\nstop: check failed: exit status: 1, expected 0\nmeanwhile: {said}\nprompt: Write the docs\ncheck: file a.txt\nnext: fix it\n");
-  parse::view(exited(steps), exited(current), exited(String::from("Process 1 command_succeed\nProcess 2 user_review\nProcess 3 command_succeed\n")))
+  shorthand::view(&steps, &current, "Process 1 command_succeed\nProcess 2 user_review\nProcess 3 command_succeed\n")
 }
 
 fn rejected() -> View {
   let steps = format!("Process\nchapter 1: Publish\n  passed  1. Write it\n  active  2. {LONG} (round 2)\n  locked  3. Ship it\n");
   let finding = "finding: 1. src/export.rs:12: the second export overwrites the first one when both end within the same second, so one of them is lost";
   let current = format!("Process: stopped at step 2 of 3, for the agent, round 2\nstop: review rejected\nprompt: {LONG}\ncheck: an approving unlock from its opener\n{finding}\nnext: fix it\n");
-  parse::view(exited(steps), exited(current), exited(String::from("Process 1 command_succeed\nProcess 2 agent_review\nProcess 3 command_succeed\n")))
+  shorthand::view(&steps, &current, "Process 1 command_succeed\nProcess 2 agent_review\nProcess 3 command_succeed\n")
 }
 
 fn shown(view: View, width: f32, cx: &mut TestAppContext) -> &mut VisualTestContext {
@@ -59,6 +55,7 @@ pub(crate) fn opened(view: View, width: f32, cx: &mut TestAppContext) -> (Entity
       agent: None,
       agent_failure: None,
       sidebar_off: false,
+      worked: None,
       screens: Vec::new(),
     };
     window.states.insert(tab, project);
@@ -136,8 +133,8 @@ fn a_long_step_leaves_the_run_log_to_the_output_until_it_is_clicked(cx: &mut Tes
   let (opened, cx) = opened(rejected(), 900., cx);
   let printed = format!("reviewer step 2: {LONG}\nrunning 1000\nBash scripts/check test\n");
   opened.update(cx, |opened, cx| {
-    let read = crate::tabs::agent_read(fixtures::exited(0, &printed), false, std::path::Path::new("/p")).unwrap();
-    opened.states.values_mut().for_each(|state| state.agent = read.prepared.clone());
+    let read = crate::components::agent_sidebar::prepare(&printed, false, std::path::Path::new("/p"));
+    opened.states.values_mut().for_each(|state| state.agent = read.clone());
     opened.sidebar_open = true;
     cx.notify();
   });
@@ -160,8 +157,8 @@ fn a_run_log_that_closes_takes_its_moving_marks_with_it(cx: &mut TestAppContext)
   let (opened, cx) = opened(rejected(), 900., cx);
   let toggled = |open: bool, cx: &mut VisualTestContext| {
     opened.update(cx, |opened, cx| {
-      let read = crate::tabs::agent_read(fixtures::exited(0, "reviewer step 2: Review it\nrunning 1000\nReading it\n"), false, std::path::Path::new("/p")).unwrap();
-      opened.states.values_mut().for_each(|state| state.agent = read.prepared.clone());
+      let read = crate::components::agent_sidebar::prepare("reviewer step 2: Review it\nrunning 1000\nReading it\n", false, std::path::Path::new("/p"));
+      opened.states.values_mut().for_each(|state| state.agent = read.clone());
       opened.sidebar_open = open;
       cx.notify();
     });
@@ -177,11 +174,7 @@ fn a_run_log_that_closes_takes_its_moving_marks_with_it(cx: &mut TestAppContext)
 fn fixing(heading: &str) -> View {
   let steps = "Process\nchapter 1: Publish\n  passed  1. Write it\n  active  2. Review it (round 2)\n    active   Fix it\n  locked  3. Ship it\n";
   let current = format!("Process: {heading}\nprompt: Fix it\ncheck: command scripts/check test\nnext: fix it\n");
-  parse::view(
-    exited(String::from(steps)),
-    exited(current),
-    exited(String::from("Process 1 command_succeed\nProcess 2 agent_review\nProcess 3 command_succeed\n")),
-  )
+  shorthand::view(steps, &current, "Process 1 command_succeed\nProcess 2 agent_review\nProcess 3 command_succeed\n")
 }
 
 #[gpui::test]
@@ -192,7 +185,7 @@ fn nothing_in_a_saga_s_body_moves_but_while_saga_runs_its_gate(cx: &mut TestAppC
     let quiet = count(cx);
     let at = crate::loops::epoch_millis();
     opened.update(cx, |opened, cx| {
-      opened.workers.insert(fixtures::tab("/p", "plan"), crate::glance::Worked { at, until: at + 900_000 });
+      opened.states.values_mut().for_each(|state| state.worked = Some(crate::glance::Worked { at, until: at + 900_000 }));
       cx.notify();
     });
     cx.run_until_parked();
@@ -236,7 +229,6 @@ fn a_tab_says_where_its_saga_stands(cx: &mut TestAppContext) {
     ("stopped at step 2 of 3, for the agent\nstop: check failed: exit status: 1, expected 0", "tab-glance-0 On step 2"),
     ("stopped at step 2 of 3, for the user\nstop: sign-off: look at it", "tab-glance-0 Waits for you"),
     ("paused at step 2 of 3", "tab-glance-0 Paused"),
-    ("stopped by the user at step 2 of 3", "tab-glance-0 Stopped by you"),
   ];
   for (heading, said) in shown {
     let cx = opened(fixing(heading), 900., cx).1;
@@ -262,12 +254,12 @@ fn each_tab_shows_its_x_unhovered_but_the_only_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_saga_s_page_holds_one_button_that_stops_it_or_lets_it_go_on(cx: &mut TestAppContext) {
+fn a_saga_s_page_holds_one_button_that_pauses_it_or_lets_it_go_on(cx: &mut TestAppContext) {
   let shown = [
-    ("running step 2 of 3\nrunning: check", "hold Stop after this check"),
-    ("running step 2 of 3\nrunning: check (stops after it, by the user)", "hold Stopping after this check"),
-    ("stopped at step 2 of 3, for the agent\nstop: check failed: exit status: 1, expected 0", "hold Stop"),
-    ("stopped by the user at step 2 of 3", "hold Resume"),
+    ("running step 2 of 3\nrunning: check", "hold Pause after this check"),
+    ("running step 2 of 3\nrunning: check (pauses after it)", "hold Pausing after this check"),
+    ("stopped at step 2 of 3, for the agent\nstop: check failed: exit status: 1, expected 0", "hold Pause"),
+    ("paused at step 2 of 3", "hold Resume"),
   ];
   for (heading, said) in shown {
     for width in [420., 900.] {
@@ -279,7 +271,7 @@ fn a_saga_s_page_holds_one_button_that_stops_it_or_lets_it_go_on(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn a_page_with_nothing_to_stop_holds_no_such_button(cx: &mut TestAppContext) {
+fn a_page_with_nothing_to_pause_holds_no_such_button(cx: &mut TestAppContext) {
   let View::Saga { status, .. } = fixing("running step 2 of 3") else { panic!("no saga") };
   let preview = View::Saga {
     status,
@@ -289,14 +281,14 @@ fn a_page_with_nothing_to_stop_holds_no_such_button(cx: &mut TestAppContext) {
   let views = [fixing("stopped at step 2 of 3, for the user\nstop: sign-off: look at it"), fixing("complete"), preview];
   for view in views {
     let cx = opened(view, 900., cx).1;
-    let held = ["hold Stop", "hold Stop after this check", "hold Resume"].map(|button| cx.debug_bounds(button).is_some());
+    let held = ["hold Pause", "hold Pause after this check", "hold Resume"].map(|button| cx.debug_bounds(button).is_some());
     assert_eq!((drawn(cx, "title").size.width > px(0.), held), (true, [false; 3]));
   }
 }
 
 #[gpui::test]
 fn a_pressed_button_takes_no_second_press_until_saga_answers(cx: &mut TestAppContext) {
-  let (opened, cx) = opened(fixing("stopped by the user at step 2 of 3"), 900., cx);
+  let (opened, cx) = opened(fixing("paused at step 2 of 3"), 900., cx);
   let pressing = crate::sign_off::Pressing { run: 7, exited_at: None };
   opened.update(cx, |opened, cx| {
     opened.busy.insert(fixtures::tab("/p", "plan"), pressing.clone());
@@ -428,7 +420,7 @@ fn reviewed(findings: usize) -> View {
   let later: String = (3..=40).map(|number| format!("  locked  {number}. Later\n")).collect();
   let steps = format!("Process\n  passed  1. Write it\n  active  2. Review it\n    round 1\n{lines}{later}");
   let current = "Process: running step 2 of 40\nprompt: Review it\ncheck: the reviewer approves\nnext: stop\n";
-  parse::view(exited(steps), exited(String::from(current)), exited(String::from("Process 2 agent_review\n")))
+  shorthand::view(&steps, current, "Process 2 agent_review\n")
 }
 
 fn read_again(opened: &Entity<SagaWindow>, view: View, cx: &mut VisualTestContext) {
@@ -561,9 +553,9 @@ fn the_buttons_that_come_in_near_the_title_of_a_long_step_are_brought_into_view(
 #[gpui::test]
 fn a_step_added_to_a_complete_saga_is_gone_to_though_someone_scrolled_away(cx: &mut TestAppContext) {
   let passed: String = (1..=80).map(|number| format!("  passed  {number}. Step {number}\n")).collect();
-  let done = parse::view(exited(format!("Process\n{passed}complete\n")), exited(String::from("Process: complete\n")), exited(String::new()));
+  let done = shorthand::view(&format!("Process\n{passed}complete\n"), "Process: complete\n", "");
   let current = "Process: running step 81 of 81\nprompt: Tell them\ncheck: file a.txt\nnext: stop\n";
-  let added = parse::view(exited(format!("Process\n{passed}  active  81. Tell them\n")), exited(String::from(current)), exited(String::new()));
+  let added = shorthand::view(&format!("Process\n{passed}  active  81. Tell them\n"), current, "");
   let (opened, cx) = opened(done, 1280., cx);
   frames(cx);
   scroll_by(&opened, -1_000., cx);
@@ -629,7 +621,7 @@ fn a_poll_that_finds_nothing_new_draws_only_the_times_once_a_second(cx: &mut Tes
     drawn.borrow_mut().clear();
     let begun = window.update(cx, |window, _, cx| {
       window.clock = Instant::now() - ago;
-      window.begin_poll(Vec::new(), trouble.map(String::from), cx)
+      window.begin_poll(trouble.map(String::from), cx)
     });
     begun.unwrap();
     cx.run_until_parked();

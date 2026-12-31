@@ -13,12 +13,12 @@ Saga is one Cargo workspace of these four crates, laid out as Zed lays out its o
 
 - `crates/saga` builds the `saga` CLI: every command, the saga file format, the state, the gates and the requests the user answers.
 - `crates/saga_window` builds `saga-window`, the window, and `saga-window-preview`, which draws each of its components in every state from the same modules. Both draw with gpui, with fonts and icons from `assets/` and sounds from the crate's own `assets/sounds/`.
-- `crates/saga_format` holds what both programs must agree on: where the project registry lives, which saga format version a saga file must declare, how a file change is heard, how a start reaches the window already open, and the lines of `saga watch`.
+- `crates/saga_format` holds what both programs must agree on: where the project registry lives, which saga format version a saga file must declare, how a file change is heard, how a start finds the window already open, the form of `saga status --json`, a line of the history log, and the lines of `saga watch`.
 - `crates/lib` holds code that would serve another program as it stands, as [Code that knows nothing of saga](#code-that-knows-nothing-of-saga) lists.
 
 ## The window and the CLI
 
-The window never links the CLI's code. It runs the `saga` executable beside its own, or the one on the PATH, reads what `saga status` prints, and answers through `saga accept` and `saga reject`. So it shows exactly what the CLI reports and holds no second reading of saga's state.
+The window never links the CLI's code. It runs the `saga` executable beside its own, or the one on the PATH, reads what `saga status --json` prints, and answers through `saga accept` and `saga reject`. So it shows exactly what the CLI reports and holds no second reading of saga's state.
 
 A change to what those commands print is a change to the window's contract, so both sides change in the same commit.
 

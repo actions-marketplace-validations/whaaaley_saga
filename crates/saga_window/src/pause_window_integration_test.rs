@@ -1,8 +1,7 @@
 use crate::log_window_integration_test::{SETTLED, click, drawn, draws, opened, settle};
 use crate::loop_window_integration_test::{Read, land, plain, said, wait_for};
 use crate::sign_off::{Pressing, SignOffs};
-use crate::tabs::SagaTab;
-use crate::{SagaWindow, fixtures, unstarted};
+use crate::{SagaWindow, fixtures};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -61,7 +60,7 @@ fn the_header_holds_a_button_that_pauses_after_the_chapter_or_takes_that_away(cx
     (420., Some(3), "pause-point After chapter 3"),
   ];
   for (width, pauses, button) in buttons {
-    for heading in [WORKING, ASKING, "paused at step 3 of 5", "stopped by the user at step 3 of 5"] {
+    for heading in [WORKING, ASKING, "paused at step 3 of 5"] {
       let (_, cx) = shown(width, ship(heading, pauses), cx);
 
       let (button, title) = (drawn(cx, button), drawn(cx, "title"));
@@ -103,11 +102,11 @@ fn the_icon_says_what_it_does_under_the_pointer_and_moves_nothing(cx: &mut TestA
 #[gpui::test]
 fn each_press_runs_the_command_for_its_chapter_once(cx: &mut TestAppContext) {
   let presses = [
-    (None, "pause-point Pause after this chapter", "stop --hold --saga ship --after 2"),
-    (None, "pause-after-3", "stop --hold --saga ship --after 3"),
-    (Some(2), "pause-after-3", "stop --hold --saga ship --after 3"),
-    (Some(3), "pause-point Pauses after chapter 3", "stop --hold --saga ship --after none"),
-    (Some(3), "pause-after-3", "stop --hold --saga ship --after none"),
+    (None, "pause-point Pause after this chapter", "pause --saga ship --after 2"),
+    (None, "pause-after-3", "pause --saga ship --after 3"),
+    (Some(2), "pause-after-3", "pause --saga ship --after 3"),
+    (Some(3), "pause-point Pauses after chapter 3", "pause --saga ship --after none"),
+    (Some(3), "pause-after-3", "pause --saga ship --after none"),
   ];
   for (index, (pauses, button, command)) in presses.into_iter().enumerate() {
     let (window, cx, folder) = answering(&format!("pause-{index}"), "", ship(WORKING, pauses), cx);
@@ -160,33 +159,6 @@ fn a_saga_that_is_done_and_one_outside_a_labeled_chapter_have_no_such_button(cx:
 }
 
 #[gpui::test]
-fn a_preview_has_neither_control(cx: &mut TestAppContext) {
-  let steps = "Ship\nchapter 1: Build\n  locked  1. Write it\nchapter 2: Sail\n  locked  2. Go out\n";
-  let printed = unstarted::Printed {
-    show: fixtures::exited(0, steps),
-    inputs: fixtures::exited(0, "/p/ship.toml\n"),
-    marks: fixtures::exited(0, ""),
-  };
-  let read = unstarted::read(Path::new("/p"), "ship.toml", None, printed);
-  let tab = SagaTab {
-    project: PathBuf::from("/p"),
-    saga: unstarted::tab_saga("ship"),
-  };
-  let landed = Read {
-    view: read.view.clone(),
-    ..plain("preview: ship", steps, "Ship: complete\n")
-  };
-  let (window, cx) = opened(900., SETTLED, cx);
-  window.update(cx, |window, _| window.preview_reads.insert(tab, read));
-  land(&window, Path::new("/p"), vec![landed], cx);
-  click(cx, "tab-0");
-
-  drawn(cx, "title");
-  assert!(window.read_with(cx, |window, _| window.shown_preview().is_some()));
-  assert!(!draws(cx, "pause-point Pause after this chapter") && ![1, 2].iter().any(|chapter| draws(cx, &format!("pause-after-{chapter}"))));
-}
-
-#[gpui::test]
 fn a_loop_s_page_shows_a_set_point_which_one_press_takes_away(cx: &mut TestAppContext) {
   let looped = |pauses: Option<usize>| Read {
     sign_offs: SignOffs { looped: true, ..SignOffs::default() },
@@ -207,7 +179,7 @@ fn a_loop_s_page_shows_a_set_point_which_one_press_takes_away(cx: &mut TestAppCo
   click(cx, "pause-point Pauses after chapter 3");
   let said = said(&folder);
   let _ = std::fs::remove_dir_all(&folder);
-  assert_eq!(said, ["stop --hold --saga ship --after none"]);
+  assert_eq!(said, ["pause --saga ship --after none"]);
 }
 
 #[gpui::test]

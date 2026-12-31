@@ -120,7 +120,6 @@ fn only_what_really_runs_or_waits_for_the_user_stands_under_now(cx: &mut TestApp
   let reads = vec![
     running("when", "When", "when", &[(ago(3), PASSED)]),
     shown("paused at step 3 of 3", "paused"),
-    shown("stopped by the user at step 3 of 3", "held"),
     stopped("unread", &[(ago(3), PASSED)]),
     stopped("quiet", &[(ago(3), PASSED)]),
     done,
@@ -226,7 +225,9 @@ fn each_line_under_now_has_the_icon_of_its_tab_and_only_saga_s_own_work_spins(cx
   }
   assert_eq!(spinning(cx), 2);
 
-  poll(&window, vec![asking("csv", &[(ago(5), "Step 2 waits for the user: sign-off: Show it")]), stopped("agent", &[(ago(2), PASSED)])], cx);
+  let mut agent = stopped("agent", &[(ago(2), PASSED)]);
+  agent.sign_offs.worked = Some(crate::glance::Worked { at: ago(1), until: now() + 13 * 60_000 });
+  poll(&window, vec![asking("csv", &[(ago(5), "Step 2 waits for the user: sign-off: Show it")]), agent], cx);
   redraw(&window, cx);
   drawn(cx, "now-state-1 Working");
   assert_eq!(spinning(cx), 0);

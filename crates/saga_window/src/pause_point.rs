@@ -43,5 +43,5 @@ impl PausePoint {
 
 pub(crate) fn command(saga: &str, after: Option<usize>) -> Vec<String> {
   let after = after.map_or_else(|| String::from("none"), |chapter| chapter.to_string());
-  ["stop", "--hold", "--saga", saga, "--after", &after].map(String::from).to_vec()
+  ["pause", "--saga", saga, "--after", &after].map(String::from).to_vec()
 }

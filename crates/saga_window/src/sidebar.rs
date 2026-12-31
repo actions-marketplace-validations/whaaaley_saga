@@ -1,17 +1,5 @@
 use std::collections::HashMap;
 
-pub(crate) fn turned_off(printed: &str) -> bool {
-  printed == "sidebar off\n"
-}
-
-pub(crate) fn agent_command(saga: &str, selected: Option<usize>) -> Vec<String> {
-  let mut command = vec![String::from("status"), String::from("--saga"), String::from(saga), String::from("--agent-output")];
-  if let Some(step) = selected {
-    command.extend([String::from("--step"), step.to_string()]);
-  }
-  command
-}
-
 pub(crate) fn selection_after_click(selected: Option<usize>, clicked: usize, active: Option<usize>, ran: bool) -> Option<usize> {
   if active == Some(clicked) || selected == Some(clicked) {
     return None;
@@ -96,17 +84,6 @@ pub(crate) fn unread<T>(past: &[usize], kept: &std::collections::HashMap<usize, 
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::fixtures;
-
-  #[test]
-  fn a_project_with_the_sidebar_off_reads_as_turned_off() {
-    assert!(turned_off("sidebar off\n"));
-  }
-
-  #[test]
-  fn an_empty_agent_log_reads_as_on() {
-    assert!(!turned_off(""));
-  }
 
   #[test]
   fn turning_raw_mode_on_clears_every_tab_s_selected_step_so_each_shows_its_live_run() {
@@ -121,16 +98,6 @@ mod tests {
   #[test]
   fn turning_raw_mode_off_clears_no_selection() {
     assert_eq!(cleared_by_raw(&HashMap::from([("a", 4)]), false), Vec::<&str>::new());
-  }
-
-  #[test]
-  fn with_no_step_selected_the_sidebar_reads_the_run_in_progress() {
-    assert_eq!(agent_command("w", None), ["status", "--saga", "w", "--agent-output"]);
-  }
-
-  #[test]
-  fn a_selected_step_is_read_with_its_number() {
-    assert_eq!(agent_command("w", Some(5)), ["status", "--saga", "w", "--agent-output", "--step", "5"]);
   }
 
   #[test]
@@ -179,7 +146,7 @@ mod tests {
   }
 
   fn chapters(status: &str, marks: &str) -> Vec<crate::parse::ChapterLine> {
-    let shown = crate::parse::view(fixtures::exited(1, status), fixtures::exited(0, ""), fixtures::exited(1, marks));
+    let shown = crate::shorthand::view(status, "", marks);
     let crate::parse::View::Saga { status, .. } = shown else { panic!("{:?}", shown) };
     status.chapters.clone()
   }

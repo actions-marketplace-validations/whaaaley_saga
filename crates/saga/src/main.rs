@@ -1,4 +1,4 @@
-use crate::commands::{accept, costs, go, init, issues, registry, remind, scores, start, status, stop, watch, window, worked};
+use crate::commands::{accept, costs, go, init, issues, pause, registry, remind, report, scores, start, status, watch, window};
 use crate::format::lint;
 use crate::gates::{end, restore};
 use crate::output::texts::IN_CHECK;
@@ -32,12 +32,13 @@ mod commands {
   pub(crate) mod hook;
   pub(crate) mod init;
   pub(crate) mod issues;
+  pub(crate) mod pause;
   pub(crate) mod registry;
   pub(crate) mod remind;
+  pub(crate) mod report;
   pub(crate) mod scores;
   pub(crate) mod start;
   pub(crate) mod status;
-  pub(crate) mod stop;
   pub(crate) mod watch;
   pub(crate) mod window;
   pub(crate) mod worked;
@@ -106,34 +107,26 @@ mod state {
   pub(crate) mod store;
 }
 
-const FORMS: [&str; 27] = [
+const FORMS: [&str; 19] = [
   "--version",
   "init",
   "lint <saga>",
   "start [--force] [--session <id>] <saga>",
   "go [--saga <name>] [--session <id>]",
-  "go --saga <name> --carry-on",
-  "go --saga <name> --run <id>",
-  "stop [--saga <name>] [--hold] [--after <chapter>|none]",
+  "pause [--saga <name>] [--after <chapter>|none]",
   "resume [--saga <name>]",
   "accept [--id <id>]",
   "reject [--id <id>] <reason>",
   "status [--saga <name>] [--session <id>]",
-  "status --list",
-  "status --worked",
   "status [--saga <name>] --steps",
-  "status [--saga <name>] --marks",
-  "status --saga <name> --screens <n>",
-  "status --saga <name> --tokens",
-  "status [--saga <name>] --brief",
+  "status [--saga <name>] --json",
   "status [--saga <name>] --costs",
   "status --scores",
-  "status --preview [--marks | --inputs] <saga>",
-  "end [--run <id>] --reason <text> <name>",
-  "restore [--run <id>] <name>",
+  "end --reason <text> <name>",
+  "restore <name>",
   "issues",
   "remind [--session <id>]",
-  "window [<project>...]",
+  "window",
 ];
 
 fn usage() -> String {
@@ -155,12 +148,12 @@ fn main() {
     return;
   }
 
-  let is_window = matches!(words.as_slice(), ["window" | "watch", ..]);
-  let is_lint = matches!(words.as_slice(), ["lint", ..] | ["status", "--preview", ..]);
+  let is_window = matches!(words.as_slice(), ["window" | "watch"]);
+  let is_lint = matches!(words.as_slice(), ["lint", ..]);
   let is_read = is_window || (matches!(words.as_slice(), ["status", ..]) && words.iter().any(|word| word.starts_with("--") && !matches!(*word, "--saga" | "--session")));
   let outcome = match words.as_slice() {
-    ["window", ..] => window::window(args[1..].to_vec()),
-    ["watch", ..] => watch::watch(&args[1..]),
+    ["window"] => window::window(),
+    ["watch"] => watch::watch(),
     ["after-run", name, step, key, command, line] => gates::after::run(name, step, key, command, line),
     ["review-timer", output, deadline, group, start] => gates::review::timer(output, deadline, group, start),
     ["init"] if std::env::var_os("SAGA_CHECK").is_some() => Err(anyhow::Error::msg(IN_CHECK)),
@@ -168,9 +161,6 @@ fn main() {
     ["init", ..] => Err(anyhow::Error::msg(usage())),
     ["lint", saga] => lint::lint(saga),
     ["lint", ..] => Err(anyhow::Error::msg(usage())),
-    ["status", "--preview", view @ ("--marks" | "--inputs"), saga] if !saga.starts_with('-') => status::preview(Some(view), saga),
-    ["status", "--preview", saga] if !saga.starts_with('-') => status::preview(None, saga),
-    ["status", "--preview", ..] => Err(anyhow::Error::msg(usage())),
     _ => run(words),
   };
 
@@ -202,7 +192,7 @@ fn is_flag(word: &str) -> bool {
 }
 
 fn run(words: Vec<&str>) -> Outcome {
-  let takes_saga = matches!(words.as_slice(), ["status" | "go" | "stop" | "resume", ..]);
+  let takes_saga = matches!(words.as_slice(), ["status" | "go" | "pause" | "resume", ..]);
   let flag = words.iter().position(|word| *word == "--saga").filter(|at| takes_saga && at + 1 < words.len());
   let (chosen, words) = match flag {
     Some(at) => (Some(String::from(words[at + 1])), [&words[..at], &words[at + 2..]].concat()),
@@ -227,17 +217,13 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["start", "--force", "--session", session, saga] if bare => start::start(saga, true, Some(state::owners::checked(session)?)),
     ["start", "--session", session, saga] if bare => start::start(saga, false, Some(state::owners::checked(session)?)),
     ["go"] => go::go(chosen),
-    ["go", "--carry-on"] => chosen.map_or_else(|| Err(anyhow::Error::msg(usage())), |name| go::carry_on(&name)),
-    ["go", "--run", run] => chosen.map_or_else(|| Err(anyhow::Error::msg(usage())), |name| go::again(&name, run)),
     ["go", "--session", session] => match chosen {
       Some(name) => go::take(&name, state::owners::checked(session)?),
       None => go::go_session(state::owners::checked(session)?),
     },
-    ["stop"] => stop::stop(chosen, false),
-    ["stop", "--hold"] => stop::stop(chosen, true),
-    ["stop", "--after", chapter] => stop::after(chosen, chapter, false),
-    ["stop", "--hold", "--after", chapter] => stop::after(chosen, chapter, true),
-    ["resume"] => stop::resume(chosen),
+    ["pause"] => pause::pause(chosen),
+    ["pause", "--after", chapter] => pause::after(chosen, chapter),
+    ["resume"] => pause::resume(chosen),
     ["accept"] if bare => accept::accept(None),
     ["accept", "--id", id] if bare => accept::accept(Some(id)),
     ["reject"] if bare => accept::reject(None, ""),
@@ -248,20 +234,10 @@ fn route(words: &[&str], chosen: Option<String>) -> Outcome {
     ["reject", reason] if bare && !is_flag(reason) => accept::reject(None, reason),
     ["status"] => status::status(chosen, status::View::Blocks),
     ["status", "--session", session] if bare => status::session(state::owners::checked(session)?),
-    ["status", "--list"] if bare => status::list(),
-    ["status", "--worked"] if bare => worked::worked(),
+    ["status", "--json"] => report::print(chosen),
     ["status", "--steps"] => status::status(chosen, status::View::Steps),
-    ["status", "--marks"] => status::status(chosen, status::View::Marks),
     ["status", "--costs"] => chosen.map_or_else(costs::everything, |name| costs::saga(&name)),
     ["status", "--scores"] if bare => scores::scores(),
-    ["status", "--tokens"] if !bare => status::status(chosen, status::View::Tokens),
-    ["status", "--brief"] => status::brief(chosen),
-    ["status", "--events-after", cursor] => status::events(chosen, cursor),
-    ["status", "--inputs"] => status::inputs(chosen),
-    ["status", "--features"] if bare => features::list(),
-    ["status", "--agent-output"] => status::agent_output(chosen, None),
-    ["status", "--agent-output", "--step", step] => status::agent_output(chosen, Some(step)),
-    ["status", "--screens", step] => status::screens(chosen, step),
     ["issues"] if bare => issues::issues(),
     ["remind"] if bare => remind::remind(),
     ["remind", "--session", session] if bare => remind::paused(state::owners::checked(session)?),

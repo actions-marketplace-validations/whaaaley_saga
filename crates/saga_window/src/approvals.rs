@@ -131,17 +131,12 @@ pub(crate) fn toggled(open: Option<&Opened>, pressed: &Opened) -> Option<Opened>
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::parse::Run;
-  use crate::{fixtures, parse};
+  use crate::{fixtures, shorthand};
 
   const NOW: u64 = 1_766_500_000_000;
 
-  fn exited(printed: String) -> Run {
-    fixtures::exited(1, &printed)
-  }
-
   fn view(name: &str, status: &str, current: &str) -> View {
-    parse::view(exited(format!("{name}\n{status}")), exited(format!("{name}: {current}")), fixtures::unmarked())
+    shorthand::view(&format!("{name}\n{status}"), &format!("{name}: {current}"), "")
   }
 
   fn asking(name: &str, step: usize, title: &str, id: &str) -> View {

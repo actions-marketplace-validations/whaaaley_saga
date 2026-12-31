@@ -2,7 +2,7 @@
 
 `saga-window` shows your sagas as your agents work them, and it is where you answer a question a saga asks you.
 
-Open it from a project's folder:
+Open it from any folder:
 
 ```sh
 saga window
@@ -15,15 +15,7 @@ The [Reference](#reference) after it holds the exact rules, for someone changing
 
 ### Open it
 
-| Command | Shows |
-| --- | --- |
-| `saga window` | the sagas of the project in the current folder |
-| `saga window <project>...` | the sagas of each project named |
-| `saga window -C <project>` | the same, written the way `git -C` takes a folder |
-| `saga window --all` | every saga you have started on this machine |
-| `saga window -a <project>...` | each project named, added to the window you used last |
-
-Opening the same projects again brings no second window: the one already open takes the request.
+`saga window` opens the one window, with every saga you have started on this machine. Run again, it opens no second one: the window already open stays the only one.
 
 On Wayland, the window opens once the desktop has said which keyboard layout is in use. When it has not yet, which is rare, the window opens at your next key press.
 
@@ -96,72 +88,48 @@ The rest of this page states what the window does exactly, one rule to a line.
 A name in capitals, such as `WATCH_SETTLE`, is a constant in the file the rule names.
 A picture named `.saga/design/<name>.png` is the design that part was built to.
 
-### Which projects a window shows
+### Which sagas it shows
 
-- `saga window [<project>...]`, or `saga-window` directly, shows the sagas running in each project. Each path is resolved from the current directory, and none means the current directory.
-- A window shows the projects it was opened on, those [added to it](#adding-to-the-window-used-last) and no others, however many other projects run sagas.
-- `-C <dir>` is the same as giving `<dir>` bare, and may repeat. A `-C` without its folder exits 2 with the usage.
-- `--all` opens the one window for every project the registry lists, beside any given.
-- It leaves out a listed project in a temporary folder, so that a test or a demo gets no tab: one under the system's own, `$TMPDIR` or `/tmp`, or in any folder named `tmp`. Naming such a project still shows it. A registry that is itself in a temporary folder shows all it lists.
-- `saga window` runs the `saga-window` beside the `saga` executable, or else the one on the PATH, and exits as it does. When neither runs it exits 2 and prints one line on standard error: `saga: saga-window not found; install it with cargo install --path crates/saga_window`.
-- With no window to join and neither `WAYLAND_DISPLAY` nor `DISPLAY` set, as over SSH, `saga-window` prints `no display to open a window on: WAYLAND_DISPLAY and DISPLAY are not set` and exits 2. It never listens on a socket unseen.
-- The window checks its arguments before it opens, so a project that is not a directory prints a usage message and exits 2 with no display needed.
+- The window shows every started saga of each project the [registry](#the-registry) lists.
+- It leaves out a listed project in a temporary folder, so that a test or a demo gets no tab: one under the system's own, `$TMPDIR` or `/tmp`, or in any folder named `tmp`. A registry that is itself in a temporary folder shows all it lists.
+- `saga window` takes no word, and any word exits 2 with the usage. It runs the `saga-window` beside the `saga` executable, or else the one on the PATH, and exits as it does. When neither runs it exits 2 and prints one line on standard error: `saga: saga-window not found; install it with cargo install --path crates/saga_window`.
+- With no window open and neither `WAYLAND_DISPLAY` nor `DISPLAY` set, as over SSH, `saga-window` prints `no display to open a window on: WAYLAND_DISPLAY and DISPLAY are not set` and exits 2. It never listens on a socket unseen.
 
-### One window for the same projects
+### The one window
 
-- After checking every project, `saga-window` resolves each to an absolute path and sends them to the window already listening on its socket, then exits 0 without opening another. They go all at once, each ended by a NUL byte, which no path can hold.
-- The sockets are in the folder `$XDG_RUNTIME_DIR` names.
+- `saga-window` asks the socket `saga-window.sock` whether a window is open, and exits 0 when one answers. Otherwise it opens the window, which then listens on that socket and answers each caller with one byte.
+- The socket is in the folder `$XDG_RUNTIME_DIR` names.
   A Mac sets no such variable, so there `$TMPDIR` names the folder when it is unset: macOS gives each user one that nobody else can read.
-- The `--all` window listens on `saga-window.sock` in that folder.
-  Any other listens on `saga-window-<hash>.sock`.
-- `<hash>` is sixteen hex digits of FNV-1a over the sorted absolute project paths, each ended by a NUL byte. The same projects in any order reach the same window, while another repository's window opens beside it.
-- The window answers each request with one byte once its projects joined the list, and `saga-window` exits 0 only on that answer.
-- A request closed unanswered or refused, as by a window restarting onto a new build, is sent again until `RESEND_FOR`, in `crates/saga_format/src/sockets.rs`, passes. No project sent during a restart is lost.
-- The running window adds each sent project it does not already watch, with a tab for each started saga in it, and skips one it watches. Running `saga window` from several agents fills one window.
-- `saga-window` opens a window only when none answers, and that window then listens on the socket.
+- A window that hangs up without an answer, as one restarting onto a new build, is asked again until `RESEND_FOR`, in `crates/saga_format/src/sockets.rs`, passes.
 - A socket left by a crashed window refuses the connection, so the new window removes it and listens in its place. It holds the lock file `saga-window.lock` beside the socket meanwhile, so two windows starting together never both listen.
 - Any other file at the socket's path is left alone, and `saga-window` prints why and exits 2.
-- Sharing holds within one such folder, so each user's session has its own window.
-  With no folder named, by `$XDG_RUNTIME_DIR` or on a Mac by `$TMPDIR` either, every run opens its own window and listens on nothing, since no other folder holds the socket safely.
+- With no folder named, by `$XDG_RUNTIME_DIR` or on a Mac by `$TMPDIR` either, every run opens its own window and listens on nothing, since no other folder holds the socket safely.
+- The open window is not brought to the front: a program on Wayland can't raise another program's window.
+- A window opened [for a screenshot](commands.md#a-window-for-a-screenshot) shows the projects named alone. It neither looks for the open window nor listens.
 
-### Adding to the window used last
-
-- `saga window -a [<project>...]` sends its projects to the window that had the keyboard focus last, whichever projects that window was opened on. No project named means the current directory. It exits 0 once the window has added them. Sent quickly one after the other, each opens its tab, and the last one sent is shown.
-- The window shows the tab of the first project sent that has one, opening the tab again when you had closed it. When none has a started saga, the view stays as it is, and a tab comes once a saga starts there.
-- The window is not brought to the front: a program on Wayland can't raise another program's window.
-- A project the window already watches is not added twice.
-- An added project stays until the window closes, also when the window restarts onto a new build. It then listens on the socket it had before, passed to the new build as `--socket <path>`, so `saga window` in the project it was opened on still finds it.
-- Every window dates the lock file beside its socket when it starts to listen and each time it gets the focus.
-  `-a` tries the sockets in that folder from the newest date to the oldest, and one a closed window left refuses at once.
-- With no window to answer, `-a` opens one on its projects, as `saga window` does without it.
-- `-C <dir>` names a project beside `-a` as it does without it.
-- `-a` beside `--all`, `--tab`, `--show` or `--preview` exits 2 with the usage.
-- To the [window on Windows](windows.md), `saga window -a` sends its projects as `saga window` does, and the view there stays as it is.
-
-### The registry behind `--all`
+### The registry
 
 - The registry is `$XDG_STATE_HOME/saga/projects`, or `$HOME/.local/state/saga/projects` when that variable is unset. It lists absolute project folders, each ended by a NUL byte.
-- Every `saga` command that finds a started saga in its project adds the project when it is not listed, whatever the command's own outcome: `start` once it has written the state, and every other command once it has read one. Sagas started before the registry existed join on the next command run there.
+- Every `saga` command that finds a started saga in its project adds the project when it is not listed, whatever the command's own outcome: `start` once it has written the state, and every other command once it has read one.
 - Adding a project takes the lock `projects.lock` beside the registry and drops listed projects whose `.saga/state` folder is gone. It replaces the file whole, through a temporary file renamed over it, so the window never reads a half-written list.
 - A failure to update the registry adds one line to stderr starting `warning: `, after anything the command prints there itself. The command's own output and exit code stay the same. With neither `$XDG_STATE_HOME` nor `$HOME` set there is no registry, and nothing is added.
-- The `--all` window reads the registry whenever its folder changes, and shows its projects beside those it was given or sent. A saga started in another project appears as soon as it is registered.
+- The window reads the registry whenever its folder changes, so a saga started in another project appears as soon as it is registered. No window ever writes it.
 - It watches each listed project, and reads those whose `.saga/state` folder holds a started saga. It keeps the `.saga/` watches of the rest, so a saga started again there shows on that write.
 - A listed project with no started saga left shows no tab, as after its last saga ends or its checkout is deleted. Its requests still show in the requests strip.
-- A window without `--all` reads no registry, and no window ever writes it.
 
 ### When it reads a project
 
 - It reads a project when the project joins and whenever a file it watches for that project changes; with nothing changing it runs no command at all, apart from the two below.
-- While a saga stands at `agent` or `held`, the window runs `saga status --worked` in its project as the saga gets there and once each `WORKED_STEP`, in `crates/saga_window/src/glance.rs`, since an agent's edits change no file the window watches.
+- While a saga stands at `agent`, the window also reads its project once each `WORKED_STEP`, in `crates/saga_window/src/glance.rs`, since an agent's edits change no file the window watches.
 - While a saga stands at `running` or `agent`, it runs [`saga remind`](commands.md#saga-remind) in its project once each `WORKED_STEP` too. It draws nothing of it.
-- A read runs `saga status --list` in the project, then `saga status --steps --saga <name>` and `saga status --saga <name>` for each saga listed. It runs off the window's own thread, and the window draws what they print.
+- A read runs `saga status --json` once in the project. It runs off the window's own thread, and the window draws what it prints.
 - Several projects are each read on a thread of their own at once. Each project's tabs are drawn as soon as its own read ends, so a slow project never holds back another's.
 
 It watches through one inotify descriptor, or on a Mac through one FSEvents stream for each folder, all of them read by one thread:
 
 - for each project, `.saga/`, `.saga/state/`, `.saga/history/` and `.saga/agents/`;
 - for each project, its unlock folder, where saga and other tools put their requests to the user, as [Requests](sagas.md#requests) states;
-- for each saga listed, every path `saga status --saga <name> --inputs` prints, each through a watch on its folder that notes only that file's name;
+- for each saga listed, every path its `inputs` name, each through a watch on its folder that notes only that file's name;
 - for the window, the registry's folder, and the folder holding the window's own executable.
 
 How a change becomes a read:
@@ -172,60 +140,21 @@ How a change becomes a read:
 - A watched folder that does not exist yet is watched through its nearest existing parent. One deleted, renamed or replaced falls back to that parent until it appears again.
 - Each new watch is followed by one read of its project, so a change made while the watch was missing is never lost.
 - A folder whose watch cannot be placed, as when the user's inotify watches run out, adds one line to stderr starting `warning: ` that names it. Every project reading that folder is then read every `UNWATCHED_REREAD`, in the same file, with the watch retried each time.
-- The window reruns `--inputs` for a saga each time it reads that saga. A list it exits 0 after replaces the saga's input watches. A list it exits 2 after adds watches and keeps the earlier ones.
+- Each read of a project gives every saga's `inputs` anew. They replace the saga's input watches, but for a saga that can't be read, which adds watches and keeps the earlier ones.
 - So a file a saga newly includes is watched from the read that first sees the include, and a missing include is read once it is created.
 
 ### What it reads from saga
 
-The window draws only what the CLI reports. It reads no saga's state or file itself, beyond each started saga's declared version, its history log and [who owns it](#loops).
-It parses only these lines:
-
-- `saga status --list`: one line per saga, its name, a space, `running`, `agent`, `user`, `paused`, `held` or `complete`, a space, and `run <id>`.
-- `saga status --worked`: a line for each saga at `agent` or `held`, as [`--worked`](commands.md#--worked) states.
-- `saga status --saga <name>`: the saga's short block, as [`saga status`](commands.md#saga-status) states, its first line, then its `running: `, `stop: `, `id: `, indented detail, `rejected: `, `prompt: `, `check: `, `finding: ` and `next: ` lines, or the single line `<Name>: complete`.
-  It passes over the block's `skipped: ` line, since it draws the skipped findings from `--steps`.
-  A line indented two spaces right after `prompt: ` is a further line of the prompt.
-- `saga status --steps --saga <name>`: a first line holding the saga's name, then the lines below, then `complete` once the saga is complete.
-  - Each step is two spaces, its label `passed`, `active`, `locked` or `skipped` padded to seven characters, a space, `<n>. ` and its title, ending ` (round <k>)` or ` (<k> rounds)`.
-  - The fix, `stop` and `asks` lines come under the active step, and `    reason   <reason>` under a skipped one.
-  - Each labeled chapter's steps are preceded by an unindented `chapter <k> / <kind> <color>: <label>` line.
+The window draws only what the CLI reports. One `saga status --json` in a project tells it all, as [`--json`](commands.md#--json) states.
+It reads three more things itself: each started saga's declared version, its history log and the agent logs, by the paths the JSON names, and [who owns it](#loops).
 
 The window reads no other tool's decided records, state folders or names.
 It knows another tool only by the requests it files and the `accept` and `reject` commands each press runs, so a tool the user adds needs no change to the window.
 
-### Commands that exist for the window
-
-These flags of `saga status` print what the window draws from.
-
-`saga status --saga <name> --inputs` prints each absolute path the saga reads, one per line:
-
-- The order is the saga file, each included chapter file in splice order, the global config, then the project's `.saga/config.toml`.
-- It exits 0 once every file spliced. A missing or invalid include is still listed, and then it exits 2 with the splice error, so a watcher can watch the file that is not there yet.
-
-`saga status --saga <name> --agent-output` prints the saga's agent log as it stands:
-
-- First comes the latest run's head line, `<agent> step <n>: <title>`, `<agent>` being `builder`, `reviewer` or `check`.
-- Then comes `running <started>` while that run goes on, or `ended <started> <ended> <outcome>` once it is over, each time in epoch milliseconds. The outcome is as the run's record holds it.
-- The outcome is left off when saga recorded none. That is a run whose saga command died, which ended at its log's last write.
-- Then comes every line the agent printed. It exits 0.
-- With no builder, reviewer or check run of the current run yet, it prints nothing and exits 0. With no saga of that name started it exits 2 as `status` does.
-
-`saga status --saga <name> --agent-output --step <n>` prints step `<n>`'s kept runs in the same format and exits 0:
-
-- It prints nothing for a step with no kept run, as one that ran before saga kept each step's runs.
-- An `<n>` that names no step of the saga exits 2 with `no step <n> in <saga>`.
-- Saga keeps each step's runs apart in `.saga/agents/<saga>/<entry>-<place>.log`, the step's entry id and its place in that entry. A further run of the step is appended, as the saga's log appends one.
-- A step's runs therefore outlive the next step's run and a restart, and follow the step when steps are added or moved. `end` removes them with the saga's state.
-
-`saga status --saga <name> --events-after <run>:<seq>` prints each event of run `<run>` numbered above `<seq>`:
-
-- It prints one per line as `<seq> <epoch milliseconds> <event>`, in order, and exits as `saga status` does. `<run>:0` prints the whole run's events.
-- A `<run>` that is not the saga's current run prints no event and exits 2 with `<name> was restarted since run <run>; it acts on no other run`.
-
 ### The history log
 
 Each command records the events it causes in `.saga/history/<name>.log`, one line per event, `<run> <seq> <epoch milliseconds> <event>`.
-`<run>` is the run id `saga status --list` prints, `<seq>` counts the run's events from 1, and any newline in the event is written as a space.
+`<run>` is the run's number, `run` in `saga status --json`, `<seq>` counts the run's events from 1, and any newline in the event is written as a space.
 
 | Event | Written by |
 | --- | --- |
@@ -241,12 +170,11 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 | `Chapter <k> passed: <label>` | the command that leaves every step of labeled chapter `<k>` passed or skipped, at least one of them passed |
 | `Chapter <k> skipped: <label>` | the command that leaves every step of it skipped |
 | `Findings answered on step <n>` | the `saga go` that closes the open findings of step `<n>`'s live round |
-| `Paused at step <n>` | `saga stop`, once the pause takes hold |
-| `Stopped by the user at step <n>` | `saga stop --hold`, once the stop takes hold |
-| `Pause point after chapter <k>, step <n>: <label>` | `saga stop --after`, for a new [pause point](commands.md#a-pause-point-saga-stop---after-chapter) and a moved one alike, and the command that takes an edit which changes one of the numbers, the label or the chapter. `<n>` is the chapter's last step |
-| `Pause point taken away` | `saga stop --after none`, when there was one |
-| `Pause point reached after chapter <k>, step <n>: <label>` | the command that takes the saga past the end of that chapter. `Paused at step` or `Stopped by the user at step` follows it, or `Saga complete` |
-| `Resumed at step <n>` | the `saga go` that lifts the pause, or a `saga resume` |
+| `Paused at step <n>` | `saga pause`, once the pause takes hold |
+| `Pause point after chapter <k>, step <n>: <label>` | `saga pause --after`, for a new [pause point](commands.md#a-pause-point-saga-pause---after-chapter) and a moved one alike, and the command that takes an edit which changes one of the numbers, the label or the chapter. `<n>` is the chapter's last step |
+| `Pause point taken away` | `saga pause --after none`, when there was one |
+| `Pause point reached after chapter <k>, step <n>: <label>` | the command that takes the saga past the end of that chapter. `Paused at step` follows it, or `Saga complete` |
+| `Resumed at step <n>` | `saga resume` |
 | `Went on to step <m> while step <n> waits for the user` | a run [going on past a question](sagas.md#going-on-past-a-question) |
 | `Went on to step <m> while step <n> waits its turn` | an edit [putting off a chapter](sagas.md#putting-off-a-chapter) |
 | `Answered by the user: accepted step <n>` or `rejected step <n>: <reason>` | an answer to such a question, kept until the entry that went on has ended |
@@ -264,9 +192,9 @@ Each command records the events it causes in `.saga/history/<name>.log`, one lin
 
 ### The first read
 
-- The window's first read since it opened counts reads, not projects. Each project's `saga status --list` is one read, and so is the first `saga status --steps` of each saga it lists, started as that list lands, so the total grows as lists land.
+- The window's first read since it opened counts projects, each done once its own `saga status --json` is.
 - A read that fails, exits 2 or times out counts as done, so no refusal leaves the count short. Its refusal shows as at any other time.
-- While any of these reads still runs and there is nothing to draw, on the log no line and on a tab no tab, the window's body shows a centered bar. It is 240 pixels wide and 4 high on the palette's `LINE` track, filled in `BLUE` to the share of reads done, with `reading <k> of <n>` in the muted color under it. `<k>` is the reads done and `<n>` those started so far. `.saga/design/loading-progress.png` draws it on its left.
+- While any of these reads still runs and there is nothing to draw, on the log no line and on a tab no tab, the window's body shows a centered bar. It is 240 pixels wide and 4 high on the palette's `LINE` track, filled in `BLUE` to the share of reads done, with `reading <k> of <n>` in the muted color under it. `<k>` is the projects read and `<n>` those there are. `.saga/design/loading-progress.png` draws it on its left.
 - The first line replaces the bar on the log. On a tab, the first tab of any kind does, as soon as its project's reads land: a usable saga, or a problem tab showing a refusal or a missing saga.
 - Once every read is done and the log still has no line, it says why, as [When something is missing](#when-something-is-missing) states, or `nothing has happened yet` when nothing went wrong.
 - Once a tab is drawn, nothing says that other projects are still being read: each tab simply appears. A later read of a changed project shows nothing either.
@@ -285,7 +213,7 @@ Getting there and back:
 - While the log shows, no tab is lit and none counts as shown. The header, step list, band, status bar with its two sidebar buttons, and both sidebars are hidden.
 - The keys that act on the shown tab do nothing on the log. Those that scroll the list scroll the log.
 - The requests strip stays at the log's foot, since it holds requests from every project.
-- A window opened with `--tab` or `--preview` opens on that tab. One that restarts onto a new build opens on the log.
+- A window opened with `--tab` opens on that tab. One that restarts onto a new build opens on the log.
 
 What gets a line:
 
@@ -346,17 +274,16 @@ The saga's tab under its name and the status bar at the left both say the same w
 | Words | The tab's icon | When |
 | --- | --- | --- |
 | `Checking step <n>`, `Reviewing step <n>` or `Building step <n>` | a spinner | Saga runs that gate. With no `running:` line, or `running: when`, it reads `On step <n>` |
-| `Working on step <n>, 2m ago` | a robot in blue, still | the step is the agent's and its `<until>` in `saga status --worked` is still ahead. The time is since its `<at>`, and reads `just now` under a minute |
-| `Quiet for 3h` | a robot, muted | that `<until>` has passed. The time is since its `<at>` |
+| `Working on step <n>, 2m ago` | a robot in blue, still | the step is the agent's and the `until` of [its `worked`](commands.md#who-works-on-a-saga) is still ahead. The time is since its `at`, and reads `just now` under a minute |
+| `Quiet for 3h` | a robot, muted | that `until` has passed. The time is since its `at` |
 | `On step <n>` | a robot, muted | the step is the agent's and no time for it has been read |
 | `Next at 09:00` | a green dot | the saga waits for a [`not_before`](sagas.md#not_before). On another day it reads `Next at Dec 28, 09:00` |
 | `Waits for you` | a clock in amber | the saga waits on you, whatever it asks |
-| `Paused` | two upright bars, muted | `saga stop` paused it |
-| `Stopped by you, 5m ago` | two upright bars, muted | you stopped it. Nothing about it is amber or red, since it neither asks nor is stuck |
+| `Paused, 5m ago` | two upright bars, muted | you paused it. Nothing about it is amber or red, since it neither asks nor is stuck |
 
 - The words are muted at both places and in every state. The icon and the tab's fill carry the color.
 - While a saga goes on past a question, its tab reads `Waits for you` and pulses, and its question can be answered as at any other time. The step stays amber in the list, and the active step is the one the agent works on. The band's last row, `meanwhile`, names the question. Once you have answered, it reads `step <n> was accepted, taken up once this chapter ends`, or `was rejected`, and the tab tells of the agent again.
-- A complete saga, a preview and one the window can't read have no such words. A tab with a bell keeps its bell.
+- A complete saga and one the window can't read have no such words. A tab with a bell keeps its bell.
 - The words are looked at once a second. The tab bar is drawn again for them only when a tab's own words changed, so most seconds draw no tab.
 - A step whose check is not met yet has not failed: the window calls it `not met yet`, muted, and the status bar's `Check failed on step <n>` reads `Check not met yet on step <n>`. Red is for a rejected review, one that escalated and a check that timed out.
 
@@ -431,7 +358,7 @@ The window gets no narrower than 320 pixels there.
 - On Linux and Windows the window has the logo as its icon, in the app launcher, the taskbar and the window switcher. On a Mac nothing changes.
 - The icon has two forms. Below 32 pixels it is the bare logo in a deeper green, `#14934E`, with a thicker line. From 32 pixels up it is the logo on a dark square with a rim. The square is the window's own dark, `#0C0F11`, and the rim its dimmest line, `#22272B`.
 - Each size is a picture of its own: 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 pixels. The desktop picks the nearest, so on a display that scales up it can take the square where you would expect the bare logo.
-- On Linux the window calls itself `saga-window`, the name of its launcher entry `saga-window.desktop`, which is how the desktop finds the icon. The entry starts the `saga-window` in `~/.local/bin`, where README.md installs it, and opens every saga you have started, as `saga window --all` does. X11 also gets the 256-pixel picture from the window itself.
+- On Linux the window calls itself `saga-window`, the name of its launcher entry `saga-window.desktop`, which is how the desktop finds the icon. The entry starts the `saga-window` in `~/.local/bin`, where README.md installs it, and opens every saga you have started, as `saga window` does. X11 also gets the 256-pixel picture from the window itself.
 - On Windows the pictures are inside `saga-window.exe`.
 - A test draws every picture again from `assets/saga-logo.svg` and the window's colors, and fails when one differs. `SAGA_DRAW_ICONS=1 cargo test -p saga_window --bin saga-window app_icon` writes them anew.
 
@@ -481,7 +408,7 @@ A click on a loop, on its line in the log or on its row in the switcher shows it
 - How long a run worked is the time its commands, builders and reviewers ran, added up. Hours in which it stood still, as after a used-up limit, count for nothing. A run whose history doesn't hold those times shows the time from its beginning to its end.
 - Rounds one after another whose steps were all skipped stand in one line with the arrow for skipped, `2 rounds skipped, not due`, and a wait between them is left out. A click opens their steps.
 - A click on a step shows what ran there in the run log, as on a saga's tab.
-- The button of a failed loop and of one that isn't running is `Run again`. It runs [`saga go --saga <name> --run <id>`](commands.md#from-run-again-saga-go---saga-name---run-id) in the background, which runs the failed check anew and then goes on with the rounds. Where saga refuses, a toast says why. Any other loop has [the button a saga has](#header-and-progress-bar), and one that waits for you has Accept and Reject there.
+- The button of a failed loop and of one that isn't running is `Run again`. It runs [`saga go --saga <name>`](commands.md#from-a-press-in-the-window) in the background, which runs the failed check anew and then goes on with the rounds. Where saga refuses, a toast says why. Any other loop has [the button a saga has](#header-and-progress-bar), and one that waits for you has Accept and Reject there.
 - The sidebars, the status bar, `RAW` and the dialogs are as on a saga's tab. The keys that select a step do nothing, and those that scroll the list scroll the page.
 - `Log` and back shows the same loop again. Ctrl+H and Ctrl+L go to the left and right of the tab shown last, and Ctrl+W closes nothing.
 - A loop can't be closed. A closed tab whose saga becomes a loop shows in the bar again.
@@ -495,37 +422,36 @@ The header shows the saga's name, `<passed> OF <total> PASSED`, a bar, and the s
 | `IN PROGRESS` | `running` or `agent` |
 | `WAITING ON YOU`, in amber | `user` |
 | `PAUSED`, in the muted color | `paused` |
-| `STOPPED BY YOU`, in the muted color | `held` |
 | `COMPLETE`, in green | `complete` |
 
 The name takes the width it needs. In a narrow window the state and its buttons stand under each other beside it, and under the name where even the widest of them has no room there.
 
-Beside the state stands a button which stops the saga or lets it go on:
+Beside the state stands a button which pauses the saga or lets it go on:
 
 | Button | When | A press |
 | --- | --- | --- |
-| `Stop` | the saga goes and no gate runs | stops it at once |
-| `Stop after this check`, `review` or `build` | Saga runs that gate | lets the gate finish, then stops |
-| `Stopping after this check`, `review` or `build` | you pressed that | takes the stop back |
-| `Resume` | you stopped it, or `saga stop` paused it | lets it go on, and wakes its agent |
+| `Pause` | the saga goes and no gate runs | pauses it at once |
+| `Pause after this check`, `review` or `build` | Saga runs that gate | lets the gate finish, then pauses |
+| `Pausing after this check`, `review` or `build` | you pressed that | takes the pause back |
+| `Resume` | you paused it | lets it go on, and wakes its agent |
 
-- A saga that waits for you, a complete one and a preview have no such button.
-- A press runs [`saga stop --hold`](commands.md#the-users-own-stop-saga-stop---hold) or [`saga resume`](commands.md#saga-resume). After a Resume the window carries on as after an Accept.
-- An agent's `saga go` never lifts your stop. An agent in the middle of a step finishes its turn first, since nothing reaches it before.
+- A saga that waits for you, and a complete one, have no such button.
+- A press runs [`saga pause`](commands.md#saga-pause) or [`saga resume`](commands.md#saga-resume). After a Resume the saga goes on as after an Accept.
+- An agent's `saga go` never lifts your pause. An agent in the middle of a step finishes its turn first, since nothing reaches it before.
 - When no agent waits to be woken, a toast says so: `No agent is waiting to go on. Tell yours to run saga go.`
 - A press that fails is told as a failed Accept is.
 
-Beside that button stands a second one, for the [pause point](commands.md#a-pause-point-saga-stop---after-chapter), after which the saga pauses by itself:
+Beside that button stands a second one, for the [pause point](commands.md#a-pause-point-saga-pause---after-chapter), after which the saga pauses by itself:
 
 | Button | When | A press |
 | --- | --- | --- |
 | `Pause after this chapter` | no point is set | sets it after the running chapter |
-| `Pauses after chapter <k>`, with an X | a point is set, by you or by an agent | takes it away |
+| `Pauses after chapter <k>`, with an X | a point is set | takes it away |
 
 - The heading of every chapter that is not done has a small filled pause icon at its right end, always there, in line with the gate icons below it. Under the pointer it says `Pause after this one`, and a press sets the point there, or moves it there.
 - The chosen chapter's icon is blue, with `Pauses after this` beside it at all times. A press on it takes the point away.
-- A press runs `saga stop --hold --after <chapter>` or `--after none`. A second press does nothing until saga has answered the first, and one that fails is told as a failed Accept is.
-- A saga that waits for you or that is stopped has both too. A complete saga and a preview have neither, and a saga without labeled chapters or before its first one has no `Pause after this chapter`.
+- A press runs `saga pause --after <chapter>` or `--after none`. A second press does nothing until saga has answered the first, and one that fails is told as a failed Accept is.
+- A saga that waits for you or that is paused has both too. A complete saga has neither, and a saga without labeled chapters or before its first one has no `Pause after this chapter`.
 - A [loop's page](#loops) has the header's button only while a point is set, to show it and take it away.
 - In a window under 720 pixels wide the header's button reads `Pause after chapter`, and `After chapter <k>` with an X.
 
@@ -548,7 +474,7 @@ Each step's row shows its number, icon and title:
 - The active step's icon is the one [its saga's tab](#who-works-on-a-saga) has, in the list, on its running fix and in the bottom panel. So a spinner turns only while saga runs that step's gate.
 - The active step's row is drawn on a subtle background in the border color. It covers that padding and runs from the window's left edge to its right, tying the label, number, title and mark into one line.
 - No other row is highlighted, waiting, rejected and failed rows included. An active row's fixes and findings sit below the highlight.
-- Each row ends with a muted mark and its gate, read from `saga status --marks`, every mark lined up in one column wide enough for the longest. It tells you which kind of lock a step is behind and who holds its key.
+- Each row ends with a muted mark and its gate, every mark lined up in one column wide enough for the longest. It tells you which kind of lock a step is behind and who holds its key.
 
 | Mark | Gate | Steps |
 | --- | --- | --- |
@@ -688,7 +614,7 @@ An agent review gate waits both before its first review and again once a rejecti
 
 ### Run log
 
-The run log is the sidebar at the window's right. It shows the shown saga's agent log, read with `saga status --saga <name> --agent-output` each time the window reads that saga, so a change to `.saga/agents/<saga>.log` shows within `WATCH_SETTLE`.
+The run log is the sidebar at the window's right. It shows the shown saga's agent log, the file its [`log`](commands.md#--json) names, read each time the window reads that saga, so a change to `.saga/agents/<saga>.log` shows within `WATCH_SETTLE`.
 `.saga/design/sidebar-builder-streaming.png`, `sidebar-reviewer-streaming.png`, `sidebar-last-run-kept.png` and `sidebar-no-agent-yet.png` draw it.
 
 Where it sits:
@@ -702,7 +628,7 @@ Where it sits:
 What it shows:
 
 - Its top bar reads `RUN LOG` in small capitals, since it shows every check, builder and reviewer run. The bar is as tall as the issues' own, so the two line up under the tab bar.
-- Once an agent has run, the bar's right end shows a dot and a time taken from the output's second line. A blue dot and how long the run has gone, as `48s` or `2m 14s`, go with `running`. A green dot and `ended <n>m ago` go with `ended`.
+- Once an agent has run, the bar's right end shows a dot and a time. A run still going has a blue dot and how long it has gone, as `48s` or `2m 14s`, and one that ended a green dot and `ended <n>m ago`.
 - Under the top bar a row names the agent and the step, `Builder on step <n>` or `Reviewer on step <n>`, with the step's title under it. A long title folds as [a step's text](#a-long-step) does, so the output stays in view.
 - The agent's lines run from the sidebar's foot upward in JetBrains Mono, each wrapped to the sidebar's width but for a diff's rows, which never wrap.
 - A line starting `Read `, `Edit `, `Write ` or `Bash ` is in the text color. Every other line, the agent's prose and its commands' output, is muted.
@@ -718,7 +644,7 @@ What it shows:
 - A line that names a model is never drawn, whichever agent printed it.
 - What an agent's own program printed to standard error, its `stderr+` lines, stands on a band of its own behind an amber `!`, in the muted color and whole, so a warning never reads as the agent's words.
 - With no log it reads `No agent has run yet. When a builder or reviewer works a step, its output streams here.` This is centered under its top bar in balanced lines of near equal width, as CSS's `text-wrap: balance` sets them. A tab that shows a refusal reads the same, so switching tabs never moves the list.
-- An `--agent-output` read that exits 2 keeps the lines last read and shows the command's first line of stderr above them, as a failed read of the list keeps its last state.
+- A log that can't be read keeps the lines last read and shows why above them, as a failed read of the list keeps its last state.
 
 Earlier runs of the same chapter:
 
@@ -726,7 +652,7 @@ Earlier runs of the same chapter:
 - Each round's head row names its step after its kind, as `CHECK / step <n>` or `ROUND <k> / step <n>`, with no row above it, as `.saga/design/step-on-round-header.png` draws. Each run after the first is set apart by the gap a later round takes.
 - They are drawn as a selected step's runs are, but with every plain text in the muted color: the agent's prose, saga's lines, a check's printed lines, a round head's words, and a finding's place and text.
 - A command band's shell colors, a diff's colors, a bar's verdict color and a finding's red number and harm keep their own. Nothing is drawn with opacity, as `.saga/design/consistency.png` draws.
-- Each is read once with `saga status --saga <name> --agent-output --step <n>` and kept, since a passed step's runs never change. A step whose read exits 2 or prints nothing draws nothing.
+- Each is the file that step's `log` names, read once and kept, since a passed step's runs never change. A step whose file is missing or can't be read draws nothing.
 
 Going back to the newest line:
 
@@ -736,10 +662,10 @@ Going back to the newest line:
 
 ### Selecting an earlier step
 
-- A click on an earlier step row that ran a builder, reviewer or command check selects it. The run log then shows that step's kept runs, read with `saga status --saga <name> --agent-output --step <n>` each time the window reads that saga.
+- A click on an earlier step row that ran a builder, reviewer or command check selects it. The run log then shows that step's kept runs, the file its `log` names, read each time the window reads that saga.
 - They are drawn exactly as a run in progress is, with nothing added, as `.saga/design/past-runs.png` draws. The selected row takes a lighter fill running edge to edge as the active row's does, with no border.
 - A selected step with no kept run shows one muted line, centered where the empty sidebar's text sits: `No run kept for step <n>: it ran before saga kept each step's run.`
-- A `--step` read that exits 2 keeps the lines last read, with the command's first line of stderr above them.
+- A file that can't be read keeps the lines last read, with the reason above them.
 - A click on the active step's row, a second click on the selected row, or Ctrl+G clears the selection, and the log follows the run in progress again.
 - A selection is the window's alone and changes nothing in the saga. It is cleared when its step leaves the list.
 
@@ -882,11 +808,10 @@ Several requests of one kind, as `.saga/design/accept-all-strip.png` draws:
 
 ### Pictures
 
-- The row of a step waiting on the user lists the designs and screenshots `saga status --saga <name> --screens <n>` prints for it, read each time the window reads that saga. They are thumbnails under a muted `screens` label, each named by its file name, as `.saga/design/screens-under-step.png` draws.
+- The row of a step waiting on the user lists [its pictures](commands.md#the-pictures-of-a-sign-off), designs and screenshots. They are thumbnails under a muted `screens` label, each named by its file name, as `.saga/design/screens-under-step.png` draws.
 - A thumbnail is scaled down to the pixels it covers with every one of its own pixels counted, so small text stays smooth. A click opens it in the viewer.
-- A step with no such file lists none, and a read that exits 2 lists none.
-- A passed `user_review` step keeps the pictures its sign-off showed, listed by the same command, as a strip under its row after its rounds.
-- The window reads a passed step's listing once per run once its chapter has passed. It reads every other listing each time it reads that saga.
+- A step with no such file lists none.
+- A passed `user_review` step keeps the pictures its sign-off showed, as a strip under its row after its rounds.
 - Active steps and passed steps of any other gate show none.
 - Thumbnails are decoded once per file, kept at twice their width, and decoded again whenever the file changes. The viewer reads a picture whole when it opens.
 - The sign-off dialog of a step shows the same row under the title, above Reject and Accept, scrolling when it runs past the dialog's height. A click on one opens it in the viewer over the dialog.
@@ -919,7 +844,7 @@ Each runs `saga accept --id <id>` or `saga reject --id <id> <reason>` in the sag
 ### What a press does
 
 - Accept runs its command at the click, with no dialog, since the click is the sign-off. That holds wherever it sits: a stopped step's row or the requests strip.
-- Once an Accept has passed its step, the window runs `saga go --saga <name> --carry-on` in the background, so the saga goes on at once, whether or not an agent is there. It keeps no output of that run and shows how it goes as it shows any other.
+- Once an Accept has passed its step, the window runs [`saga go --saga <name>`](commands.md#from-a-press-in-the-window) in the background, so the saga goes on at once, whether or not an agent is there. It keeps no output of that run and shows how it goes as it shows any other.
 - Reject runs its command at one press too, `saga reject --id <id> --no-reason`, and sends no words of its own. What the agent reads then is [the text of prompts.toml](commands.md#saga-accept-and-saga-reject). From a step's row or a dialog the user tells the agent the rest in the chat, and in the pane a reason can [follow](#approvals).
 - The window runs each command directly, in the saga's project folder. The saga's name, its run id, the request's id and the reason are each passed as one argument, never through a shell.
 - A step the user rejected is the agent's again. It draws as any active step does, with the reason as its open finding.
@@ -1015,7 +940,7 @@ A `RAW` toggle at the status bar's right swaps the step list and band for the pl
 - The mode holds for every tab, and starts off each time the window opens. The tabs, header, requests strip, sidebar and status bar stay as they are.
 - Turning it on clears any selected step, so the run output, and the sidebar, show the live run.
 - Under a muted `SAGA STATUS` label it shows the shown saga's `saga status --saga <name>` output exactly as printed.
-- Under a muted `RUN OUTPUT` label it shows the same runs the sidebar shows, as `.saga/design/raw-run-history.png` draws. First come the kept runs of each earlier step of the same chapter that ran a builder, reviewer or check, oldest first, each as `saga status --saga <name> --agent-output --step <n>` printed it. Then come the lines `--agent-output` prints for the live run.
+- Under a muted `RUN OUTPUT` label it shows the same runs the sidebar shows, as `.saga/design/raw-run-history.png` draws. First come the kept runs of each earlier step of the same chapter that ran a builder, reviewer or check, oldest first, each under a line that names its agent and step. Then come those of the live run.
 - Every line's prefix is included and nothing is added between runs, since each run's own head line names its step. A step that ran no command adds nothing, and a new chapter starts the history over. With the sidebar off for the project `RUN OUTPUT` stays empty.
 - All of it is in JetBrains Mono, top to bottom with the newest line at the foot.
 - The view follows the newest line while it sits at most one pixel above its foot, one pixel itself included. An earlier step's runs read after the live one insert above it, and the view stays at the foot.
@@ -1027,7 +952,7 @@ A `RAW` toggle at the status bar's right swaps the step list and band for the pl
 - It is `SLIM_BAR` tall along the foot of the whole window, on the band's darker shade, as `.saga/design/tab-bar-2.png` draws.
 - The issues button is at its left end, and the run log button at its right end, after `RAW`. Each is a Phosphor sidebar icon. It is filled and lit while its sidebar shows, and outlined and muted in the same place while it does not.
 - In a window too narrow for a sidebar its button is muted too. A press on it, or its key, then opens the sidebar once the window is wide enough.
-- A project with its run log off, and a preview, show no run log button.
+- A project with its run log off shows no run log button.
 - It shows the last line of the shown saga's history, so it shows events from while the window was closed. After it comes `just now`, `<n>m ago`, `<n>h ago` or `<n>d ago` from its time. In a narrow window the line fades out where it is cut, and the time and the buttons stay whole. A time that has no room left is not shown. A saga with no history shows `No events yet`.
 - The last event stays while a project shows stderr or `Saga not found`.
 
@@ -1043,15 +968,15 @@ A `RAW` toggle at the status bar's right swaps the step list and band for the pl
 - The window saves its tab order and closed tabs whenever a tab is moved or closed, to `$XDG_CONFIG_HOME/saga/tabs.toml`, or `$HOME/.config/saga/tabs.toml` when that variable is unset. The file sits beside the global config and is its own, so `config.toml` holds only settings.
 - Each tab is named by its project's absolute path and saga name. The file is written through a temporary file renamed over it. A tab keeps its place until its saga is ended, so one that cannot be read for a while returns where it was.
 - It restores both when it opens: saved tabs in their saved order, then any new tab in poll order.
-- A closed tab is saved with its run's id from `saga status --list`, and stays closed until that shows another run or the saga is ended. A saga ended, or started again whether the window was open or closed, therefore shows its tab again. The window saves its settings again without that closure once it sees the run gone.
+- A closed tab is saved with its run's number, and stays closed until that shows another run or the saga is ended. A saga ended, or started again whether the window was open or closed, therefore shows its tab again. The window saves its settings again without that closure once it sees the run gone.
 - A tab of a registered project that stops being watched keeps its place in the saved order, and returns there when the project is watched again.
 - A `tabs.toml` that is unreadable, invalid or not valid TOML opens the window in its default tab order with saving off for that run, and is left as it is. With neither variable set nothing is saved.
 
-For each saga run, known by its project, saga name and run id, the window also remembers the last state a poll read whole and the number of the last event it heard, read with `saga status --events-after`:
+For each saga run, known by its project, saga name and run id, the window also remembers the last state a poll read whole and the number of the last event it heard, from the saga's history log:
 
-- A poll whose `saga status --list`, `saga status` or events read fails, exits 2 or prints a line that is not `<seq> <epoch milliseconds> <event>` leaves that memory as it was, so the next good poll hears what was missed. A run first seen in such a poll stays unseen rather than taking that read as its starting point.
+- A poll whose `saga status --json` fails, or whose history can't be read or holds a line of another form, leaves that memory as it was, so the next good poll hears what was missed. A run first seen in such a poll stays unseen rather than taking that read as its starting point.
 - A run first seen only sets the memory to its latest event and plays no sound. That is so when the window opens, a project is sent to it, or a saga is started again under a new run id.
-- A run gone from `saga status --list`, ended or restarted, is forgotten with any bell it had.
+- A run gone from `saga status --json`, ended or restarted, is forgotten with any bell it had.
 
 ### Sounds
 
@@ -1082,7 +1007,7 @@ The window plays four sounds, shown tab or not, each from the events a poll hear
 - A `subpixel_text` other than `true` or `false` keeps the platform's smoothing and adds one line to stderr: `warning: subpixel_text in <path> is not true or false; text keeps the platform's smoothing`.
 - A `shortcuts_on_start` other than `true` or `false` opens the window without the dialog and prints `warning: shortcuts_on_start in <path> is not true or false; the window opens without the shortcuts` on stderr.
 - So a typo never stops the window, while every saga command reading the config refuses it, as [Features](config.md#features) states.
-- `subpixel_text` is no feature flag, so `saga status --features` does not list it, since it is no per-project setting.
+- `subpixel_text` is no feature flag, so `saga status --json` does not hold it, since it is no per-project setting.
 
 ### Updating while it runs
 

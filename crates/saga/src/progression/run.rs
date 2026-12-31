@@ -20,8 +20,6 @@ pub(crate) trait Driver {
   fn wait(&mut self);
   fn act(&mut self, ready: Ready) -> anyhow::Result<Acted>;
   fn answer(&mut self) -> anyhow::Result<Option<Acted>>;
-  /// Lets a paused saga go on, and answers whether it did.
-  fn lift(&mut self) -> anyhow::Result<bool>;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -63,11 +61,6 @@ impl<'a, D: Driver> Run<'a, D> {
       Decision::Stop(stop) if first && stop.agent() && self.mode != Mode::Driving => {
         if let Some(acted) = self.driver.answer()? {
           self.queue(acted);
-        }
-      }
-      Decision::Stop(Stop::Paused) if first && self.mode == Mode::Named => {
-        if !self.driver.lift()? {
-          self.queued.push_back(Step::Stopped(Stop::Paused));
         }
       }
       Decision::Stop(stop) if first && stop.asks() && self.mode == Mode::Named => self.queued.push_back(Step::Refused(stop)),
@@ -138,10 +131,6 @@ mod tests {
       self.acts.push(String::from("answer"));
       Ok(None)
     }
-    fn lift(&mut self) -> anyhow::Result<bool> {
-      self.acts.push(String::from("lift"));
-      Ok(true)
-    }
   }
 
   fn run(driver: &mut Scripted, mode: Mode) -> Vec<Step> {
@@ -196,25 +185,22 @@ mod tests {
   }
 
   #[test]
-  fn a_session_driver_answers_nothing_and_lifts_nothing() {
-    for stop in [failed(), Decision::Stop(Stop::Paused)] {
-      let mut driver = Scripted::new(vec![stop]);
+  fn a_session_driver_answers_nothing() {
+    let mut driver = Scripted::new(vec![failed()]);
 
-      run(&mut driver, Mode::Driving);
+    run(&mut driver, Mode::Driving);
 
-      assert!(driver.acts.is_empty());
-    }
+    assert!(driver.acts.is_empty());
   }
 
   #[test]
-  fn only_a_named_run_lifts_a_pause_and_it_shows_the_stop_under_it() {
-    let mut named = Scripted::new(vec![Decision::Stop(Stop::Paused), failed()]);
-    let mut bare = Scripted::new(vec![Decision::Stop(Stop::Paused)]);
+  fn no_run_goes_on_past_a_pause() {
+    for mode in [Mode::Named, Mode::Alone, Mode::Driving] {
+      let mut driver = Scripted::new(vec![Decision::Stop(Stop::Paused)]);
 
-    assert_eq!(run(&mut named, Mode::Named), stopped());
-    assert_eq!(named.acts, ["lift"]);
-    assert_eq!(run(&mut bare, Mode::Alone), [Step::Stopped(Stop::Paused)]);
-    assert!(bare.acts.is_empty());
+      assert_eq!(run(&mut driver, mode), [Step::Stopped(Stop::Paused)]);
+      assert!(driver.acts.is_empty(), "{:?}", driver.acts);
+    }
   }
 
   #[test]

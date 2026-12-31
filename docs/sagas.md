@@ -456,7 +456,7 @@ needs = []
 - While a `user_review` step waits, the run goes on with the first unfinished entry before it, which only an edit can put there, or else with the first later entry that writes a `needs` of its own whose entries have all passed. One that writes none waits, so a saga without `needs` runs as it always did.
 - The question stays open for the user the whole time, and the agent still has one step at a time. Its block names the question in a `meanwhile:` line.
 - An `accept` or `reject` given meanwhile is kept, and taken up once the entry that went on has ended. A rejection taken up so is shown to the agent before the question is asked again. With no answer by then, the run goes on with the next free entry, or else stops at the question again.
-- Only one question is passed at a time. A second one, a failed check, a rejected review, `saga stop` and the user's own stop all stop the run as ever.
+- Only one question is passed at a time. A second one, a failed check, a rejected review, and a pause all stop the run as ever.
 - Files may change while the user looks at them, so commit the work before the step that asks. `saga lint` warns when an entry would go on past a question before the commit that follows it.
 - `SAGA_STATE` goes by the entries' order in the file and by their needs, whichever ran first.
 
@@ -523,7 +523,7 @@ Steps inside an entry have no ids, so saga knows the active step by its place in
 
 - Renaming changes the words a user reads: a step's `label`, an entry's `label` or the saga's `name`.
 - The file's own name is the run's name in every command and in the saved tab order, while a tab shows the saga's `name`. Once a started saga's file is renamed, every command that reads it, `status`, `go`, `stop`, `accept` and `reject`, exits 2 with `cannot read <path>` until its name is put back.
-- Meanwhile `saga status --list` leaves the saga out, and `saga end` still ends the run, its missing file named in `kept.toml`.
+- Meanwhile `saga status --json` leaves the saga out, and `saga end` still ends the run, its missing file named in `kept.toml`.
 
 ### The ids saga writes
 

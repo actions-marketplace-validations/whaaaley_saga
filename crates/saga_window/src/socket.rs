@@ -4,33 +4,6 @@ use saga_format::stream::{EventLog, Press};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
-pub(crate) fn socket_path(runtime: Option<&std::ffi::OsStr>, all: bool, projects: &[PathBuf]) -> Option<PathBuf> {
-  let name = if all { String::from("saga-window.sock") } else { format!("saga-window-{:016x}.sock", project_set_hash(projects)) };
-  runtime.map(|folder| Path::new(folder).join(name))
-}
-
-#[cfg(unix)]
-pub(crate) fn preview_sockets(runtime: Option<&std::ffi::OsStr>, project: &Path) -> Vec<PathBuf> {
-  let alone = [project.to_path_buf()];
-  [socket_path(runtime, true, &[]), socket_path(runtime, false, &alone)].into_iter().flatten().collect()
-}
-
-#[cfg(unix)]
-pub(crate) fn project_set_hash(projects: &[PathBuf]) -> u64 {
-  let mut sorted: Vec<&PathBuf> = projects.iter().collect();
-  sorted.sort();
-  sorted.dedup();
-  let mut hash: u64 = 0xcbf29ce484222325;
-  for project in sorted {
-    for byte in project.as_os_str().as_encoded_bytes().iter().chain(std::iter::once(&0)) {
-      hash ^= u64::from(*byte);
-      hash = hash.wrapping_mul(0x100000001b3);
-    }
-  }
-  hash
-}
-
 pub(crate) fn with_requested(watched: &[PathBuf], requested: Vec<PathBuf>) -> Vec<PathBuf> {
   let mut projects = watched.to_vec();
   for project in requested {
@@ -254,76 +227,15 @@ mod tests {
   use super::*;
   use crate::fixtures;
   use crate::version::SAGA_VERSION;
-  use saga_format::launch::{Asked, asked, launch_bytes, preview_bytes};
-  use saga_format::sockets::{answer, listen, receive, send_bytes};
+  use saga_format::sockets::listen;
   use saga_format::stream::Line as _;
   use std::collections::HashSet;
   use std::os::unix::net::UnixListener;
-  use std::sync::mpsc;
   use std::time::Duration;
 
   fn refused(stderr: &str) -> crate::parse::Run {
     let (stdout, stderr) = (String::new(), String::from(stderr));
     crate::parse::Run::Exited { code: 2, stdout, stderr }
-  }
-
-  #[test]
-  fn a_preview_request_names_its_project_and_saga_and_a_plain_one_only_projects() {
-    let project = PathBuf::from("/w/demo");
-    let bytes = preview_bytes(&project, "other/plan.toml");
-
-    assert_eq!(
-      asked(&bytes),
-      Asked {
-        projects: vec![project.clone()],
-        preview: Some((project, String::from("other/plan.toml"))),
-        ..Asked::default()
-      }
-    );
-    assert_eq!(
-      asked(b"/a\0/b\0"),
-      Asked {
-        projects: vec![PathBuf::from("/a"), PathBuf::from("/b")],
-        ..Asked::default()
-      }
-    );
-  }
-
-  #[test]
-  fn a_window_receives_a_preview_request_as_its_project_and_saga() {
-    let path = fixtures::socket_folder("preview-request").join("window.sock");
-    let listener = listen(&path).unwrap();
-    let (requests, received) = mpsc::channel();
-    std::thread::spawn(move || receive(listener, requests));
-    let project = PathBuf::from("/w/demo");
-    let sending = path.clone();
-    let sent = std::thread::spawn(move || send_bytes(&sending, &preview_bytes(&project, "export")));
-
-    let (asked, stream) = received.recv_timeout(Duration::from_secs(10)).unwrap();
-    answer(vec![stream]);
-
-    assert!(sent.join().unwrap());
-    assert_eq!(asked.preview, Some((PathBuf::from("/w/demo"), String::from("export"))));
-  }
-
-  #[test]
-  fn a_launch_that_finds_a_window_bound_since_its_preview_was_sent_asks_it_for_the_preview() {
-    let project = PathBuf::from("/w/demo");
-
-    assert_eq!(
-      (launch_bytes(std::slice::from_ref(&project), Some((&project, "export"))), launch_bytes(std::slice::from_ref(&project), None)),
-      (preview_bytes(&project, "export"), b"/w/demo\0".to_vec())
-    );
-  }
-
-  #[test]
-  fn a_preview_asks_the_all_window_first_then_the_window_of_its_project_alone() {
-    let runtime = std::ffi::OsStr::new("/run/user/1000");
-    let project = PathBuf::from("/w/demo");
-    let alone = socket_path(Some(runtime), false, std::slice::from_ref(&project)).unwrap();
-
-    assert_eq!(preview_sockets(Some(runtime), &project), vec![PathBuf::from("/run/user/1000/saga-window.sock"), alone]);
-    assert_eq!(preview_sockets(None, &project), Vec::<PathBuf>::new());
   }
 
   #[test]
@@ -646,17 +558,6 @@ mod tests {
     assert!(!held);
   }
 
-  #[test]
-  fn with_no_runtime_folder_no_window_is_shared() {
-    assert_eq!(socket_path(None, true, &[]), None);
-    let (a, b) = (PathBuf::from("/w/a"), PathBuf::from("/w/b"));
-    let runtime = std::ffi::OsStr::new("/run/user/1000");
-    let ab = socket_path(Some(runtime), false, &[a.clone(), b.clone()]);
-    assert_eq!(ab, socket_path(Some(runtime), false, &[b.clone(), a.clone()]));
-    assert_ne!(ab, socket_path(Some(runtime), false, std::slice::from_ref(&a)));
-    assert_ne!(ab, socket_path(Some(runtime), true, &[a, b]));
-  }
-
   fn leave_stale_socket(path: &Path) {
     drop(UnixListener::bind(path).unwrap());
     let refuses = || {
@@ -756,11 +657,6 @@ mod tests {
     let _ = std::fs::remove_dir_all(&folder);
 
     assert_eq!(found, vec![given, both, registered]);
-  }
-
-  #[test]
-  fn a_request_names_each_project_ended_by_nul() {
-    assert_eq!(projects::listed_projects(b"/a\0/b\nc\0"), vec![PathBuf::from("/a"), PathBuf::from("/b\nc")]);
   }
 
   #[test]

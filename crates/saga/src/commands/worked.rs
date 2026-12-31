@@ -1,40 +1,37 @@
-use crate::Outcome;
-use crate::commands::status;
 use crate::gates::changes;
-use crate::requests::{question, request};
+use crate::requests::request;
 use crate::rules;
 use crate::state::{owners, store};
+use saga_format::status::{Saga, State, Worked};
 use std::fs;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(crate) fn worked() -> Outcome {
-  let rules = rules::load()?;
-  let mut stopped = Vec::new();
-  for name in status::listed()? {
-    let Ok((saga, state)) = store::load(&name) else { continue };
-    match (status::word(&question::decision(&saga, &state)), state.held) {
-      ("agent", _) => stopped.push(name),
-      ("held", Some(since)) => println!("{} worked {} until {}", name, since, since),
-      _ => {}
-    }
+/// How far the file system's clock may run behind.
+const CLOCK_LAG: Duration = Duration::from_millis(10);
+
+/// Notes on each stopped saga when its agent last did something.
+pub(crate) fn add_to(sagas: &mut [Saga]) -> anyhow::Result<()> {
+  for saga in sagas.iter_mut().filter(|saga| saga.state == State::Paused) {
+    let since = store::read_state(&saga.name)?.paused;
+    saga.worked = since.map(|at| Worked { at, until: at });
   }
-  if stopped.is_empty() {
-    return Ok(0);
+  if !sagas.iter().any(|saga| saga.state == State::Agent) {
+    return Ok(());
   }
-  let edited = edited();
-  for name in &stopped {
-    let turn = turn_began(name);
-    let seen = [modified(Path::new(&store::state_path(name))), edited, turn].into_iter().flatten().max();
+  let (rules, edited) = (rules::load()?, edited());
+  for saga in sagas.iter_mut().filter(|saga| saga.state == State::Agent) {
+    let turn = turn_began(&saga.name);
+    let seen = [modified(Path::new(&store::state_path(&saga.name))), edited, turn].into_iter().flatten().max();
     let Some(seen) = seen else { continue };
     let until = turn.map(|turn| turn + rules.idle_after_waking.time()).into_iter().fold(seen + rules.idle_after.time(), SystemTime::max);
-    println!("{} worked {} until {}", name, millis(seen), millis(until));
+    saga.worked = Some(Worked { at: millis(seen), until: millis(until) });
   }
-  Ok(0)
+  Ok(())
 }
 
-fn millis(at: SystemTime) -> u128 {
-  at.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()
+fn millis(at: SystemTime) -> u64 {
+  at.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -56,6 +53,12 @@ fn edited() -> Option<SystemTime> {
     newest = newest.max(newest_in(Path::new(".")));
   }
   repositories.iter().map(|folder| changes::last_edit(folder).ok().flatten()).fold(newest, Option::max)
+}
+
+/// Whether a file of the work changed after this time, in milliseconds since 1970, or that can't be told.
+pub(crate) fn changed_since(at: u64) -> bool {
+  let repositories = changes::folders().unwrap_or_default();
+  repositories.is_empty() || edited().is_none_or(|edited| millis(edited + CLOCK_LAG) >= at)
 }
 
 fn newest_in(folder: &Path) -> Option<SystemTime> {

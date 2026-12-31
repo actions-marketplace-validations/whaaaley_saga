@@ -229,6 +229,7 @@ impl LazyList {
     self.about(&status.name);
     let part = |chapters: &[ChapterLine]| {
       let own = Status {
+        log: None,
         name: status.name.clone(),
         runs: None,
         chapters: chapters.to_vec(),
@@ -523,7 +524,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_clean_round_draws_no_findings_as_a_passed_row_under_its_label() {
-    let mut chapter = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
+    let mut chapter = round_line(Label::Passed, 1, "Review it", 1);
     chapter.steps = vec![Step {
       label: StepLabel::Round,
       title: String::from("round 1"),
@@ -552,7 +553,7 @@ pub(crate) mod tests {
   #[test]
   fn a_running_round_s_fixes_draw_under_its_label_after_its_findings_never_above_it() {
     let step = |label: StepLabel, title: &str| Step { label, title: String::from(title) };
-    let mut chapter = parse::chapter_line(Label::Active, "1", String::from("Review the export"), 2).expect("a line");
+    let mut chapter = round_line(Label::Active, 1, "Review the export", 2);
     chapter.steps = vec![
       step(StepLabel::Done, "Reproduce each finding in a test"),
       step(StepLabel::Active, "Fix each finding"),
@@ -578,7 +579,7 @@ pub(crate) mod tests {
   #[test]
   fn kept_rounds_keep_their_own_fixes_while_the_running_fixes_go_under_the_last_round() {
     let step = |label: StepLabel, title: &str| Step { label, title: String::from(title) };
-    let mut chapter = parse::chapter_line(Label::Active, "1", String::from("Review the export"), 3).expect("a line");
+    let mut chapter = round_line(Label::Active, 1, "Review the export", 3);
     chapter.steps = vec![
       step(StepLabel::Active, "Fix again"),
       step(StepLabel::Round, "round 1 / review"),
@@ -645,6 +646,14 @@ pub(crate) mod tests {
     assert!(shown);
   }
 
+  fn round_line(label: Label, number: usize, title: &str, rounds: usize) -> ChapterLine {
+    ChapterLine {
+      title: String::from(title),
+      rounds,
+      ..chapter(number, label, 0)
+    }
+  }
+
   pub(crate) fn chapter(number: usize, label: Label, findings: usize) -> ChapterLine {
     let finding = |index: usize| Step {
       label: StepLabel::Open,
@@ -662,6 +671,8 @@ pub(crate) mod tests {
       mark: None,
       running: false,
       runs: Vec::new(),
+      log: None,
+      pictures: Vec::new(),
     }
   }
 
@@ -751,9 +762,9 @@ pub(crate) mod tests {
 
   #[test]
   fn a_round_names_its_reviewer_with_its_tokens() {
-    let mut clean = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
+    let mut clean = round_line(Label::Passed, 1, "Review it", 1);
     clean.runs = vec![ran(1, "reviewer", (6_000, 1_200_000), Some("one"))];
-    let mut later = parse::chapter_line(Label::Passed, "2", String::from("Review again"), 3).expect("a line");
+    let mut later = round_line(Label::Passed, 2, "Review again", 3);
     later.steps = vec![Step {
       label: StepLabel::Round,
       title: String::from("round 2"),
@@ -775,7 +786,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_rejected_round_names_its_reviewer_and_the_builder_that_fixed_the_one_before() {
-    let mut fixed = parse::chapter_line(Label::Passed, "1", String::from("Review it"), 1).expect("a line");
+    let mut fixed = round_line(Label::Passed, 1, "Review it", 1);
     fixed.steps = ["round 1", "round 2"]
       .map(|title| Step {
         label: StepLabel::Round,
@@ -945,7 +956,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_finding_a_later_round_repeats_word_for_word_is_still_read_in_its_own_round() {
-    let rows = |lines: &str| list_rows(&parse::parse_status(&format!("S\n  active  1. Review it\n{lines}")).chapters, None);
+    let rows = |lines: &str| list_rows(&crate::shorthand::status(&format!("S\n  active  1. Review it\n{lines}")).chapters, None);
     let old = rows("    round 1\n      open     1. one\n      open     2. two\n");
     let new = rows("    round 1\n      answered 1. one\n      answered 2. two\n    round 2\n      open     1. one\n      open     2. two\n");
 
@@ -1084,6 +1095,7 @@ pub(crate) mod tests {
       chapters: (1..=200).map(|number| chapter(number, Label::Locked, 0)).collect(),
       kinds: Vec::new(),
       pauses: None,
+      log: None,
     });
     let mut lazy = LazyList::new(true);
     struct Shown(ListState, Rc<Vec<ListRow>>);
@@ -1112,6 +1124,7 @@ pub(crate) mod tests {
         chapters: vec![line],
         kinds: Vec::new(),
         pauses: None,
+        log: None,
       })
     };
     let (first, second) = (held("Sign off"), held("Sign off again"));
@@ -1172,7 +1185,7 @@ pub(crate) mod tests {
       "    round 2",
       "      skipped  1. four: doubtful",
     ];
-    parse::parse_status(&lines.join("\n")).chapters
+    crate::shorthand::status(&lines.join("\n")).chapters
   }
 
   fn words(rows: &[ListRow]) -> Vec<String> {
@@ -1217,6 +1230,7 @@ pub(crate) mod tests {
         chapters: skipping(),
         kinds: Vec::new(),
         pauses: None,
+        log: None,
       })
     };
     let mut lazy = LazyList::new(true);
@@ -1234,7 +1248,7 @@ pub(crate) mod tests {
 
   #[gpui::test]
   fn a_list_already_made_takes_the_width_it_is_drawn_at_now(cx: &mut gpui::TestAppContext) {
-    let status = Arc::new(parse::parse_status("Plan\n  active  1. Write it\n"));
+    let status = Arc::new(crate::shorthand::status("Plan\n  active  1. Write it\n"));
     let mut lazy = LazyList::new(true);
 
     let shown = [1280., 420.].map(|width| {

@@ -49,18 +49,16 @@ pub(crate) enum Said {
   AsksTheUser,
   WaitsUntil,
   Paused,
-  StoppedByTheUser,
   Complete,
   Ended,
   Refused,
   Lint,
-  NotStarted,
   SetUp,
   OwnedElsewhere,
 }
 
 impl Said {
-  const ALL: [Said; 21] = [
+  const ALL: [Said; 19] = [
     Said::Running,
     Said::Ready,
     Said::CheckFailed,
@@ -74,12 +72,10 @@ impl Said {
     Said::AsksTheUser,
     Said::WaitsUntil,
     Said::Paused,
-    Said::StoppedByTheUser,
     Said::Complete,
     Said::Ended,
     Said::Refused,
     Said::Lint,
-    Said::NotStarted,
     Said::SetUp,
     Said::OwnedElsewhere,
   ];
@@ -99,12 +95,10 @@ impl Said {
       Said::AsksTheUser => "asks_the_user",
       Said::WaitsUntil => "waits_until",
       Said::Paused => "paused",
-      Said::StoppedByTheUser => "stopped_by_the_user",
       Said::Complete => "complete",
       Said::Ended => "ended",
       Said::Refused => "refused",
       Said::Lint => "lint",
-      Said::NotStarted => "not_started",
       Said::SetUp => "set_up",
       Said::OwnedElsewhere => "owned_elsewhere",
     }

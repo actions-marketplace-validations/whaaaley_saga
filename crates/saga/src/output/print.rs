@@ -70,7 +70,6 @@ impl Shown<'_> {
   fn first(&self, decision: &Decision) -> String {
     let words = match decision {
       Decision::Stop(Stop::Complete) => String::from("complete"),
-      Decision::Stop(Stop::Held) => format!("stopped by the user at {}", self.place()),
       Decision::Stop(Stop::Paused) => format!("paused at {}", self.place()),
       Decision::Stop(Stop::Asks) => format!("stopped at {}, for the user", self.place()),
       Decision::Stop(Stop::Until(_)) => format!("waiting at {}", self.place()),
@@ -105,7 +104,7 @@ impl Shown<'_> {
       Stop::Stuck(why) => Some(format!("stuck: {}", self.stuck(why))),
       Stop::Asks => seen.question.as_ref().map(|question| format!("sign-off: {}", question.title)),
       Stop::Until(at) => Some(format!("waits until {}", Moment::at(*at).written())),
-      Stop::Held | Stop::Paused | Stop::Complete => None,
+      Stop::Paused | Stop::Complete => None,
     })
   }
 
@@ -128,7 +127,6 @@ impl Shown<'_> {
       Decision::InFlight => Said::Running,
       Decision::Ready(_) => Said::Ready,
       Decision::Stop(Stop::Complete) => Said::Complete,
-      Decision::Stop(Stop::Held) => Said::StoppedByTheUser,
       Decision::Stop(Stop::Paused) => Said::Paused,
       Decision::Stop(Stop::Asks) => Said::AsksTheUser,
       Decision::Stop(Stop::Until(_)) => Said::WaitsUntil,
@@ -147,11 +145,7 @@ impl Shown<'_> {
 
   pub(crate) fn block(&self, seen: &Seen) -> anyhow::Result<Block> {
     let running = self.state.running().as_ref().map(|attempt| {
-      let after = match (self.state.held.is_some(), self.state.paused) {
-        (true, _) => " (stops after it, by the user)",
-        (false, true) => " (pauses after it)",
-        (false, false) => "",
-      };
+      let after = if self.state.paused.is_some() { " (pauses after it)" } else { "" };
       format!("{}{}", outcome::gate_word(attempt.gate), after)
     });
     let working = self.working();

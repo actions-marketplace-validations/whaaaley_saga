@@ -74,17 +74,12 @@ pub fn header_state(state: Lifecycle) -> (&'static str, u32) {
     Lifecycle::Running | Lifecycle::Agent => ("IN PROGRESS", MUTED),
     Lifecycle::User => ("WAITING ON YOU", AMBER),
     Lifecycle::Paused => ("PAUSED", MUTED),
-    Lifecycle::Held => ("STOPPED BY YOU", MUTED),
     Lifecycle::Complete => ("COMPLETE", GREEN),
   }
 }
 
 pub fn header(status: &Status, state: Lifecycle, going: TabState, hold: Option<AnyElement>) -> impl IntoElement {
   framed(status, parse::eyebrow(status), header_state(state), going, hold)
-}
-
-pub fn preview_header(status: &Status, eyebrow: String) -> impl IntoElement {
-  framed(status, eyebrow, ("PREVIEW", MUTED), TabState::Unstarted, None)
 }
 
 const TITLE_LINE: f32 = 28.;
@@ -131,11 +126,9 @@ fn framed(status: &Status, eyebrow: String, (word, color): (&'static str, u32), 
 mod tests {
   use super::*;
 
-  const RELEASED: &str = "Plan\nchapter 1: Build\n  passed  1. Build it\nchapter 2: Ship\n  passed  2. Ship it\nchapter 3: Next\n  active  3. Grow it\nchapter 4: Ship again\n  locked  4. Ship again\n";
-
   #[test]
   fn each_chapter_is_one_track_filled_by_its_passed_steps() {
-    let status = parse::parse_status("Plan\nchapter 1: Build\n  passed  1. A\n  active  2. B\nchapter 2: Ship\n  locked  3. C\n");
+    let status = crate::shorthand::status("Plan\nchapter 1: Build\n  passed  1. A\n  active  2. B\nchapter 2: Ship\n  locked  3. C\n");
 
     let fills: Vec<(usize, usize, usize, bool)> = tracks(&status).iter().map(|track| (track.passed, track.waiting, track.total, track.active)).collect();
 
@@ -144,14 +137,14 @@ mod tests {
 
   #[test]
   fn the_steps_before_the_first_chapter_form_one_track() {
-    let status = parse::parse_status("Plan\n  passed  1. A\n  passed  2. B\nchapter 1: Build\n  active  3. C\n");
+    let status = crate::shorthand::status("Plan\n  passed  1. A\n  passed  2. B\nchapter 1: Build\n  active  3. C\n");
 
     assert_eq!(tracks(&status).iter().map(|track| track.total).collect::<Vec<_>>(), [2, 1]);
   }
 
   #[test]
   fn a_waiting_step_counts_toward_its_chapter_s_waiting_fill() {
-    let status = parse::parse_status("Plan\nchapter 1: Build\n  passed  1. A\n  active  2. B\n    stop     sign-off\n    asks     sign-off ab12\n  locked  3. C\n");
+    let status = crate::shorthand::status("Plan\nchapter 1: Build\n  passed  1. A\n  active  2. B\n    stop     sign-off\n    asks     sign-off ab12\n  locked  3. C\n");
 
     let fills: Vec<(usize, usize, usize, bool)> = tracks(&status).iter().map(|track| (track.passed, track.waiting, track.total, track.active)).collect();
 
@@ -165,29 +158,12 @@ mod tests {
     assert_eq!(states.map(|state| header_state(state).0), ["IN PROGRESS", "IN PROGRESS", "WAITING ON YOU", "PAUSED", "COMPLETE"]);
   }
 
-  #[gpui::test]
-  fn a_preview_header_stands_as_tall_as_a_waiting_saga_s(cx: &mut gpui::TestAppContext) {
-    let cx = cx.add_empty_window();
-    let status = parse::parse_status(RELEASED);
-    let shown = status.clone();
-    cx.draw(gpui::point(px(0.), px(0.)), gpui::size(px(720.), px(900.)), move |_, _| {
-      let preview = div()
-        .debug_selector(|| String::from("preview"))
-        .child(preview_header(&shown, String::from("PREVIEW / 4 STEPS / 0 WEAK CHECKS / NOTHING STARTED")));
-      let waiting = div().debug_selector(|| String::from("waiting")).child(header(&status, Lifecycle::User, TabState::Waits, None));
-      div().w(px(720.)).child(preview).child(waiting).into_any_element()
-    });
-
-    let (preview, waiting) = (cx.debug_bounds("preview").unwrap(), cx.debug_bounds("waiting").unwrap());
-    assert_eq!(preview.size, waiting.size);
-  }
-
   const SKIPPED: &str =
     "Plan\nchapter 1: Build\n  passed  1. Build it\n  skipped 2. Time it\n    reason   nothing from: true\nchapter 2: Benchmarks\n  skipped 3. Run them\n    reason   nothing from: true\nchapter 3: Next\n  active  4. Grow it\n";
 
   #[test]
   fn a_skipped_step_is_left_out_of_its_segment_and_a_chapter_skipped_whole_has_none() {
-    let fills: Vec<(usize, usize)> = tracks(&parse::parse_status(SKIPPED)).iter().map(|track| (track.passed, track.total)).collect();
+    let fills: Vec<(usize, usize)> = tracks(&crate::shorthand::status(SKIPPED)).iter().map(|track| (track.passed, track.total)).collect();
 
     assert_eq!(fills, [(1, 1), (0, 1)]);
   }

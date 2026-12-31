@@ -34,8 +34,7 @@ The words after each label come from `[agent]` in [`prompts.toml`](config.md#pro
 | the user's reject of a user step | `going asks the user again` | `fix each finding, then run saga go` |
 | a sign-off | `the user answers this in the window` | `show the user the work, then stop` |
 | a stuck step | `going tries again, with the count of failures started over` | `tell the user why it is stuck, then stop; run saga go once you have their answer` |
-| paused | `saga go --saga <name> takes it up again where it stopped` | `tell the user the saga is paused, then stop` |
-| stopped by the user | `only the user lets it go on, in the window; saga go starts nothing until then` | `stop, and wait for the user` |
+| paused | `only the user lets it go on, in the window; saga go starts nothing until then` | `stop, and wait for the user` |
 
 ## Scenarios
 
@@ -182,20 +181,10 @@ next: fix each finding, then run saga go
 
 ### 7. A saga is paused
 
+Only the user pauses a saga. `saga go` starts nothing and prints:
+
 ```text
 Search: paused at step 7 of 12
-prompt: Implement saga search
-check: command `scripts/check test` must pass
-
-hint: saga go --saga search takes it up again where it stopped
-rule: never loosen a check, and leave saga accept and saga reject to the user
-next: tell the user the saga is paused, then stop
-```
-
-When the user stopped it from the window, `saga go` starts nothing and prints:
-
-```text
-Search: stopped by the user at step 7 of 12
 prompt: Implement saga search
 check: command `scripts/check test` must pass
 
@@ -295,7 +284,7 @@ next: <the stop's answer>
 - A step's [`when`](sagas.md#when) that fails stops the run before the step begins. The stop is `when failed: <why>` with the lines it printed, its hint `the step has not begun: saga asks its when again when you go`, and its `next:` line `fix what failed, then run saga go`.
 - A failing check shows its last 40 lines, or as many as [`shown_lines`](config.md#rules) says. The full output stays in the agent log and the window's sidebar.
 - `meanwhile:` names a question the run [went on past](sagas.md#going-on-past-a-question). Once the user has answered it reads `step <k> was accepted, taken up once this chapter ends`, or `was rejected`. The agent has nothing to do about it until the run comes back to that step.
-- `pause point:` names the last step the saga works on before it [pauses](commands.md#a-pause-point-saga-stop---after-chapter). The agent has nothing to do about it.
+- `pause point:` names the last step the saga works on before it [pauses](commands.md#a-pause-point-saga-pause---after-chapter). The agent has nothing to do about it.
 - `id:` and the detail belong to a sign-off, and `finding:` and `skipped:` to a stop for the agent.
   The agent has nothing to do about the last two.
 
@@ -336,15 +325,6 @@ hint: saga lint names checks an empty or untouched file would pass; strengthen e
 rule: never loosen a check, and leave saga accept and saga reject to the user
 ```
 
-### `saga status --preview [--marks | --inputs] <saga>`
-
-Prints the listing a start would lay down, every step `locked`, then `saga lint`'s warnings. `--marks` prints each step's gate, and `--inputs` the files read. Exit 0, or 2 on a bad file.
-
-```text
-chapter 1 / feature green: Search
-  locked  1. Write the contract for saga search
-```
-
 ### `saga start [--force] [--session <id>] <saga>`
 
 Starts a run at its first step. Exit 0, or 2 when the project already has a saga or the file is bad. New work goes to that saga's end as a chapter.
@@ -352,7 +332,7 @@ Starts a run at its first step. Exit 0, or 2 when the project already has a saga
 ```text
 Search: running step 1 of 12
 state: /home/you/work/demo/.saga/state/feature.toml
-window: saga window /home/you/work/demo
+window: saga window
 prompt: Write the contract for saga search
 check: command `test -s PLAN.md` must pass
 
@@ -363,28 +343,20 @@ next: run saga go
 
 ### `saga go [--saga <name>]`
 
-Answers the agent's stop and drives on, through each gate that passes, to the next stop, printing the stop message. Without `--saga` it drives every started saga, and answers a stop only when one is started. It takes a paused saga up again only when `--saga` names it. Exit 2 on a stop for the agent, 0 otherwise.
-
-### `saga go --saga <name> --carry-on`
-
-Run by the window after an Accept, never by an agent. It drives that saga the same way but answers no stop and lifts no pause.
-
-### `saga go --saga <name> --run <id>`
-
-Run by the window's `Run again`, never by an agent. It answers the stop of that run of the saga and drives on, and refuses once the saga was started anew.
+Answers the agent's stop and drives on, through each gate that passes, to the next stop, printing the stop message. Without `--saga` it drives every started saga, and answers a stop only when one is started. On a paused saga it starts nothing. After a review's findings it starts the next review only once a file has changed. Exit 2 on a stop for the agent, 0 otherwise.
 
 ### `saga go --session <id>`
 
-Run by the harness's Stop hook in the background. It drives the same way but answers no stop and lifts no pause. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `wait_limit`. While one waits only for its time it prints `waiting until <time>`, and drives it then.
+Run by the harness's Stop hook in the background. It drives the same way but answers no stop. While a saga waits for the user it waits too, printing `waiting for the user` each time it sleeps, then prints the wake lines (scenario 6) and exits 2, or exits 0 after `wait_limit`. While one waits only for its time it prints `waiting until <time>`, and drives it then.
 It also drives the sagas the session owns in other projects. When one of those wakes it, `project: <folder>` comes first, and the agent runs that saga's commands in that folder.
 
 ```text
 waiting for the user
 ```
 
-### `saga stop [--saga <name>] [--hold] [--after <chapter>|none]`
+### `saga pause [--saga <name>] [--after <chapter>|none]`
 
-Pauses a saga and returns at once. Exit 0, or 2 on a complete saga, one waiting for the user, or several started with no `--saga`.
+Run by the window alone, never by an agent: it pauses a saga and returns at once. Exit 0, or 2 on a complete saga, one waiting for the user, or several started with no `--saga`.
 
 ```text
 Search: paused at step 7 of 12
@@ -396,13 +368,7 @@ With a gate running:
 Search: pauses once the review of step 8 finishes
 ```
 
-With `--hold`, which the window alone runs, the stop is the user's:
-
-```text
-Search: stopped by the user at step 7 of 12
-```
-
-With `--after`, the saga works to the end of that chapter and pauses there, and `--after none` takes that back. Exit 2 also on a chapter that isn't there or is done, and on a point the user set:
+With `--after`, the saga works to the end of that chapter and pauses there, and `--after none` takes that back. Exit 2 also on a chapter that isn't there or is done:
 
 ```text
 Search: pauses after chapter 3, step 9: Build the page
@@ -414,7 +380,7 @@ Search: no pause point
 
 ### `saga resume [--saga <name>]`
 
-Run by the window alone, never by an agent: it lets a saga go on that the user stopped or that is paused. Exit 0, or 2 on one that is not stopped.
+Run by the window alone, never by an agent: it lets a paused saga go on. Exit 0, or 2 on one that is not paused.
 
 ```text
 Search: goes on from step 7 of 12
@@ -448,7 +414,7 @@ saga: several sagas wait for the user: name one with --id
 
 ### `saga status [--saga <name>] [--session <id>]`
 
-Prints each started saga's block, as the scenarios show. Exit 1 while a saga is running, paused or stopped for the agent, 3 when what is left waits for the user or was stopped by them, 0 when complete, and 2 with no saga started. With a gate running:
+Prints each started saga's block, as the scenarios show. Exit 1 while a saga is running or stopped for the agent, 3 when what is left waits for the user or is paused, 0 when complete, and 2 with no saga started. With a gate running:
 
 ```text
 Search: running step 6 of 12, round 2
@@ -471,15 +437,6 @@ next: saga go --saga export --session 91aa to take it
 
 Each flag below replaces the blocks. A flag a form does not take exits 2 with the usage.
 
-#### `saga status --list`
-
-One line per started saga: its name, `running`, `agent`, `user`, `paused`, `held` or `complete`, and `run <id>`. Exit 0.
-
-```text
-feature agent run 3
-work user run 1
-```
-
 #### `saga status --steps [--saga <name>]`
 
 Every step as passed, active, locked or [skipped](commands.md#skipped-steps), under its chapter's line, with findings by round under a reviewed step. It exits as the blocks do.
@@ -497,31 +454,9 @@ chapter 1 / feature green: Search
   locked  3. Commit the work
 ```
 
-#### `saga status [--saga <name>] --marks`
+#### `saga status --json [--saga <name>]`
 
-One line per step: the saga's name, the step number and its gate. It exits as `saga status` does.
-
-```text
-work 1 command_succeed
-work 2 agent_review
-```
-
-#### `saga status --saga <name> --screens <n>`
-
-Needs `--saga`. Prints the absolute path of each `.png` in `.saga/design/` or `.saga/screens/` written since step `<n>`'s chapter began, and before the next chapter began and before step `<n>`'s sign-off passed, one per line in path order, or nothing; once the user's Accept passed step `<n>`, the copies saga kept of those pictures in its state folder. Exit 0, or 2 with `<name> holds no step <n>`.
-
-```text
-/home/you/work/demo/.saga/screens/search-empty.png
-```
-
-#### `saga status --saga <name> --tokens`
-
-One line for each agent in each round: step, round, agent, new tokens, cached tokens, and the model it named or `unknown`. Exit as `status`.
-
-```text
-2 1 reviewer 127364 5358362 claude-fable-5-2
-2 2 reviewer 130186 5777624 claude-fable-5-2
-```
+Everything saga knows of each started saga as one JSON object, for the window and for scripts. [`--json`](commands.md#--json) names each field. Exit 0.
 
 #### `saga status --saga <name> --costs`
 
@@ -548,56 +483,6 @@ What costs the most across every project, one line for each kind of run. Exit 0.
    0       0       0      0         0  5h 12m  21h 40m  2.1 GB   211    48%  check: Make every test pass
 ```
 
-#### `saga status --features`
-
-One line for `approve_for_me`, each feature and each window setting, in name order. Exit 0, or 2 on an unreadable config.
-
-```text
-approve_for_me off
-builder off
-sidebar on
-sound on
-```
-
-#### `saga status --saga <name> --inputs`
-
-The absolute path of every file the window watches for that saga: the saga file, each included chapter in splice order, and both config files. Exit 0.
-
-```text
-/home/you/work/demo/sagas/feature.toml
-/home/you/work/demo/chapters/tdd.toml
-```
-
-#### `saga status --saga <name> --agent-output`
-
-The latest agent run's log for the window's sidebar: its head line, its run record and every line the run printed, or `sidebar off`. Exit 0.
-
-```text
-reviewer step 6: Review the tests
-ended 1797541174612 1797541188165 rejected
-run: started 1797541089326 reviewer
-```
-
-#### `saga status --saga <name> --agent-output --step <n>`
-
-The same log, kept for step `<n>` rather than the latest run, so the sidebar can show a passed step's rounds. Exit 0.
-
-```text
-reviewer step 2: Review the contract
-ended 1797540942289 1797540946687 approved
-run: started 1797540890884 reviewer
-```
-
-#### `saga status --saga <name> --events-after <run>:<seq>`
-
-The saga's history events after sequence `<seq>` of run `<run>`, one per line as `<seq> <epoch ms> <event>`, for the window's log, toasts and pulses. Exit 0. A cursor of any other form exits 2 with `<cursor> is not a <run>:<seq> cursor`, and a cursor of an earlier run with `<name> was restarted since run <run>; it acts on no other run`.
-
-```text
-1 1797540942289 Run ended on step 1: check check passed 51416 3319 0 0 0 0 203180 2050781
-2 1797540942291 Step 1 passed: Write the contract for saga search
-3 1797540942291 Chapter 1 passed: Search
-```
-
 ### `saga end --reason <text> [--run <id>] <name>`
 
 Finishes a saga for good, always a whole one, and keeps its run. Run it only when the user asks for a reset, since a complete saga waits for its next chapter. Exit 0, or 2 when no such saga is started or a gate of it runs.
@@ -622,7 +507,7 @@ Runs `saga.hooks.issues` and prints one JSON issue per line, or `issues off`. Ex
 {"id":"#12","title":"Search ignores labels","status":"open"}
 ```
 
-### `saga window [<project>...]`
+### `saga window`
 
 Opens the window, which is the user's, not the agent's. Prints nothing for the agent.
 

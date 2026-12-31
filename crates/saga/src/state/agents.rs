@@ -1,6 +1,7 @@
 use crate::output::warn;
 use crate::state::history;
 use lib::process::{self, Identity, Used};
+use saga_format::status::{self as form, Agent};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -58,7 +59,7 @@ struct Session {
   begun: bool,
 }
 
-/// What `saga status --tokens` prints for an agent that nobody named.
+/// How an agent that nobody named is shown.
 pub(crate) const UNNAMED: &str = "unknown";
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -169,12 +170,18 @@ impl Spent {
     self.run.round
   }
 
-  pub(crate) fn agent(&self) -> &str {
-    &self.run.agent
-  }
-
   pub(crate) fn said_nothing(&self) -> bool {
     self.model.is_none() && self.new + self.cached == 0
+  }
+
+  pub(crate) fn told(&self) -> Agent {
+    Agent {
+      round: self.run.round,
+      agent: self.run.agent.clone(),
+      new: self.new,
+      cached: self.cached,
+      model: self.model.clone(),
+    }
   }
 
   fn line(&self) -> String {
@@ -517,35 +524,36 @@ fn driver(record: &str) -> Option<Identity> {
   })
 }
 
-fn state_line(record_path: &Path, log: &Path) -> String {
-  let record = fs::read_to_string(record_path).unwrap_or_default();
-  let started = field(&record, "started").and_then(|at| at.parse::<u64>().ok()).unwrap_or_default();
-  if let Some(ended) = field(&record, "ended") {
-    let outcome = field(&record, "outcome").unwrap_or_default();
-    return format!("ended {} {} {}", started, ended, outcome).trim_end().to_string();
-  }
-  if driver(&record).is_some_and(|driver| process::alive(&driver)) {
-    return format!("running {}", started);
-  }
-  let written = fs::metadata(log).and_then(|found| found.modified()).ok();
-  let ended = written.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(started, |since| since.as_millis() as u64);
-  format!("ended {} {}", started, ended)
+pub(crate) fn log(name: &str, here: &Path) -> Option<form::Log> {
+  told(&log_path(name), &run_path(name), here)
 }
 
-pub(crate) fn output(name: &str) -> String {
-  printed(&log_path(name), &run_path(name))
+pub(crate) fn kept_log(name: &str, entry: &str, inner: usize, here: &Path) -> Option<form::Log> {
+  told(&kept_path(name, entry, inner, "log"), &kept_path(name, entry, inner, "run"), here)
 }
 
-pub(crate) fn kept_output(name: &str, entry: &str, inner: usize) -> String {
-  printed(&kept_path(name, entry, inner, "log"), &kept_path(name, entry, inner, "run"))
+/// A log and the run it is of. One whose saga is gone ended when it last wrote.
+fn told(log: &Path, record: &Path, here: &Path) -> Option<form::Log> {
+  let first = first_line(log)?;
+  let record = fs::read_to_string(record).unwrap_or_default();
+  let started = field(&record, "started").and_then(|at| at.parse().ok()).unwrap_or_default();
+  let ended = field(&record, "ended").and_then(|at| at.parse().ok());
+  let runs = ended.is_none() && driver(&record).is_some_and(|driver| process::alive(&driver));
+  let written = || fs::metadata(log).and_then(|found| found.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_millis() as u64);
+  Some(form::Log {
+    path: here.join(log),
+    agent: field(&record, "head").map_or(first, String::from),
+    started,
+    ended: if runs { None } else { ended.or_else(written).or(Some(started)) },
+    outcome: ended.and_then(|_| field(&record, "outcome")).filter(|outcome| !outcome.is_empty()).map(String::from),
+  })
 }
 
-fn printed(log: &Path, record_path: &Path) -> String {
-  let Ok(text) = fs::read_to_string(log) else { return String::new() };
-  let Some((first, rest)) = text.split_once('\n') else { return String::new() };
-  let record = fs::read_to_string(record_path).unwrap_or_default();
-  let head = field(&record, "head").unwrap_or(first);
-  format!("{}\n{}\n{}", head, state_line(record_path, log), rest)
+fn first_line(log: &Path) -> Option<String> {
+  use std::io::BufRead;
+  let mut line = String::new();
+  std::io::BufReader::new(fs::File::open(log).ok()?).read_line(&mut line).ok()?;
+  line.strip_suffix('\n').map(String::from)
 }
 
 #[cfg(test)]
@@ -588,15 +596,19 @@ mod tests {
   #[test]
   fn a_run_whose_pid_went_to_another_process_has_ended() {
     let path = std::env::temp_dir().join(format!("agents-run-{}", std::process::id()));
+    let log = path.with_extension("log");
+    fs::write(&log, "reviewer step 1: Review it\n").unwrap();
     let own = process::identity(std::process::id()).unwrap();
     let line = |start: u64| {
       fs::write(&path, format!("pid {} {} {}\nstarted 5\n", own.pid, start, own.boot)).unwrap();
-      state_line(&path, Path::new("no log"))
+      let told = told(&log, &path, Path::new("/here")).unwrap();
+      (told.started, told.ended.is_some())
     };
-    let (running, reused) = (line(own.start), line(own.start + 1));
+    let stands = (line(own.start), line(own.start + 1));
     let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(&log);
 
-    assert_eq!((running.as_str(), reused.as_str()), ("running 5", "ended 5 5"));
+    assert_eq!(stands, ((5, false), (5, true)));
   }
 
   #[test]

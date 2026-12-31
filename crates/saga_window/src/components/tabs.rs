@@ -24,7 +24,6 @@ pub enum TabState {
   Waits,
   Paused,
   Resting,
-  Unstarted,
   Complete,
   Bell,
   Problem,
@@ -72,7 +71,6 @@ pub fn state_icon(state: &TabState, size: IconSize) -> AnyElement {
     TabState::Bell => glyph(BELL_PATH, BLUE).into_any_element(),
     TabState::Problem => glyph(WARNING_PATH, RED).into_any_element(),
     TabState::Resting => div().flex().items_center().justify_center().size(px(size.pixels())).child(resting_dot()).into_any_element(),
-    TabState::Unstarted => div().size(px(size.pixels())).into_any_element(),
   }
 }
 
@@ -467,7 +465,7 @@ mod tests {
       let waits = Tab {
         name: self.name.clone(),
         glance: None,
-        state: TabState::Unstarted,
+        state: TabState::Complete,
         since_ding: None,
         waiting: true,
       };

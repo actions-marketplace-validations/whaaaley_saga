@@ -1,7 +1,7 @@
 use crate::format::{ids, include};
 use crate::output::message::{self, Message, Said};
+use crate::progression::machine;
 use crate::progression::types::State;
-use crate::progression::{machine, point};
 use crate::requests::pin;
 use crate::state::{history, store};
 
@@ -23,15 +23,14 @@ fn moved(stored: State) -> anyhow::Result<(State, Option<String>)> {
   Ok((state, Some(path)))
 }
 
-/// Takes an edited saga file, and says whether that brought the saga past its pause point.
-pub(crate) fn keep(name: &str) -> anyhow::Result<bool> {
+/// Takes an edited saga file.
+pub(crate) fn keep(name: &str) -> anyhow::Result<()> {
   let (stored, copy) = moved(store::read_state(name)?)?;
   let edited = include::read_saga(&stored.saga)?;
   if stored.running().is_some() || (copy.is_none() && !pin::saga_changed(&edited, &stored)) {
-    return Ok(false);
+    return Ok(());
   }
   let path = stored.saga.clone();
-  let before = stored.clone();
   let taken = machine::take(&edited, stored)?;
   if let Some(text) = taken.file {
     store::write_file(&path, &text)?;
@@ -40,5 +39,5 @@ pub(crate) fn keep(name: &str) -> anyhow::Result<bool> {
   history::record(&std::iter::once(said.event()).chain(taken.events).collect::<Vec<_>>());
   store::write_state(name, &taken.state)?;
   message::print(&Message::Said(said));
-  Ok(point::reached(&before, &taken.state))
+  Ok(())
 }

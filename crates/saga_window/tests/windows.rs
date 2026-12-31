@@ -168,7 +168,7 @@ impl Drop for Window<'_> {
   }
 }
 
-/// Starts the window while another is open, which hands over and ends.
+/// Starts the window while another is open, which ends at once.
 fn second_start() {
   let mut second = Command::new(EXE).spawn().expect("the window starts");
   let ends = Instant::now() + PATIENCE;
@@ -197,13 +197,11 @@ fn the_window_works_with_saga_inside_wsl() {
   let (prepared, said) = inside(PREPARE);
   assert!(prepared, "preparing WSL failed: {said}");
   let home = inside(r#"printf %s "$HOME""#).1;
-  let one = format!("{home}/my work/one");
 
-  let mut window = Window::open(&shots, "one", &[&one]);
-  until("a project named on the command line is read inside WSL", || reads(&home, "one") > 0);
+  let mut window = Window::open(&shots, "every", &[]);
+  until("every started saga is read inside WSL", || reads(&home, "one") > 0 && reads(&home, "two") > 0);
   quiet();
   window.shot("opened");
-  assert_eq!(reads(&home, "two"), 0, "a project nobody named was read");
   let before = calls();
   std::thread::sleep(Duration::from_secs(10));
   assert_eq!(calls(), before, "commands ran while nothing changed");
@@ -216,10 +214,8 @@ fn the_window_works_with_saga_inside_wsl() {
   window.shot("changed");
 
   let (joined, said) = inside_with(&["bash", "-l"], r#"cd "$HOME/my work/two" && saga window"#);
-  assert!(joined, "saga window inside WSL failed: {said}");
-  until("saga window inside WSL joins the open window", || reads(&home, "two") > 0);
-  quiet();
-  window.shot("joined");
+  assert!(joined && said.is_empty(), "saga window inside WSL failed: {said}");
+  println!("ok: saga window inside WSL leaves the open window the only one");
 
   second_start();
   assert!(window.is_open(), "a second start closed the open window");
@@ -227,20 +223,8 @@ fn the_window_works_with_saga_inside_wsl() {
   window.close();
   until("closing the window leaves no saga watch inside WSL", || inside("test ! -e /run/user/0/saga-window-windows.sock").0);
 
-  let seen = [reads(&home, "one"), reads(&home, "two")];
-  let window = Window::open(&shots, "every", &[]);
-  until("started alone it reads every started saga", || reads(&home, "one") > seen[0] && reads(&home, "two") > seen[1]);
-  quiet();
-  window.shot("opened");
-  let before = reads(&home, "two");
-  inside(r#"cd "$HOME/my work/two" && touch first && /opt/saga/saga go"#);
-  until("started alone it reads a change again", || reads(&home, "two") > before);
-  quiet();
-  window.shot("changed");
-  window.close();
-
   let before = calls();
-  let window = Window::open(&shots, "missing", &["--distribution", "Nowhere", &one]);
+  let window = Window::open(&shots, "missing", &["--distribution", "Nowhere"]);
   until("a distribution that is not there is named", || window.words().contains("WSL has no distribution named Nowhere"));
   window.shot("opened");
   drop(window);

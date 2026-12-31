@@ -236,7 +236,7 @@ fn column_of(rows: &[ListRow], drawing: &Drawn) -> AnyElement {
 }
 
 fn rows_state(name: &'static str, status: &'static str, current: &'static str, adjust: impl Fn(&mut Drawn) + 'static) -> State {
-  let saga = samples::saga(1, status, current);
+  let saga = samples::saga(status, current);
   state(name, COLUMN, None, move |_, cx| {
     let rows = listed(&saga, None);
     let mut drawing = drawn(&rows, columns_in(COLUMN, &saga, cx));
@@ -246,7 +246,7 @@ fn rows_state(name: &'static str, status: &'static str, current: &'static str, a
 }
 
 fn skipped_state(name: &'static str, status: &'static str) -> State {
-  let saga = samples::saga(1, status, "");
+  let saga = samples::saga(status, "");
   state(name, COLUMN, None, move |_, cx| {
     let rows = list_rows::folded(list_rows::saga_rows(&saga.status, None), &HashSet::from([(6, 1)]));
     column_of(&rows, &drawn(&rows, columns_in(COLUMN, &saga, cx)))
@@ -287,7 +287,6 @@ fn status_line_of(event: Option<&(u64, String)>, raw: bool, (issues, run_log): (
     round: [px(0.); 2],
     glance: event.map(|_| String::from("Working on step 12, 2m ago")),
     event,
-    note: None,
     raw,
     issues: Some(toggle(issues)),
     run_log: run_log.map(toggle),
@@ -304,8 +303,8 @@ fn request_row(tool: &str, title: &str, labels: (&'static str, &'static str), bu
 }
 
 fn saga_views() -> Vec<State> {
-  let view_in = |width, name, code, status, current, requested: bool, event: &'static str| {
-    let saga = samples::saga(code, status, current);
+  let view_in = |width, name, status, current, requested: bool, event: &'static str| {
+    let saga = samples::saga(status, current);
     let lazy = synced(&saga, true);
     let scroll = Scroll::new(rgb(LINE));
     state(name, width, Some(760.), move |_, cx| {
@@ -316,11 +315,10 @@ fn saga_views() -> Vec<State> {
       div().size_full().flex().flex_col().child(view).child(status_line(Some((event, 240)), false)).into_any_element()
     })
   };
-  let view = |name, code, status, current, requested, event| view_in(COLUMN, name, code, status, current, requested, event);
+  let view = |name, status, current, requested, event| view_in(COLUMN, name, status, current, requested, event);
   vec![
     view(
       "In progress",
-      1,
       samples::RUNNING,
       samples::RUNNING_CURRENT,
       false,
@@ -328,16 +326,15 @@ fn saga_views() -> Vec<State> {
     ),
     view(
       "With another tool's request",
-      1,
       samples::RUNNING,
       samples::RUNNING_CURRENT,
       true,
       "Review rejected on step 6: 1. tests/export.rs:77: No test covers a value holding a comma and a quote.",
     ),
-    view("Waiting on you", 3, samples::ASKED, samples::ASKED_CURRENT, false, "Step 1 waits for the user: sign-off"),
-    view("Complete", 0, samples::COMPLETE, "complete\n", false, "Saga complete"),
-    view_in(420., "Waiting on you in a small window", 3, samples::ASKED, samples::ASKED_CURRENT, false, "Step 1 waits for the user: sign-off"),
-    view_in(420., "A rejected review in a small window", 1, samples::RUNNING, samples::RUNNING_CURRENT, false, "Review rejected on step 6"),
+    view("Waiting on you", samples::ASKED, samples::ASKED_CURRENT, false, "Step 1 waits for the user: sign-off"),
+    view("Complete", samples::COMPLETE, "complete\n", false, "Saga complete"),
+    view_in(420., "Waiting on you in a small window", samples::ASKED, samples::ASKED_CURRENT, false, "Step 1 waits for the user: sign-off"),
+    view_in(420., "A rejected review in a small window", samples::RUNNING, samples::RUNNING_CURRENT, false, "Review rejected on step 6"),
     raw_saga_view(),
     covered_saga_view(),
   ]
@@ -350,7 +347,7 @@ fn tab(name: &str, state: TabState) -> Tab {
     TabState::Quiet => Some("Quiet for 3h"),
     TabState::Waits => Some("Waits for you"),
     TabState::Paused => Some("Paused"),
-    TabState::Unstarted | TabState::Complete | TabState::Bell | TabState::Problem | TabState::Resting => None,
+    TabState::Complete | TabState::Bell | TabState::Problem | TabState::Resting => None,
   };
   Tab {
     glance: glance.map(String::from),
@@ -517,7 +514,7 @@ fn loop_pages() -> Vec<State> {
       run(Outcome::Halted, 150, "Round 12", None),
     ];
     state(name, width, Some(400.), move |_, _| {
-      let status = parse::parse_status("Marketing\nchapter 15: Round 15\n  passed  43. Collect it\n  active  44. Review it\n  locked  45. Commit it\n");
+      let status = crate::shorthand::status("Marketing\nchapter 15: Round 15\n  passed  43. Collect it\n  active  44. Review it\n  locked  45. Commit it\n");
       let head = LoopHead {
         words: String::from("Running for 2m / 1 of 3 passed"),
         color: MUTED,
@@ -623,7 +620,7 @@ fn tab_bars() -> Vec<State> {
 }
 
 fn covered_saga_view() -> State {
-  let saga = samples::saga(1, samples::RUNNING, samples::RUNNING_CURRENT);
+  let saga = samples::saga(samples::RUNNING, samples::RUNNING_CURRENT);
   let lazy = synced(&saga, false);
   let (scroll, tries) = (Scroll::new(rgb(LINE)), Cell::new(0));
   state("A toast over it, the active step below the view", COLUMN, Some(760.), move |window, cx| {
@@ -651,7 +648,7 @@ fn covered_saga_view() -> State {
 }
 
 fn raw_saga_view() -> State {
-  let saga = samples::saga(1, samples::RUNNING, samples::RUNNING_CURRENT);
+  let saga = samples::saga(samples::RUNNING, samples::RUNNING_CURRENT);
   let (pane, run) = (RefCell::new(RawPane::new()), raw_run(samples::REVIEW_LOG));
   state("Raw on", COLUMN, Some(760.), move |_, _| {
     let raw = raw_view::raw_view(samples::RUNNING_CURRENT, &[], run.as_ref(), &mut pane.borrow_mut());
@@ -667,19 +664,19 @@ fn raw_saga_view() -> State {
 }
 
 fn headers() -> Vec<State> {
-  let held = |name, code, status, current, label| {
-    let saga = samples::saga(code, status, current);
+  let held = |name, status, current, label| {
+    let saga = samples::saga(status, current);
     state(name, COLUMN, None, move |_, _| held_header(&saga, label))
   };
-  let plain = |name, code, status, current| held(name, code, status, current, None);
+  let plain = |name, status, current| held(name, status, current, None);
   vec![
-    plain("In progress", 1, samples::RUNNING, samples::RUNNING_CURRENT),
-    plain("Waiting on you", 3, samples::ASKED, samples::ASKED_CURRENT),
-    held("Paused", 1, samples::RUNNING, samples::PAUSED_CURRENT, Some("Resume")),
-    held("A stop", 1, samples::RUNNING, samples::RUNNING_CURRENT, Some("Stop after this review")),
-    held("Stopping", 1, samples::RUNNING, samples::RUNNING_CURRENT, Some("Stopping after this review")),
-    held("Stopped by the user", 1, samples::RUNNING, samples::HELD_CURRENT, Some("Resume")),
-    plain("Complete", 0, samples::COMPLETE, "complete\n"),
+    plain("In progress", samples::RUNNING, samples::RUNNING_CURRENT),
+    plain("Waiting on you", samples::ASKED, samples::ASKED_CURRENT),
+    held("Paused", samples::RUNNING, samples::PAUSED_CURRENT, Some("Resume")),
+    held("A pause", samples::RUNNING, samples::RUNNING_CURRENT, Some("Pause after this review")),
+    held("Stopping", samples::RUNNING, samples::RUNNING_CURRENT, Some("Stopping after this review")),
+    held("Paused by the user", samples::RUNNING, samples::HELD_CURRENT, Some("Resume")),
+    plain("Complete", samples::COMPLETE, "complete\n"),
   ]
 }
 
@@ -706,8 +703,8 @@ fn requests_strips() -> Vec<State> {
 }
 
 fn bands() -> Vec<State> {
-  let shown = |name, code, status, current, adjust: fn(&mut BandInput)| {
-    let saga = samples::saga(code, status, current);
+  let shown = |name, status, current, adjust: fn(&mut BandInput)| {
+    let saga = samples::saga(status, current);
     let scroll = Scroll::new(rgb(LINE));
     state(name, COLUMN, Some(BAND_WINDOW), move |_, cx| {
       let mut input = band_input(&saga);
@@ -716,17 +713,17 @@ fn bands() -> Vec<State> {
     })
   };
   vec![
-    shown("Findings open", 1, samples::RUNNING, samples::RUNNING_CURRENT, |_| {}),
-    shown("A review too long for the band", 1, samples::RUNNING, samples::LONG_REVIEW_CURRENT, |_| {}),
-    shown("Reviewer at work", 1, samples::RUNNING, samples::REVIEWING_CURRENT, |_| {}),
-    shown("Check running", 1, samples::CHECKING, samples::CHECKING_CURRENT, |_| {}),
-    shown("Waiting on you", 3, samples::ASKED, samples::ASKED_CURRENT, |_| {}),
-    shown("Paused", 1, samples::RUNNING, samples::PAUSED_CURRENT, |_| {}),
-    shown("Stuck", 1, samples::RUNNING, samples::STUCK_CURRENT, |_| {}),
-    shown("A press that failed", 1, samples::CHECKING, samples::CHECKING_CURRENT, |input| {
+    shown("Findings open", samples::RUNNING, samples::RUNNING_CURRENT, |_| {}),
+    shown("A review too long for the band", samples::RUNNING, samples::LONG_REVIEW_CURRENT, |_| {}),
+    shown("Reviewer at work", samples::RUNNING, samples::REVIEWING_CURRENT, |_| {}),
+    shown("Check running", samples::CHECKING, samples::CHECKING_CURRENT, |_| {}),
+    shown("Waiting on you", samples::ASKED, samples::ASKED_CURRENT, |_| {}),
+    shown("Paused", samples::RUNNING, samples::PAUSED_CURRENT, |_| {}),
+    shown("Stuck", samples::RUNNING, samples::STUCK_CURRENT, |_| {}),
+    shown("A press that failed", samples::CHECKING, samples::CHECKING_CURRENT, |input| {
       input.failure = Some(String::from("saga: a check of step 5 is running; wait for it to finish"))
     }),
-    shown("Complete", 0, samples::COMPLETE, "complete\n", |_| {}),
+    shown("Complete", samples::COMPLETE, "complete\n", |_| {}),
   ]
 }
 
@@ -802,23 +799,23 @@ fn raw_views() -> Vec<State> {
 }
 
 fn lists() -> Vec<State> {
-  let shown = |name, code, status, current, from_top| {
-    let saga = samples::saga(code, status, current);
+  let shown = |name, status, current, from_top| {
+    let saga = samples::saga(status, current);
     let lazy = synced(&saga, from_top);
     state(name, COLUMN, Some(480.), move |_, cx| {
       div().size_full().flex().flex_col().child(list_area(&saga, &lazy, columns_in(COLUMN, &saga, cx))).into_any_element()
     })
   };
   vec![
-    shown("From the top", 1, samples::RUNNING, samples::RUNNING_CURRENT, true),
-    shown("Scrolled to its foot, its top faded", 1, samples::RUNNING, samples::RUNNING_CURRENT, false),
-    shown("Without chapters", 1, samples::CHECKING, samples::CHECKING_CURRENT, true),
+    shown("From the top", samples::RUNNING, samples::RUNNING_CURRENT, true),
+    shown("Scrolled to its foot, its top faded", samples::RUNNING, samples::RUNNING_CURRENT, false),
+    shown("Without chapters", samples::CHECKING, samples::CHECKING_CURRENT, true),
   ]
 }
 
 fn headings() -> Vec<State> {
   let shown = |name, status| {
-    let saga = samples::saga(1, status, "");
+    let saga = samples::saga(status, "");
     state(name, COLUMN, None, move |_, cx| {
       let rows: Vec<ListRow> = listed(&saga, None).into_iter().filter(|row| matches!(row, ListRow::Header(_))).collect();
       column_of(&rows, &drawn(&rows, columns_in(COLUMN, &saga, cx)))
@@ -875,7 +872,7 @@ fn findings() -> Vec<State> {
 
 fn stopped_steps() -> Vec<State> {
   let shown = |name, number: usize, status, adjust: fn(&mut SignOffButtons)| {
-    let saga = samples::saga(3, status, "");
+    let saga = samples::saga(status, "");
     state(name, COLUMN, None, move |_, cx| {
       let rows = listed(&saga, Some(number));
       let mut drawing = drawn(&rows, columns_in(COLUMN, &saga, cx));
@@ -962,7 +959,7 @@ struct LongSaga {
 impl LongSaga {
   fn new(sweep: Sweep, steps: usize) -> LongSaga {
     let (status, current, marks) = stress::long_saga(steps);
-    let saga = samples::saga_marked(1, &status, &current, &marks);
+    let saga = samples::saga_marked(&status, &current, &marks);
     LongSaga { lazy: synced(&saga, true), saga, sweep }
   }
 
@@ -1288,11 +1285,11 @@ fn facts() -> Vec<Fact> {
 fn sign_off_dialog(lines: &[&str], focus: Focus) -> SignOffDialog {
   let labels = crate::sign_off::LABELS;
   SignOffDialog {
+    note: None,
     title: crate::sign_off::sign_off_title(9),
     source: Some(String::from("saga / work")),
     lines: words(lines),
     listed: Vec::new(),
-    note: None,
     facts: Vec::new(),
     screens: None,
     focus,

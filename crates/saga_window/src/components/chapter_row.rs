@@ -14,9 +14,7 @@ use crate::components::tabs::TabState;
 use crate::grid;
 use crate::grid::{BAND_NUMBER, EDGE, ICON_COLUMN, ROW_TEXT, SLIM_ROW, STEP, STEP_ICON, STEP_TEXT, UNDER_TEXT};
 use crate::icons;
-use crate::icons::{
-  ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, LINE_ICON, PAUSE_FILL_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TINY_ICON, TRIANGLE_PATH, UNCHECKED_PATH, WARNING_PATH,
-};
+use crate::icons::{ARROW_DOWN_PATH, ARROW_UP_PATH, BIG_ICON, CHECKED_PATH, GATE_PATH, IconSize, LINE_ICON, PAUSE_FILL_PATH, PERSON_PATH, ROBOT_PATH, SKIPPED_PATH, SMALL_ICON, SPINNER_PATH, TINY_ICON, UNCHECKED_PATH, WARNING_PATH};
 use crate::list_rows::{Header, ListRow, Need, NeedState, Skips};
 use crate::parse;
 use crate::parse::{ChapterLine, Label, Mark, Ran, Step, StepLabel};
@@ -52,7 +50,6 @@ fn detail_path(label: &StepLabel) -> Option<&'static str> {
     _ if let Some(path) = fix_mark(label) => Some(path),
     StepLabel::Open => Some(UNCHECKED_PATH),
     StepLabel::Answered => Some(CHECKED_PATH),
-    StepLabel::Warned => Some(TRIANGLE_PATH),
     _ => None,
   }
 }
@@ -252,7 +249,6 @@ pub(crate) fn step_color(label: &StepLabel) -> u32 {
     StepLabel::Locked | StepLabel::Stopped | StepLabel::Round | StepLabel::Skipped | StepLabel::Reason => MUTED,
     StepLabel::Open => TEXT,
     StepLabel::Answered => GREEN,
-    StepLabel::Warned => AMBER,
     StepLabel::Stuck => RED,
   }
 }
@@ -650,6 +646,8 @@ mod tests {
           mark: Some(parse::Mark::Check),
           running: false,
           runs: Vec::new(),
+          log: None,
+          pictures: Vec::new(),
         };
         let labeled = |label: Label| parse::ChapterLine { label, ..locked.clone() };
         let rows = [
@@ -689,9 +687,7 @@ mod tests {
   #[gpui::test]
   fn each_round_in_the_step_list_names_its_own_builder_or_reviewer_or_an_unknown_one(cx: &mut gpui::TestAppContext) {
     let counts = "1 1 builder 50 600 Codex high\n1 1 reviewer 6000 120000 one\n1 2 reviewer 0 0 unknown\n1 3 reviewer 800 7000 three\n";
-    let status = crate::fixtures::polled("Saga\n  active  1. Review it (round 3)\n", crate::fixtures::CURRENT);
-    let view = parse::with_tokens(status, crate::fixtures::exited(0, counts));
-    let parse::View::Saga { status, .. } = view else { panic!("no saga view") };
+    let status = parse::status(&crate::shorthand::saga("Saga\n  active  1. Review it (round 3)\n", crate::fixtures::CURRENT, "", counts));
     let rows: Vec<ListRow> = crate::list_rows::list_rows(&status.chapters, None);
     let drawing = Drawn {
       opens: HashMap::new(),
@@ -839,24 +835,6 @@ mod tests {
   }
 
   #[gpui::test]
-  fn a_weak_check_s_warning_draws_with_its_icon_as_a_stuck_step_s_reason_does(cx: &mut gpui::TestAppContext) {
-    let cx = cx.add_empty_window();
-    let row = |label: StepLabel| Step {
-      label,
-      title: String::from("an empty file at .saga/probe.md passes"),
-    };
-    cx.draw(gpui::point(px(0.), px(0.)), gpui::size(px(600.), px(200.)), move |_, _| {
-      let warned = div().debug_selector(|| String::from("warned")).child(step_row(&row(StepLabel::Warned), TabState::Running));
-      let stuck = div().debug_selector(|| String::from("stuck")).child(step_row(&row(StepLabel::Stuck), TabState::Running));
-      div().w(px(600.)).child(warned).child(stuck).into_any_element()
-    });
-
-    assert_eq!(cx.debug_bounds("warned").unwrap().size, cx.debug_bounds("stuck").unwrap().size);
-    assert_eq!(fix_mark(&StepLabel::Warned), None);
-    assert_eq!(detail_path(&StepLabel::Warned), Some(TRIANGLE_PATH));
-  }
-
-  #[gpui::test]
   fn hovering_a_need_chip_shows_its_card_under_the_pointer(cx: &mut gpui::TestAppContext) {
     let needs = vec![needed("150", NeedState::Passed), needed("153", NeedState::Waiting)];
     let (_, cx) = cx.add_window_view(|_, _| Heading4(chips_header(needs)));
@@ -953,7 +931,7 @@ mod tests {
 
   #[test]
   fn a_skipped_step_is_muted_with_a_skip_icon_and_its_reason_under_the_title() {
-    let status = parse::parse_status("Saga\n  passed  1. One\n  skipped 2. Two\n    reason   nothing from: true\n");
+    let status = crate::shorthand::status("Saga\n  passed  1. One\n  skipped 2. Two\n    reason   nothing from: true\n");
     let rows = crate::list_rows::list_rows(&status.chapters, None);
 
     let [_, ListRow::Step(skipped), ListRow::Detail(reason)] = &rows[..] else { panic!("{rows:?}") };

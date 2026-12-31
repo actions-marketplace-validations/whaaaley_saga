@@ -31,6 +31,13 @@ impl Guide {
     told().unwrap_or_else(|missing| Guide::Missing(missing.to_string()))
   }
 
+  pub(crate) fn next(&self) -> Option<String> {
+    match self {
+      Guide::Told { next, .. } | Guide::Next(next) => Some(String::from(next.as_str())),
+      Guide::Missing(_) => None,
+    }
+  }
+
   pub(crate) fn next_alone(said: wording::Said, facts: &[Fact]) -> Guide {
     let next = wording::load().and_then(|prompts| prompts.next(said));
     next.map_or_else(|missing| Guide::Missing(missing.to_string()), |next| Guide::Next(next.filled(facts)))

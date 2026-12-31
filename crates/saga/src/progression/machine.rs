@@ -11,7 +11,7 @@ pub(crate) use crate::progression::next::{Decision, Ready, Stop};
 use crate::progression::passing;
 use crate::progression::point;
 use crate::progression::progress;
-pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, stands_in, why_skipped, with_attempt, with_phase, without_attempt};
+pub(crate) use crate::progression::progress::{breaks, index_of, is_skipped, is_worked_past, left_waiting, passed_by, pending, place_of, settle, settle_for, since, why_skipped, with_attempt, with_phase, without_attempt};
 use crate::progression::types::{Active, Aside, Attempt, Reply, State, Stopped};
 use crate::requests::question;
 
@@ -85,7 +85,7 @@ fn moved(saga: &Saga, passed: Applied) -> Applied {
   events.extend(went_on);
   let end = if state.complete() { events.len().saturating_sub(1) } else { events.len() };
   events.splice(end..end, reached);
-  if state.paused || state.held.is_some() {
+  if state.paused.is_some() {
     return Applied { state, events, ..passed };
   }
   let (state, asks) = asked(saga, state);
@@ -261,13 +261,15 @@ pub(crate) fn closing_event(saga: &Saga, state: &State) -> Option<String> {
   closes.then(|| format!("Findings answered on step {}", state.at(saga) + 1))
 }
 
+/// How the history says that a review rejected, before the step's number.
+pub(crate) const REJECTED: &str = "Review rejected on step ";
+
 /// How the history says that a pause took hold, before the step's number.
-pub(crate) const PAUSES: [&str; 2] = ["Paused at step ", "Stopped by the user at step "];
+pub(crate) const PAUSED: &str = "Paused at step ";
 
 pub(crate) fn pause_event(saga: &Saga, state: &State) -> Option<String> {
-  let words = PAUSES[usize::from(state.held.is_some())];
-  let pauses = (state.paused || state.held.is_some()) && state.running().is_none() && !state.complete();
-  pauses.then(|| format!("{}{}", words, state.at(saga) + 1))
+  let pauses = state.paused.is_some() && state.running().is_none() && !state.complete();
+  pauses.then(|| format!("{}{}", PAUSED, state.at(saga) + 1))
 }
 
 fn stopped(mut state: State, failures: usize, stop: Stopped) -> State {
@@ -337,7 +339,7 @@ fn reviewed(saga: &Saga, state: State, answer: Answer, cap: usize) -> anyhow::Re
         }
       }
       let why = format!("review rejected: {}", first);
-      let raised = format!("Review rejected on step {}: {}", number, text);
+      let raised = format!("{}{}: {}", REJECTED, number, text);
       if capped && chapter.by_user {
         let (state, events) = left_to_user(saga, rejected, &question::failed_times(count.after(), &why));
         let events = std::iter::once(raised).chain(events).collect();
@@ -364,15 +366,16 @@ pub(crate) fn started(mut state: State, attempt: Attempt) -> State {
   state
 }
 
-pub(crate) fn paused(state: State, paused: bool) -> State {
+/// The user pauses the saga. One already paused keeps the time it was paused at.
+pub(crate) fn paused(state: State) -> State {
+  let paused = state.paused.or_else(|| Some(lib::process::now_millis()));
   State { paused, ..state }
 }
 
-/// The user lets a stopped or paused saga go on. It counts as an answer, so a driver wakes the agent even for a stop it reported before.
+/// The user lets a paused saga go on. It counts as an answer, so a driver wakes the agent even for a stop it reported before.
 pub(crate) fn resumed(state: State) -> State {
   State {
-    paused: false,
-    held: None,
+    paused: None,
     answers: state.answers + 1,
     ..state
   }

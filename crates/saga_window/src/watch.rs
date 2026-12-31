@@ -41,15 +41,6 @@ pub(crate) fn project_watches(home: &Path, project: &Path, inputs: &[PathBuf]) -
   found
 }
 
-pub(crate) fn inputs_after(old: &[PathBuf], listed: &[PathBuf], code: i32) -> Vec<PathBuf> {
-  if code == 0 {
-    return listed.to_vec();
-  }
-  let mut joined = old.to_vec();
-  joined.extend(listed.iter().filter(|path| !old.contains(path)).cloned());
-  joined
-}
-
 pub(crate) const WATCH_IDLE: std::time::Duration = std::time::Duration::from_millis(250);
 
 #[derive(Debug, Default, PartialEq)]
@@ -194,20 +185,6 @@ mod tests {
     fs::write(project.join(".saga/state/plan.toml"), "x").unwrap();
 
     assert!(heard_project(&mut watcher, &project));
-  }
-
-  #[test]
-  fn a_whole_inputs_list_replaces_the_old_one() {
-    let old = [PathBuf::from("/a"), PathBuf::from("/b")];
-
-    assert_eq!(inputs_after(&old, &[PathBuf::from("/a"), PathBuf::from("/c")], 0), vec![PathBuf::from("/a"), PathBuf::from("/c")]);
-  }
-
-  #[test]
-  fn a_failed_inputs_list_joins_the_old_one() {
-    let old = [PathBuf::from("/a"), PathBuf::from("/b")];
-
-    assert_eq!(inputs_after(&old, &[PathBuf::from("/a"), PathBuf::from("/c")], 2), vec![PathBuf::from("/a"), PathBuf::from("/b"), PathBuf::from("/c")]);
   }
 
   #[test]

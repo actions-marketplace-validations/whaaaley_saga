@@ -134,10 +134,6 @@ hint = "saga goes on by itself then; to move it, edit not_before in the saga fil
 next = "stop"
 
 [agent.paused]
-hint = "saga go --saga {name} takes it up again where it stopped"
-next = "tell the user the saga is paused, then stop"
-
-[agent.stopped_by_the_user]
 hint = "only the user lets it go on, in the window; {go} starts nothing until then"
 next = "stop, and wait for the user"
 
@@ -161,10 +157,6 @@ file_exists = "check what it must hold, such as grep -q '<text>' {path}"
 freshness = "check what was written, such as grep -q '<text>' {path} beside the -nt test"
 line_count = "count what they must hold, such as grep -c '<text>'"
 uncommitted = "commit the work before step {question}"
-
-[agent.not_started]
-hint = "saga start <name> begins it"
-next = ""
 
 [agent.set_up]
 hint = "copy the chapters in saga's library/ folder into ~/.config/saga/ or the project, then saga start <name>"

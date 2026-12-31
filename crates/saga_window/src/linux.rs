@@ -1,19 +1,15 @@
 use crate::animation;
 use crate::parse;
-use crate::socket::{preview_sockets, socket_path};
 use crate::title_bar;
 use crate::watch::{self, Batches, Sets};
-use saga_format::launch::{Asked, add_bytes, launch_bytes, preview_bytes};
 use saga_format::sockets;
 use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, exit};
-use std::sync::mpsc::{Receiver, channel};
 use std::{env, fs};
 
 #[cfg(target_os = "linux")]
@@ -25,16 +21,10 @@ mod desktop;
 
 pub(crate) use desktop::PLAYER;
 
-pub(crate) type Reply = UnixStream;
-pub(crate) type Link = ();
+/// Nothing, as the watcher here needs no program inside WSL.
+pub(crate) struct Link;
 
 pub(crate) const PLAYER_NAME: &str = PLAYER;
-
-pub(crate) struct Shared {
-  pub(crate) socket: Option<PathBuf>,
-  pub(crate) received: Receiver<(Asked, Reply)>,
-  pub(crate) link: Link,
-}
 
 pub(crate) fn before_window() {
   desktop::before_window();
@@ -64,10 +54,6 @@ pub(crate) fn less_motion() -> bool {
 
 pub(crate) fn entered(args: Vec<String>) -> Vec<String> {
   args
-}
-
-pub(crate) fn here() -> Vec<PathBuf> {
-  vec![PathBuf::from(".")]
 }
 
 pub(crate) fn shown(path: &Path) -> String {
@@ -132,53 +118,26 @@ pub(crate) fn trouble() -> Option<String> {
   None
 }
 
-pub(crate) fn answer(replies: Vec<Reply>) {
-  sockets::answer(replies);
-}
-
-pub(crate) fn added(projects: &[PathBuf]) -> bool {
-  let bytes = add_bytes(projects);
-  desktop::runtime().is_some_and(|runtime| sockets::newest_first(Path::new(&runtime)).iter().any(|path| sockets::send_bytes(path, &bytes)))
-}
-
-pub(crate) fn dated(socket: &Option<PathBuf>) {
-  if let Some(Err(error)) = socket.as_deref().map(sockets::date) {
-    eprintln!("warning: cannot date this window: {}", error);
+/// Holds the socket of the one window on every saga, or ends when a window holds it already. A window on named projects alone holds none.
+pub(crate) fn shared(alone: bool) -> Link {
+  let socket = desktop::runtime().map(|runtime| Path::new(&runtime).join("saga-window.sock")).filter(|_| !alone);
+  if socket.as_deref().is_some_and(sockets::answers) {
+    exit(0);
   }
-}
-
-pub(crate) fn shared(kept: Option<PathBuf>, all: bool, projects: &[PathBuf], previewing: Option<(&Path, &str)>, alone: bool) -> Shared {
-  let runtime = desktop::runtime();
-  if let Some((project, argument)) = previewing {
-    let bytes = preview_bytes(project, argument);
-    if preview_sockets(runtime.as_deref(), project).iter().any(|path| sockets::send_bytes(path, &bytes)) {
-      exit(0);
-    }
+  if let Some(missing) = desktop::no_display() {
+    eprintln!("no display to open a window on: {}", missing);
+    exit(2);
   }
-  let socket = kept.or_else(|| socket_path(runtime.as_deref(), all, projects)).filter(|_| !alone);
-  let asking = launch_bytes(projects, previewing);
-  let listener = match &socket {
-    Some(path) if sockets::send_bytes(path, &asking) => exit(0),
-    _ if desktop::no_display().is_some() => {
-      eprintln!("no display to open a window on: {}", desktop::no_display().unwrap_or_default());
+  let Some(path) = socket else { return Link };
+  match sockets::listen(&path) {
+    Ok(listener) => drop(std::thread::spawn(move || sockets::answer_each(&listener))),
+    Err(error) if error.kind() == ErrorKind::AddrInUse && sockets::answers(&path) => exit(0),
+    Err(error) => {
+      eprintln!("cannot share a window through {}: {}", path.display(), error);
       exit(2);
     }
-    Some(path) => match sockets::listen(path) {
-      Ok(listener) => Some(listener),
-      Err(error) if error.kind() == ErrorKind::AddrInUse && sockets::send_bytes(path, &asking) => exit(0),
-      Err(error) => {
-        eprintln!("cannot share a window through {}: {}", path.display(), error);
-        exit(2);
-      }
-    },
-    None => None,
-  };
-  let (requests, received) = channel();
-  if let Some(listener) = listener {
-    std::thread::spawn(move || sockets::receive(listener, requests));
   }
-  dated(&socket);
-  Shared { received, link: (), socket }
+  Link
 }
 
 pub(crate) fn start_watcher(_: Link, sets: Sets) -> Batches {

@@ -382,10 +382,10 @@ fn a_pause_sits_over_the_stop_beneath_it() {
   let saga = saga();
   let asking = signing(&saga);
 
-  let paused = machine::paused(asking.clone(), true);
+  let paused = machine::paused(asking.clone());
 
   assert_eq!(decided(&saga, &paused), Decision::Stop(Stop::Paused));
-  assert_eq!(decided(&saga, &machine::paused(paused, false)), decided(&saga, &asking));
+  assert_eq!(decided(&saga, &machine::resumed(paused)), decided(&saga, &asking));
 }
 
 #[test]

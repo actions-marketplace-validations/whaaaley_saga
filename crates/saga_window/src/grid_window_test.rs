@@ -2,7 +2,7 @@ use crate::log_window_integration_test::{MORNING, SETTLED, click, drawn, draws, 
 use crate::loop_window_integration_test::{self, tabbed, waiting};
 use crate::loops::row_time;
 use crate::parse::View;
-use crate::{SagaWindow, fixtures, parse, small_window_test};
+use crate::{SagaWindow, fixtures, shorthand, small_window_test};
 use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, px};
 use lib::local_time::Moment;
 use std::path::Path;
@@ -37,8 +37,7 @@ fn reviewing() -> View {
 fn marked(marks: &str) -> View {
   let steps = "Process\nchapter 1: Publish\n  passed  1. Write it\n  active  2. Review it (round 1)\n    round 1\n      open     1. src/a.rs:3: wrong\n  locked  1000. Ship it\n";
   let current = "Process: running step 2 of 1000\nprompt: Review it\ncheck: the reviewer approves\nnext: stop\n";
-  let exited = |printed: &str| fixtures::exited(3, printed);
-  parse::view(exited(steps), exited(current), exited(marks))
+  shorthand::view(steps, current, marks)
 }
 
 fn with_panels(width: f32, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut VisualTestContext) {
@@ -46,8 +45,8 @@ fn with_panels(width: f32, cx: &mut TestAppContext) -> (Entity<SagaWindow>, &mut
   let finding = r#"{"rule": "r", "at": "a.rs:1", "lines": "x", "problem": "It is lost.", "level": "certain"}"#;
   let printed = format!("reviewer step 2: Review it\nended 1000 2000 rejected\nrun: started 1000 reviewer round 1\n{{\"verdict\": \"reject\", \"id\": \"k\", \"findings\": [{finding}]}}\nrun: ended 2000 rejected\n");
   window.update(cx, |window, cx| {
-    let read = crate::tabs::agent_read(fixtures::exited(0, &printed), false, Path::new("/p")).unwrap();
-    window.states.values_mut().for_each(|state| state.agent = read.prepared.clone());
+    let read = crate::components::agent_sidebar::prepare(&printed, false, Path::new("/p"));
+    window.states.values_mut().for_each(|state| state.agent = read.clone());
     window.sidebar_open = true;
     cx.notify();
   });

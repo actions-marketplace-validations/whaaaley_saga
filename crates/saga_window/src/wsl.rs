@@ -312,7 +312,7 @@ mod tests {
     let args = |words: &[&str]| owned(words);
 
     assert_eq!(chosen(&args(&["/a", "--distribution", "Debian", "/b"])), Ok((Some(String::from("Debian")), args(&["/a", "/b"]))));
-    assert_eq!(chosen(&args(&["--all"])), Ok((None, args(&["--all"]))));
+    assert_eq!(chosen(&args(&["/a"])), Ok((None, args(&["/a"]))));
     assert_eq!(chosen(&args(&["--distribution"])), Err(String::from("--distribution names no distribution")));
   }
 

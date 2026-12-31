@@ -4,7 +4,7 @@ use crate::parse::{ChapterLine, Label, Ran, Run, Status, Step, StepLabel, View};
 use crate::sign_off::{Busy, Pressing, SignOff, Standing};
 use crate::sound::Ding;
 use crate::tabs::{Lifecycle, Listed, SagaTab, SagaTabs};
-use crate::{parse, sound};
+use crate::{shorthand, sound};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -48,17 +48,11 @@ pub(crate) fn listing(project: &str, sagas: &[(&str, bool)]) -> (std::path::Path
   (std::path::PathBuf::from(project), found)
 }
 
-pub(crate) fn unmarked() -> Run {
-  Run::Exited {
-    code: 1,
-    stdout: String::new(),
-    stderr: String::new(),
-  }
+/// What a history holds of one run, a line each: the event's number, its time and what happened.
+pub(crate) fn events(lines: &str) -> Option<Vec<notices::Heard>> {
+  let history: String = lines.lines().map(|line| format!("1 {}\n", line)).collect();
+  notices::events_read(Ok(history.into_bytes()), 1)
 }
-
-pub(crate) const STATUS: &str = "GPUI window\n  passed  1. Fold the plan\n  active  2. Review the plan\n  locked  10. Commit the work\n";
-
-pub(crate) const GROUPED: &str = "Epic\n  passed  1. Fold the plan\nchapter 1: tests\n  active  2. Write the tests\n  locked  3. Review the tests\n";
 
 pub(crate) fn asks(stop: &str, detail: &[&str]) -> String {
   let detail: String = detail.iter().map(|line| format!("  {}\n", line)).collect();
@@ -71,11 +65,8 @@ pub(crate) fn asks(stop: &str, detail: &[&str]) -> String {
 pub(crate) fn asking(stop: &str) -> View {
   let kind = stop.split(':').next().unwrap_or_default();
   let steps = format!("Saga\n  passed  1. Write it\n  active  2. Show it\n    stop     {}\n    asks     {} 91b7\n  locked  3. Ship it\n", stop, kind);
-  parse::view(exited(3, &steps), exited(3, &asks(stop, &[])), exited(3, "Saga 1 command_succeed\nSaga 2 user_review\nSaga 3 command_succeed\n"))
+  shorthand::view(&steps, &asks(stop, &[]), "Saga 1 command_succeed\nSaga 2 user_review\nSaga 3 command_succeed\n")
 }
-
-pub(crate) const ROUNDS_STATUS: &str =
-  "Saga\n  passed  1. Write it (2 rounds)\n  active  2. Review it (round 3)\n    done     Reproduce it\n    active   Fix it\n    locked   Ship the fix\n  locked  3. Ship it\n  locked  4. Show it (3 rounds)\n";
 
 pub(crate) fn exited(code: i32, stdout: &str) -> Run {
   Run::Exited {
@@ -88,8 +79,7 @@ pub(crate) fn exited(code: i32, stdout: &str) -> Run {
 pub(crate) const CURRENT: &str = "Saga: running step 1 of 1\nprompt: Only\ncheck: file a.txt\nnext: work\n";
 
 pub(crate) fn polled(status: &str, current: &str) -> View {
-  let code = if status.ends_with("complete\n") { 0 } else { 1 };
-  parse::view(exited(code, status), exited(0, current), unmarked())
+  shorthand::view(status, current, "")
 }
 
 pub(crate) const AT_2: &str = "Saga\n  passed  1. Write it\n  active  2. Review it\n  locked  3. Ship it\n";
@@ -209,6 +199,8 @@ pub(crate) fn chapter(label: Label, steps: usize) -> ChapterLine {
     mark: None,
     running: false,
     runs: Vec::new(),
+    log: None,
+    pictures: Vec::new(),
   }
 }
 
@@ -219,6 +211,7 @@ pub(crate) fn asked_view(chapters: Vec<ChapterLine>) -> View {
     chapters,
     kinds: Vec::new(),
     pauses: None,
+    log: None,
   });
   View::Saga {
     status,

@@ -84,10 +84,7 @@ pub(crate) fn start(argument: &str, force: bool, session: Option<&str>) -> Outco
   let mut found = include::tried_inputs();
   found.dedup();
   let here = fs::canonicalize(&project).unwrap_or_else(|_| project.clone());
-  let mut started = vec![
-    format!("state: {}", project.join(store::state_path(&name)).display()),
-    format!("window: saga window {}", shell_word(&project.display().to_string())),
-  ];
+  let mut started = vec![format!("state: {}", project.join(store::state_path(&name)).display()), String::from("window: saga window")];
   started.extend(crate::config::sources().iter().map(|source| format!("config: {}", source.display())));
   let elsewhere = |path: &String| Path::new(path).is_absolute() && !Path::new(path).starts_with(&here);
   started.extend(found.into_iter().filter(elsewhere).map(|path| format!("found: {}", path)));
@@ -106,27 +103,4 @@ fn stamped(path: &str) -> anyhow::Result<Option<Saga>> {
   let saga = include::saga_from(path, &text)?;
   store::write_file(path, &text)?;
   Ok(Some(saga))
-}
-
-fn shell_word(text: &str) -> String {
-  let safe = !text.is_empty() && text.chars().all(|letter| letter.is_ascii_alphanumeric() || "/._-".contains(letter));
-  if safe {
-    return String::from(text);
-  }
-  format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-#[cfg(test)]
-mod tests {
-  use super::shell_word;
-
-  #[test]
-  fn a_path_of_safe_characters_stays_bare() {
-    assert_eq!(shell_word("/home/me/my_project-2.0"), "/home/me/my_project-2.0");
-  }
-
-  #[test]
-  fn a_path_with_a_space_or_quote_is_single_quoted() {
-    assert_eq!(shell_word("/home/me/it's here"), "'/home/me/it'\\''s here'");
-  }
 }

@@ -78,7 +78,7 @@ fn review(hook: &str, hidden: bool, number: usize) -> Asked {
   };
   saga(&["start", "real"]);
   let run = saga(&["go"]);
-  let log = saga(&["status", "--saga", "real", "--agent-output", "--step", "1"]);
+  let log = fs::read_to_string(root.join(".saga/agents/real.log")).unwrap_or_default();
   let heard = fs::read_dir(root.join(".saga/heard")).map_or(0, |briefs| briefs.count());
   let kept = |path: String| fs::read_to_string(root.join(".saga").join(path)).unwrap_or_default();
   let first_ended = log.lines().find_map(|line| line.strip_prefix("run: ended ")).and_then(|line| line.split_once(' ')).map(|(_, outcome)| outcome);

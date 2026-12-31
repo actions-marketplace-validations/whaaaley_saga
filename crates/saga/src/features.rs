@@ -1,5 +1,6 @@
 use crate::gates::review;
 use anyhow::Context;
+use saga_format::status::Features;
 use std::path::Path;
 
 pub(crate) const BUILDER: &str = "builder";
@@ -62,15 +63,12 @@ pub(crate) fn refuse_unknown(path: &Path, tools: &serde_json::Map<String, serde_
   Ok(())
 }
 
-pub(crate) fn list() -> crate::Outcome {
+pub(crate) fn all() -> anyhow::Result<Features> {
   let (path, read) = crate::config::load();
-  let approves = approves(review::tools_config_of(&path, &read)?.as_ref());
-  println!("{} {}", APPROVE_FOR_ME, if approves { "on" } else { "off" });
-  for name in KNOWN {
-    println!("{} {}", name, if enabled(name)? { "on" } else { "off" });
-  }
-  for name in WINDOW {
-    println!("{} {}", name, if window_enabled(name)? { "on" } else { "off" });
-  }
-  Ok(0)
+  Ok(Features {
+    approve_for_me: approves(review::tools_config_of(&path, &read)?.as_ref()),
+    builder: enabled(BUILDER)?,
+    sidebar: window_enabled(SIDEBAR)?,
+    sound: window_enabled(SOUND)?,
+  })
 }

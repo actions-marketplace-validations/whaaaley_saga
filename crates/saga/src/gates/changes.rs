@@ -49,11 +49,15 @@ pub(crate) fn folders() -> anyhow::Result<Vec<PathBuf>> {
   Ok(repos()?.into_iter().map(|repo| repo.path).collect())
 }
 
+/// When a file git knows of last changed, staged or not. One that is gone counts by its folder.
 pub(crate) fn last_edit(folder: &Path) -> anyhow::Result<Option<SystemTime>> {
   let listed = git(folder, &["ls-files", "--modified", "--others", "--exclude-standard", "-z"], &[], None)?;
-  let edited = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(|path| folder.join(OsStr::from_bytes(path)));
+  let staged = git(folder, &["diff", "--cached", "--name-only", "--relative", "--no-ext-diff", "-z"], &[], None)?;
+  let edited = [listed, staged].concat();
+  let edited = edited.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(|path| folder.join(OsStr::from_bytes(path)));
   let moved = folder.join(line(folder, &["rev-parse", "--git-path", "logs/HEAD"])?);
-  let times = edited.chain([moved]).filter_map(|path| fs::symlink_metadata(path).ok()?.modified().ok());
+  let standing = |path: PathBuf| fs::symlink_metadata(&path).or_else(|_| fs::metadata(path.parent().unwrap_or(&path)));
+  let times = edited.chain([moved]).filter_map(|path| standing(path).ok()?.modified().ok());
   Ok(times.max())
 }
 
@@ -80,11 +84,6 @@ fn file_name(at: usize, repo: &Repo) -> anyhow::Result<String> {
   let root = fs::canonicalize(&repo.path).with_context(|| format!("cannot find {}", repo.path.display()))?;
   let called = root.file_name().map_or_else(|| String::from("root"), |name| name.to_string_lossy().into_owned());
   Ok(format!("{}-{}.diff", at, called))
-}
-
-/// The files the next review is given, before any of them is written.
-pub(crate) fn names(name: &str) -> anyhow::Result<Vec<String>> {
-  repos()?.iter().enumerate().map(|(at, repo)| Ok(format!(".saga/review/{}/{}", name, file_name(at + 1, repo)?))).collect()
 }
 
 fn gather(repo: &Repo, index: &Path) -> anyhow::Result<Vec<u8>> {

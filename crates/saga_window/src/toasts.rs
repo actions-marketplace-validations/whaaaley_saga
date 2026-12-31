@@ -136,14 +136,14 @@ mod tests {
   fn the_last_done_chapter_is_the_last_whose_steps_all_passed() {
     let text = "Saga\nchapter 1: plan\n  passed  1. Plan it\nchapter 2: build\n  passed  2. Build it\nchapter 3: ship\n  active  3. Ship it\n";
 
-    let done = parse::last_done(&parse::parse_status(text));
+    let done = parse::last_done(&crate::shorthand::status(text));
 
     assert_eq!(done, "2 build");
   }
 
   #[test]
   fn no_chapter_is_done_before_any_chapters_steps_all_pass() {
-    let done = parse::last_done(&parse::parse_status("Saga\nchapter 1: plan\n  active  1. Plan it\n"));
+    let done = parse::last_done(&crate::shorthand::status("Saga\nchapter 1: plan\n  active  1. Plan it\n"));
 
     assert_eq!(done, "");
   }

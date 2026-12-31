@@ -1,8 +1,7 @@
-use crate::notices::events_read;
-use crate::parse::{Run, View};
+use crate::parse::View;
 use crate::sign_off::{Pressing, SignOffs};
 use crate::tabs::{FirstRead, Lifecycle, Listed, SagaTab};
-use crate::{SagaWindow, fixtures, parse, tabs};
+use crate::{SagaWindow, fixtures, shorthand, tabs};
 use gpui::{Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -18,14 +17,10 @@ pub(crate) struct Read {
   pub(crate) events: Vec<(u64, String)>,
 }
 
-fn exited(printed: &str) -> Run {
-  fixtures::exited(1, printed)
-}
-
 fn running(name: &str) -> View {
   let steps: String = (4..=80).map(|step| format!("  locked  {step}. Step {step} of it\n")).collect();
   let printed = format!("{name}\nchapter 1: Export\n  passed  1. Write it\n  passed  2. Review it\nchapter 2: Import\n  active  3. Read it back\n{steps}");
-  parse::view(exited(&printed), fixtures::exited(0, fixtures::ON_3), fixtures::unmarked())
+  shorthand::view(&printed, fixtures::ON_3, "")
 }
 
 pub(crate) fn read(saga: &'static str, events: &[(u64, &str)]) -> Read {
@@ -59,7 +54,7 @@ pub(crate) fn poll(window: &Entity<SagaWindow>, reads: Vec<Read>, cx: &mut Visua
   for read in reads {
     let lines: String = read.events.iter().enumerate().map(|(index, (at, event))| format!("{} {} {}\n", index + 1, at, event)).collect();
     let tab = fixtures::tab("/p", read.saga);
-    heard.push((crate::notices::RunKey { tab, run: read.run }, events_read(fixtures::exited(0, &lines))));
+    heard.push((crate::notices::RunKey { tab, run: read.run }, fixtures::events(&lines)));
     let listed = Listed {
       name: String::from(read.saga),
       lifecycle: Lifecycle::Running,
@@ -230,10 +225,10 @@ fn an_ended_saga_keeps_its_lines_which_take_no_click(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_dialog_of_a_step_left_to_the_user_says_why_under_its_title(cx: &mut TestAppContext) {
-  let current = fixtures::exited(3, &fixtures::asks("sign-off: Show it", &["left to the user: a matter of taste"]));
+  let current = fixtures::asks("sign-off: Show it", &["left to the user: a matter of taste"]);
   let steps = "Saga\n  passed  1. Write it\n  active  2. Show it\n    stop     sign-off: Show it\n    asks     sign-off 91b7\n  locked  3. Ship it\n";
   let left = Read {
-    view: parse::view(fixtures::exited(3, steps), current, fixtures::unmarked()),
+    view: shorthand::view(steps, &current, ""),
     ..asking("csv", &[(MORNING, PASSED)])
   };
   let (window, cx) = window_of(vec![left], cx);
@@ -447,7 +442,7 @@ fn a_chapter_that_passes_raises_a_toast_on_another_tab_and_none_on_the_log(cx: &
     let mark = |step: usize| if step <= passed { "passed" } else { "active" };
     let printed = format!("CSV\nchapter 1: Export\n  {}  1. Write it\nchapter 2: Import\n  {}  2. Read it\n", mark(1), if passed == 0 { "locked" } else { "active" });
     Read {
-      view: parse::view(exited(&printed), fixtures::exited(0, fixtures::ON_2), fixtures::unmarked()),
+      view: shorthand::view(&printed, fixtures::ON_2, ""),
       ..read("csv", &[])
     }
   };
@@ -572,131 +567,6 @@ fn a_window_asked_for_a_tab_opens_on_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_window_a_project_is_added_to_shows_its_tab_once_it_is_read(cx: &mut TestAppContext) {
-  let (window, cx) = opened(1000., SETTLED, cx);
-  let add = |projects: &[&str]| saga_format::launch::asked(&saga_format::launch::add_bytes(&projects.iter().map(PathBuf::from).collect::<Vec<_>>()));
-  let listed = |project: &str, names: &[&'static str]| {
-    let view = |name: &&str| {
-      (
-        Listed {
-          name: String::from(*name),
-          lifecycle: Lifecycle::Running,
-          run: 1,
-        },
-        running("CSV export: values that hold a comma"),
-        SignOffs::default(),
-      )
-    };
-    (PathBuf::from(project), Ok(names.iter().map(view).collect()))
-  };
-  let land = |cx: &mut VisualTestContext, results: Vec<crate::notices::Polled>| {
-    let open = vec![project(), PathBuf::from("/q"), PathBuf::from("/none")];
-    window.update(cx, |window, cx| window.polled((results, Vec::new()), open, 0, cx));
-    settle(cx);
-  };
-  window.update(cx, |window, _| window.projects = vec![project()]);
-  land(cx, vec![listed("/p", &["csv"])]);
-
-  window.update(cx, |window, _| window.take_asked(vec![add(&["/none", "/q"])]));
-  land(cx, vec![listed("/p", &["csv"]), listed("/none", &[])]);
-  assert!(window.read_with(cx, |window, _| window.on_log));
-  land(cx, vec![listed("/p", &["csv"]), listed("/none", &[]), listed("/q", &["pdf"])]);
-  assert!(draws(cx, "title"));
-  assert_eq!(shown_saga(&window, cx), "pdf");
-
-  window.update(cx, |window, _| window.take_asked(vec![add(&["/p"])]));
-  land(cx, vec![listed("/p", &["csv"]), listed("/none", &[]), listed("/q", &["pdf"])]);
-  assert_eq!(shown_saga(&window, cx), "csv");
-  assert_eq!(window.read_with(cx, |window, _| window.projects.clone()), [project(), PathBuf::from("/none"), PathBuf::from("/q")]);
-
-  let shown = window.read_with(cx, |window, _| window.tabs.shown);
-  window.update(cx, |window, cx| window.close_tab(shown, cx));
-  land(cx, vec![listed("/p", &["csv"]), listed("/none", &[]), listed("/q", &["pdf"])]);
-  assert_eq!(shown_saga(&window, cx), "pdf");
-  window.update(cx, |window, _| window.take_asked(vec![add(&["/p"])]));
-  land(cx, vec![listed("/p", &["csv"]), listed("/none", &[]), listed("/q", &["pdf"])]);
-  assert_eq!(shown_saga(&window, cx), "csv");
-}
-
-#[gpui::test]
-fn each_project_sent_quickly_after_another_opens_its_closed_tab_and_the_last_is_shown(cx: &mut TestAppContext) {
-  let (window, cx) = opened(1000., SETTLED, cx);
-  let projects: Vec<PathBuf> = ["/p", "/q", "/r", "/s", "/t", "/u", "/v", "/w"].iter().map(PathBuf::from).collect();
-  let listed = |project: &PathBuf| {
-    let saga = Listed {
-      name: String::from("csv"),
-      lifecycle: Lifecycle::Running,
-      run: 1,
-    };
-    (project.clone(), Ok(vec![(saga, running("CSV export: values that hold a comma"), SignOffs::default())]))
-  };
-  let land = |read: &[PathBuf], cx: &mut VisualTestContext| {
-    let results = read.iter().map(listed).collect();
-    window.update(cx, |window, cx| window.polled((results, Vec::new()), projects.clone(), 0, cx));
-    settle(cx);
-  };
-  let send = |project: &PathBuf| saga_format::launch::asked(&saga_format::launch::add_bytes(std::slice::from_ref(project)));
-  let sent = &projects[1..];
-  window.update(cx, |window, _| {
-    window.projects = projects.clone();
-    window.layout.closed = sent
-      .iter()
-      .map(|project| {
-        (
-          SagaTab {
-            project: project.clone(),
-            saga: String::from("csv"),
-          },
-          1,
-        )
-      })
-      .collect();
-  });
-  land(&projects, cx);
-  assert_eq!(window.read_with(cx, |window, _| window.tabs.tabs.len()), 1);
-
-  window.update(cx, |window, _| window.take_asked(vec![send(&sent[0]), send(&sent[1])]));
-  land(&projects[..1], cx);
-  sent[2..].iter().for_each(|project| drop(window.update(cx, |window, _| window.take_asked(vec![send(project)]))));
-  land(&projects, cx);
-
-  let (tabs, closed) = window.read_with(cx, |window, _| (window.tabs.clone(), window.layout.closed.len()));
-  assert_eq!((tabs.tabs.len(), closed), (8, 0));
-  assert_eq!(tabs.tabs[tabs.shown].project, projects[7]);
-}
-
-#[gpui::test]
-fn a_project_added_to_the_window_that_has_it_is_read_again(cx: &mut TestAppContext) {
-  let (window, cx) = opened(1000., SETTLED, cx);
-  window.update(cx, |window, _| window.projects = vec![project()]);
-  let asked = saga_format::launch::asked(&saga_format::launch::add_bytes(&[project()]));
-
-  let reread = window.update(cx, |window, _| window.take_asked(vec![asked]));
-
-  assert_eq!(reread, [project()]);
-}
-
-#[gpui::test]
-fn a_window_that_gets_the_focus_is_the_one_used_last(cx: &mut TestAppContext) {
-  let (window, cx) = opened(1000., SETTLED, cx);
-  let socket = std::env::temp_dir().join(format!("saga-focus-{}.sock", std::process::id()));
-  let lock = std::fs::File::create(socket.with_extension("lock")).unwrap();
-  let used = || lock.metadata().unwrap().modified().unwrap();
-  window.update(cx, |window, _| window.socket = Some(socket.clone()));
-  window.update_in(cx, |shown, window, cx| shown.follow_focus(window, cx));
-  cx.deactivate_window();
-  lock.set_modified(UNIX_EPOCH).unwrap();
-  cx.run_until_parked();
-  assert_eq!(used(), UNIX_EPOCH);
-
-  cx.update(|window, _| window.activate_window());
-  cx.run_until_parked();
-
-  assert!(used() > UNIX_EPOCH);
-  std::fs::remove_file(socket.with_extension("lock")).unwrap();
-}
-
-#[gpui::test]
 fn the_keys_that_scroll_the_list_scroll_the_log(cx: &mut TestAppContext) {
   let events: Vec<(u64, &str)> = vec![(MORNING, PASSED); 80];
   let (_, cx) = window_of(vec![read("csv", &events)], cx);
@@ -795,7 +665,7 @@ pub(crate) fn work(window: &Entity<SagaWindow>, saga: &str, (at, until): (u64, u
     until: now() + until * 60_000,
   };
   window.update(cx, |window, cx| {
-    window.workers.insert(fixtures::tab("/p", saga), worked);
+    window.states.get_mut(&fixtures::tab("/p", saga)).expect("the saga was read").worked = Some(worked);
     window.tick_tabs(cx);
   });
   cx.run_until_parked();

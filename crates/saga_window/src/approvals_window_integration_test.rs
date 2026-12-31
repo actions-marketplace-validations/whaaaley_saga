@@ -3,7 +3,7 @@ use crate::log_window_integration_test::{SETTLED, click, drawn, draws, opened, s
 use crate::parse::View;
 use crate::sign_off::{self, Answer, SignOffs};
 use crate::tabs::{Lifecycle, Listed, SagaTab};
-use crate::{SagaWindow, fixtures, parse, screens, socket};
+use crate::{SagaWindow, fixtures, screens, shorthand, socket};
 use gpui::{Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,7 @@ fn view(asked: &Asks, status: Option<&str>) -> View {
     step + 1
   );
   let current = format!("{name}: stopped at step {step} of 20, for the user\nstop: sign-off: {title}\nid: {id}\nprompt: {title}\ncheck: the user signs off\n\nnext: stop\n");
-  parse::view(fixtures::exited(1, status.unwrap_or(&usual)), fixtures::exited(3, &current), fixtures::exited(0, "plan 1 agent_review\n"))
+  shorthand::view(status.unwrap_or(&usual), &current, "plan 1 agent_review\n")
 }
 
 /// Files the question's request where saga does, at the time it was asked.
@@ -81,7 +81,7 @@ fn file(home: &Path, project: &Path, asked: &Asks) {
 /// A saga nobody is asked by, in a tab of its own, so the pane has issues and a tab to stand beside.
 fn quiet() -> View {
   let current = "CSV export: stopped at step 2 of 2, for the agent\nstop: check failed: exit status: 1, expected 0\nprompt: Read it back\ncheck: command true must pass\nnext: fix it\n";
-  parse::view(fixtures::exited(1, "CSV export\n  passed  1. Write it\n  active  2. Read it back\n"), fixtures::exited(1, current), fixtures::unmarked())
+  shorthand::view("CSV export\n  passed  1. Write it\n  active  2. Read it back\n", current, "")
 }
 
 struct Shown<'a> {

@@ -471,11 +471,6 @@ impl Brief {
 }
 
 /// What the reviewer of the step under way is sent, but for its id, which each review gets anew.
-pub(crate) fn preview(name: &str, saga: &Saga, state: &State) -> anyhow::Result<Sent> {
-  let wording = wording::load()?.reviewer()?;
-  Ok(Brief::of(saga, state, "<id>", (settled()?, &changes::names(name)?), wording).sent())
-}
-
 type Launched = (std::process::Child, std::sync::Arc<std::sync::Mutex<Vec<u8>>>, std::sync::mpsc::Receiver<()>, Vec<std::thread::JoinHandle<()>>);
 
 fn launch(job: &Reviewing, log: &Log) -> anyhow::Result<Launched> {

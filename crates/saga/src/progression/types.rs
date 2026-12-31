@@ -48,11 +48,9 @@ pub(crate) struct State {
   pub(crate) began: Vec<Began>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub(crate) signed: Vec<Signed>,
-  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-  pub(crate) paused: bool,
-  /// When the user stopped the saga, in milliseconds since 1970. Only the user lifts it.
+  /// When the user paused the saga, in milliseconds since 1970. Only the user lifts it.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) held: Option<u64>,
+  pub(crate) paused: Option<u64>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) point: Option<Point>,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -73,8 +71,6 @@ pub(crate) struct Point {
   pub(crate) chapter: usize,
   pub(crate) step: usize,
   pub(crate) label: String,
-  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-  pub(crate) by_user: bool,
 }
 
 static NOT_RUNNING: Option<Attempt> = None;

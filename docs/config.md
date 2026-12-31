@@ -94,7 +94,7 @@ Saga reads two files and no others:
 - It never walks up the folders above the project, and reads no `tools.config.json`.
 - `<path>` is an absolute path or one starting `~/`, which names the user's home. It matches the project folder it names, or, ending `/**`, every project inside that folder.
 - Every started saga of a project reads the same merged settings.
-- A change to either file applies at the next command, needing no Accept. `saga status --inputs` lists both, each whether or not it exists, so the window watches each.
+- A change to either file applies at the next command, needing no Accept. The `inputs` of [`saga status --json`](commands.md#--json) hold both, each whether or not it exists, so the window watches each.
 - After its `state:` line, `saga start` prints one `config: <path>` line per config file it read, the global file first, and one `found: <path>` line per saga or chapter file read from the global folder, so the run shows where its settings came from.
 - Saga writes to a config file only in `saga init`: the reviewer you give it when none is set, and in the global file each [rule](#rules), `round_cap`, `remind_after` and `features` it has no value for. It changes no value that is there. `saga init` also writes [`prompts.toml`](#prompts), once.
 - The window's saved tabs sit beside the global file in `tabs.toml`, as [What it remembers](window.md#what-it-remembers) states, so `config.toml` holds only settings.
@@ -232,7 +232,7 @@ empty_rejection = "pass"
 | `hook_limit` | when `hooks.issues` or `hooks.remind` is stopped |
 | `after_hook_limit` | when `hooks.after_read` or `hooks.after_write` is stopped |
 | `wait_limit` | when `saga go --session` stops waiting for you. Your answer still counts later, and wakes nobody unless a saga of that project still waits for a time |
-| `idle_after` | when an agent that did nothing counts as idle, as [`saga status --worked`](commands.md#--worked) prints it |
+| `idle_after` | when an agent that did nothing counts as idle, as the `worked` of [`saga status --json`](commands.md#who-works-on-a-saga) says |
 | `idle_after_waking` | the same once saga woke it, when that is later |
 | `shown_lines` | how many of a failed check's last lines the agent or the builder gets |
 | `asks_for_verdict` | how often one review is sent back for an answer saga can read |
@@ -245,8 +245,8 @@ empty_rejection = "pass"
 
 - A time is a whole number and `s`, `m` or `h`, as `"90s"`, and at least one second. `shown_lines` is a whole number of at least 1, and an `asks_for` one of at least 0.
 - A project's own `[saga.rules]` changes the rules it names, and the global file's others hold.
-- Saga keeps no value to fall back on. With a rule missing in every file, `saga start`, `saga go`, `saga issues`, `saga remind` and `saga status --worked` start nothing and exit 2 with `<global path> has no saga.rules.<rule>: run saga init, which adds it`.
-- Every other command goes on without it, and `saga status` shows the saga as always.
+- Saga keeps no value to fall back on. With a rule missing in every file, `saga start`, `saga go`, `saga issues` and `saga remind` start nothing and exit 2 with `<global path> has no saga.rules.<rule>: run saga init, which adds it`.
+- Every other command goes on without it. `saga status` shows the saga as always, and `saga status --json` names the rule in its `error`.
 - Any other value exits 2 at any command reading the config with `cannot read <path>: saga.rules.<rule> is not <what it takes>`:
 
 | Rule | What it takes |
@@ -299,8 +299,6 @@ End your reply with one JSON line: {"verdict": "approve", "id": "{id}"} when not
 
 `{changes}` holds the [changes files](gates.md#the-changes-file), or `the working tree` in a project without a repository. `{brief}` is the whole brief again. `{last_findings}` lists what the last review of this step found, and is empty in the first one and after one that ended without an answer. The brief `saga init` writes doesn't use it: a reviewer whose command starts a new conversation each time knows them only from there.
 
-[`saga status --brief`](commands.md#what-a-step-will-send) prints what the current step will send, before it is sent.
-
 ### When the wording is missing
 
 A review or build whose text saga can't find or use never starts. The command exits 2, the step stays where it is, no failure is counted and nobody is asked. Once the file is right, `saga go` goes on.
@@ -333,11 +331,11 @@ features = { builder = false }
 
 The window has two switches for each project, in `[saga-window]`, as `sidebar = true` and `sound = false`:
 
-- `sidebar` off, `saga status --saga <name> --agent-output` prints the one line `sidebar off` and exits 0 without reading the agent log. The window shows that project's sagas with no sidebar and no toggle, and Ctrl+R does nothing.
+- `sidebar` off, the window shows that project's sagas with no sidebar and no toggle, and Ctrl+R does nothing.
 - `sound` off, the window plays none of its four sounds for that project, its toasts, bells and tab colors staying. When one read finds events in several projects, the window plays one sound, the first in the order [Sounds](window.md#sounds) gives, among the projects whose sound is on.
 
-`saga status --features` prints one line for each and for `approve_for_me`, in name order, `approve_for_me`, `builder`, `sidebar` and `sound`, each `<name> on` or `<name> off`, and exits 0:
+The `features` of [`saga status --json`](commands.md#--json) hold `approve_for_me`, `builder`, `sidebar` and `sound`, each `true` or `false`:
 
-- The window reads each project's flags from it rather than from the saga config, each time it reads that project, and keeps the flags last read when it exits 2.
+- The window reads each project's settings there rather than from the saga config, each time it reads that project.
 - Saga reads and validates every window setting, so the window reads no config itself but `sound_command`, `subpixel_text` and `shortcuts_on_start`.
-- When the saga config cannot be read, the command prints that refusal and exits 2. With any other flag beside `--features` it prints the usage and exits 2.
+- When the saga config cannot be read, `features` is left out and `error` says why. The window keeps the sound it last read then.

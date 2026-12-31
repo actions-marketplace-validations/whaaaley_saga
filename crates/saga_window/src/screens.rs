@@ -1,6 +1,6 @@
 use crate::components::file_name;
 use crate::list_rows::ListRow;
-use crate::parse::{Label, Mark, Run, View};
+use crate::parse::View;
 use crate::picture;
 use crate::picture::Picture;
 use crate::style::{LINE, MONO_FAMILY, MUTED, PANEL};
@@ -16,25 +16,6 @@ pub(crate) type Open = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub(crate) struct Screen {
   pub(crate) path: PathBuf,
   pub(crate) image: Option<Arc<Picture>>,
-}
-
-pub(crate) fn screens_command(saga: &str, step: usize) -> Vec<String> {
-  vec![String::from("status"), String::from("--saga"), String::from(saga), String::from("--screens"), step.to_string()]
-}
-
-pub(crate) fn screens(printed: &str) -> Vec<PathBuf> {
-  printed.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect()
-}
-
-pub(crate) fn read_screens(read: Result<&str, &str>) -> Vec<PathBuf> {
-  read.map(screens).unwrap_or_default()
-}
-
-pub(crate) fn listed(run: Run) -> Option<Vec<PathBuf>> {
-  match run {
-    Run::Exited { code: 0, stdout, .. } => Some(read_screens(Ok(&stdout))),
-    _ => None,
-  }
 }
 
 pub(crate) fn shown_name(path: &Path) -> String {
@@ -82,54 +63,11 @@ pub(crate) fn decoded(paths: Vec<PathBuf>) -> Vec<Screen> {
   paths.into_iter().map(|path| Screen { image: thumbnail_of(&path), path }).collect()
 }
 
-pub(crate) struct ShownStep {
-  pub(crate) number: usize,
-  pub(crate) title: String,
-  pub(crate) settled: bool,
-}
-
-pub(crate) fn shown_steps(view: &View, signing: &[usize]) -> Vec<ShownStep> {
+/// The pictures of each step that has any.
+pub(crate) fn shown(view: &View) -> Vec<(usize, Vec<Screen>)> {
   let View::Saga { status, .. } = view else { return Vec::new() };
-  let mut chapter = Label::Active;
-  let mut shown = Vec::new();
-  for line in &status.chapters {
-    if let Some((_, _, state)) = &line.group {
-      chapter = state.clone();
-    }
-    let passed_user = line.label == Label::Passed && line.mark == Some(Mark::User);
-    if signing.contains(&line.number) || passed_user {
-      shown.push(ShownStep {
-        number: line.number,
-        title: line.title.clone(),
-        settled: passed_user && chapter == Label::Passed,
-      });
-    }
-  }
-  shown
-}
-
-type Listed = HashMap<(String, usize, String), Vec<PathBuf>>;
-
-static LISTED: Mutex<Option<Listed>> = Mutex::new(None);
-
-pub(crate) fn step_screens(run: &str, shown: Vec<ShownStep>, list: impl Fn(usize) -> Option<Vec<PathBuf>>) -> Vec<(usize, Vec<Screen>)> {
-  shown
-    .into_iter()
-    .map(|step| {
-      let key = (String::from(run), step.number, step.title);
-      let kept = step.settled.then(|| LISTED.lock().ok().and_then(|cache| cache.as_ref()?.get(&key).cloned())).flatten();
-      let paths = kept.unwrap_or_else(|| {
-        let paths = list(step.number);
-        if step.settled
-          && let (Some(paths), Ok(mut cache)) = (&paths, LISTED.lock())
-        {
-          cache.get_or_insert_with(HashMap::new).insert(key, paths.clone());
-        }
-        paths.unwrap_or_default()
-      });
-      (step.number, decoded(paths))
-    })
-    .collect()
+  let pictured = status.chapters.iter().filter(|line| !line.pictures.is_empty());
+  pictured.map(|line| (line.number, decoded(line.pictures.clone()))).collect()
 }
 
 pub(crate) fn with_screens(rows: Vec<ListRow>, screens: &[(usize, Vec<Screen>)]) -> Vec<ListRow> {
@@ -207,45 +145,13 @@ pub(crate) fn screens_strip(step: usize, screens: &[Screen], on_open: Open) -> A
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::parse::Label;
   use gpui::{Modifiers, Render};
   use std::cell::Cell;
 
   #[test]
-  fn the_screens_command_names_the_saga_and_the_step() {
-    assert_eq!(screens_command("plan", 5), ["status", "--saga", "plan", "--screens", "5"].map(String::from).to_vec());
-  }
-
-  #[test]
-  fn a_read_lists_each_printed_path_in_order_skipping_blank_lines() {
-    let printed = "/p/.saga/screens/a.png\n\n/p/.saga/screens/b.png\n";
-
-    assert_eq!(screens(printed), vec![PathBuf::from("/p/.saga/screens/a.png"), PathBuf::from("/p/.saga/screens/b.png")]);
-  }
-
-  #[test]
-  fn a_read_that_printed_nothing_lists_no_screen() {
-    assert!(screens("").is_empty());
-  }
-
-  #[test]
   fn a_screen_is_shown_under_its_file_name() {
     assert_eq!(shown_name(std::path::Path::new("/p/.saga/screens/band.png")), "band.png");
-  }
-
-  #[test]
-  fn a_read_that_exited_2_lists_no_screen() {
-    assert!(read_screens(Err("plan holds no step 9")).is_empty());
-  }
-
-  #[test]
-  fn a_read_that_exited_0_lists_what_it_printed() {
-    assert_eq!(read_screens(Ok("/p/.saga/screens/a.png\n")), vec![PathBuf::from("/p/.saga/screens/a.png")]);
-  }
-
-  #[test]
-  fn a_listing_that_exited_2_lists_no_screen_and_one_that_exited_0_lists_its_paths() {
-    assert_eq!(listed(crate::fixtures::exited(2, "/p/a.png\n")), None);
-    assert_eq!(listed(crate::fixtures::exited(0, "/p/a.png\n")), Some(vec![PathBuf::from("/p/a.png")]));
   }
 
   #[test]
@@ -311,76 +217,15 @@ mod tests {
     assert_eq!(placed, vec![ListRow::Step(line(7, Label::Passed)), ListRow::Screens(7, screens)]);
   }
 
-  fn user(number: usize, label: Label, chapter: Option<Label>) -> crate::parse::ChapterLine {
-    crate::parse::ChapterLine {
-      mark: Some(Mark::User),
-      group: chapter.map(|state| (1, String::from("c"), state)),
-      ..line(number, label)
-    }
-  }
-
-  fn numbers(shown: &[ShownStep]) -> Vec<(usize, bool)> {
-    shown.iter().map(|step| (step.number, step.settled)).collect()
-  }
-
   #[test]
-  fn waiting_steps_and_passed_user_steps_show_screens_settled_once_their_chapter_passed() {
-    let mut command = line(2, Label::Passed);
-    command.mark = Some(Mark::Check);
-    let chapters = vec![
-      user(1, Label::Passed, Some(Label::Passed)),
-      command,
-      user(3, Label::Passed, Some(Label::Active)),
-      user(4, Label::Waiting, None),
-      user(5, Label::Locked, None),
-    ];
+  fn each_step_with_pictures_shows_them_and_one_without_shows_none() {
+    let mut pictured = line(3, Label::Passed);
+    pictured.pictures = vec![PathBuf::from("/p/a.png"), PathBuf::from("/p/b.png")];
 
-    let shown = shown_steps(&crate::fixtures::asked_view(chapters), &[4]);
+    let found = shown(&crate::fixtures::asked_view(vec![line(2, Label::Passed), pictured]));
 
-    assert_eq!(numbers(&shown), vec![(1, true), (3, false), (4, false)]);
-  }
-
-  #[test]
-  fn a_settled_step_s_listing_is_read_once_and_an_unsettled_one_each_time() {
-    let reads = std::cell::RefCell::new(Vec::new());
-    let list = |number: usize| {
-      reads.borrow_mut().push(number);
-      Some(Vec::new())
-    };
-    let steps = || {
-      vec![
-        ShownStep { number: 1, title: "a".into(), settled: true },
-        ShownStep {
-          number: 2,
-          title: "b".into(),
-          settled: false,
-        },
-      ]
-    };
-
-    step_screens("settled-once", steps(), list);
-    step_screens("settled-once", steps(), list);
-
-    assert_eq!(*reads.borrow(), vec![1, 2, 2]);
-  }
-
-  #[test]
-  fn a_settled_step_whose_listing_failed_is_read_again_until_one_lands() {
-    let reads = std::cell::RefCell::new(0);
-    let list = |_: usize| {
-      *reads.borrow_mut() += 1;
-      (*reads.borrow() > 1).then(|| vec![PathBuf::from("/p/.saga/screens/late.png")])
-    };
-    let steps = || vec![ShownStep { number: 1, title: "a".into(), settled: true }];
-
-    let failed = step_screens("failed-then-landed", steps(), list);
-    let landed = step_screens("failed-then-landed", steps(), list);
-    let kept = step_screens("failed-then-landed", steps(), list);
-
-    let paths = |screens: &[(usize, Vec<Screen>)]| screens[0].1.iter().map(|screen| screen.path.clone()).collect::<Vec<_>>();
-    assert_eq!(paths(&failed), Vec::<PathBuf>::new());
-    assert_eq!(paths(&landed), vec![PathBuf::from("/p/.saga/screens/late.png")]);
-    assert_eq!((paths(&kept), *reads.borrow()), (paths(&landed), 2));
+    let paths: Vec<(usize, Vec<PathBuf>)> = found.into_iter().map(|(number, screens)| (number, screens.into_iter().map(|screen| screen.path).collect())).collect();
+    assert_eq!(paths, [(3, vec![PathBuf::from("/p/a.png"), PathBuf::from("/p/b.png")])]);
   }
 
   #[test]

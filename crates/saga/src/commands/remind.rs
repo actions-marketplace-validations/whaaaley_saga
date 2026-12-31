@@ -14,6 +14,8 @@ use crate::state::{history, owners, store};
 use anyhow::Context;
 use lib::local_time::Moment;
 use lib::process;
+use saga_format::history::{history_line, whole_lines};
+use saga_format::status as form;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,14 +72,14 @@ pub(crate) fn paused(session: &str) -> Outcome {
 
 /// What to tell of the saga's pause, noted as told before its words are read, so missing ones are named as seldom.
 fn pause_untold(name: &str) -> anyhow::Result<Option<Sent>> {
-  let pauses = |saga: &Saga, state: State| matches!(question::decision(saga, &outcome::as_it_stands(name, state)), Decision::Stop(Stop::Paused | Stop::Held));
+  let pauses = |saga: &Saga, state: State| matches!(question::decision(saga, &outcome::as_it_stands(name, state)), Decision::Stop(Stop::Paused));
   if !store::load(name).is_ok_and(|(saga, state)| pauses(&saga, state)) {
     return Ok(None);
   }
   let _guard = store::lock_to_read()?;
   let (saga, state) = store::load(name)?;
   let note = note(TOLD_PAUSED, name)?;
-  let since = last_event(name, &state, |event| machine::PAUSES.iter().any(|pause| event.starts_with(pause)))?;
+  let since = last_event(name, &state, |event| event.starts_with(machine::PAUSED))?;
   if !pauses(&saga, state.clone()) || !is_untold(since.unwrap_or_default(), noted(&note), process::now_millis()) {
     return Ok(None);
   }
@@ -116,7 +118,7 @@ fn due(name: &str, after: u64, wording: &Wording) -> anyhow::Result<Option<(Stri
   let shown = Shown { name, saga: &saga, state: &state };
   let seen = shown.seen();
   let asks_when = seen.decision == Decision::InFlight && machine::pending(&saga, &state).is_some();
-  if asks_when || matches!(seen.decision, Decision::Stop(Stop::Until(_))) || !matches!(status::word(&seen.decision), "running" | "agent") {
+  if asks_when || matches!(seen.decision, Decision::Stop(Stop::Until(_))) || !matches!(status::standing(&seen.decision), form::State::Running | form::State::Agent) {
     return Ok(None);
   }
   let note = note(REMINDED, name)?;
@@ -138,9 +140,9 @@ fn moved(name: &str, state: &State) -> anyhow::Result<u64> {
 }
 
 /// When this run's history last recorded such an event.
-fn last_event(name: &str, state: &State, is_it: impl Fn(&str) -> bool) -> anyhow::Result<Option<u64>> {
+pub(crate) fn last_event(name: &str, state: &State, is_it: impl Fn(&str) -> bool) -> anyhow::Result<Option<u64>> {
   let recorded = history::read_history(name).with_context(|| format!("cannot read {}", history::history_path(name)))?;
-  let events = history::whole_lines(&recorded).filter_map(history::history_line);
+  let events = whole_lines(&recorded).filter_map(history_line);
   Ok(events.filter(|(run, .., event)| *run == state.run && is_it(event)).map(|(_, _, at, _)| at).max())
 }
 
